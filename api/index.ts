@@ -3266,6 +3266,61 @@ async function handlerInner(req: any, res: any) {
           storage: 'cloudinary',
         });
       } catch (err: any) {
+        if (
+          err?.code === 'CLOUDINARY_NOT_CONFIGURED' ||
+          err?.code === 'CLOUDINARY_UPLOAD_FAILED'
+        ) {
+          const dataUriMatch = imageBase64.trim().match(/^data:([^;]+);base64,(.+)$/i);
+          if (!dataUriMatch) {
+            return res.status(400).json({ success: false, error: 'Formato base64 inválido.' });
+          }
+          const mimeType = dataUriMatch[1].trim().toLowerCase();
+          const cleanB64 = dataUriMatch[2].replace(/\s+/g, '');
+          const binaryBuf = Buffer.from(cleanB64, 'base64');
+          if (binaryBuf.length === 0 || binaryBuf.length > 700 * 1024) {
+            return res.status(413).json({
+              success: false,
+              error: 'Imagem muito grande. Selecione uma foto menor ou revise as variáveis do Cloudinary na Vercel.',
+            });
+          }
+          const extMap: Record<string, string> = {
+            'image/webp': 'webp',
+            'image/jpeg': 'jpg',
+            'image/jpg': 'jpg',
+            'image/png': 'png',
+            'image/gif': 'gif',
+            'image/avif': 'avif',
+            'image/heic': 'jpg',
+            'image/heif': 'jpg',
+          };
+          const ext = extMap[mimeType] || 'webp';
+          const assetId = `media_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+          const saved = await upsertFirestoreDocServerless(
+            'media_assets',
+            assetId,
+            {
+              id: assetId,
+              folder: normalizedFolder,
+              filename: typeof filename === 'string' ? filename : `${assetId}.${ext}`,
+              content_type: mimeType,
+              bytes: binaryBuf.length,
+              data_base64: cleanB64,
+              created_at: new Date().toISOString(),
+            },
+            false
+          );
+          if (saved) {
+            return res.status(200).json({
+              success: true,
+              url: `/api/media/${assetId}.${ext}`,
+              publicId: assetId,
+              format: ext,
+              bytes: binaryBuf.length,
+              storage: 'firestore-media-cdn',
+              cloudinaryWarning: err?.message || undefined,
+            });
+          }
+        }
         const statusCode =
           typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
             ? err.statusCode

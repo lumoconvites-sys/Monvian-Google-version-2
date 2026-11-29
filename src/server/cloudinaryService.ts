@@ -47,6 +47,8 @@ const ALLOWED_IMAGE_MIMES = new Set([
   'image/webp',
   'image/gif',
   'image/avif',
+  'image/heic',
+  'image/heif',
 ]);
 
 const ALLOWED_VIDEO_MIMES = new Set([
@@ -67,14 +69,33 @@ const FOLDER_MAP: Record<string, string> = {
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB
 const MAX_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB
 
-export function resolveCloudinaryConfig(): CloudinaryConfig | null {
-  let cloudName = String(process.env.CLOUDINARY_CLOUD_NAME || '').trim();
-  let apiKey = String(process.env.CLOUDINARY_API_KEY || '').trim();
-  let apiSecret = String(process.env.CLOUDINARY_API_SECRET || '').trim();
+function cleanEnvValue(raw?: string): string {
+  return String(raw || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .trim();
+}
 
-  if ((!cloudName || !apiKey || !apiSecret) && process.env.CLOUDINARY_URL) {
+export function resolveCloudinaryConfig(): CloudinaryConfig | null {
+  let cloudName = cleanEnvValue(
+    process.env.CLOUDINARY_CLOUD_NAME ||
+      process.env.VITE_CLOUDINARY_CLOUD_NAME ||
+      process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+  );
+  let apiKey = cleanEnvValue(
+    process.env.CLOUDINARY_API_KEY ||
+      process.env.VITE_CLOUDINARY_API_KEY ||
+      process.env.NEXT_PUBLIC_CLOUDINARY_API_KEY
+  );
+  let apiSecret = cleanEnvValue(
+    process.env.CLOUDINARY_API_SECRET ||
+      process.env.VITE_CLOUDINARY_API_SECRET
+  );
+
+  const rawCloudinaryUrl = cleanEnvValue(process.env.CLOUDINARY_URL);
+  if ((!cloudName || !apiKey || !apiSecret) && rawCloudinaryUrl) {
     try {
-      const parsed = new URL(process.env.CLOUDINARY_URL.trim());
+      const parsed = new URL(rawCloudinaryUrl);
       if (parsed.protocol === 'cloudinary:') {
         cloudName = cloudName || decodeURIComponent(parsed.hostname || '');
         apiKey = apiKey || decodeURIComponent(parsed.username || '');
@@ -85,8 +106,30 @@ export function resolveCloudinaryConfig(): CloudinaryConfig | null {
     }
   }
 
+  // Handle full cloudinary:// URL accidentally pasted into one of the individual env vars
+  for (const candidate of [cloudName, apiKey, apiSecret]) {
+    if (candidate.startsWith('cloudinary://')) {
+      try {
+        const parsed = new URL(candidate);
+        cloudName = decodeURIComponent(parsed.hostname || '');
+        apiKey = decodeURIComponent(parsed.username || '');
+        apiSecret = decodeURIComponent(parsed.password || '');
+        break;
+      } catch {}
+    }
+  }
+
   if (!cloudName || !apiKey || !apiSecret) {
     return null;
+  }
+
+  // Auto-heal if the user accidentally swapped the 15-digit numeric API Key and the 27-char alphanumeric API Secret
+  const isKeyNumeric = /^\d{10,25}$/.test(apiKey);
+  const isSecretNumeric = /^\d{10,25}$/.test(apiSecret);
+  if (!isKeyNumeric && isSecretNumeric) {
+    const tmp = apiKey;
+    apiKey = apiSecret;
+    apiSecret = tmp;
   }
 
   return { cloudName, apiKey, apiSecret };
@@ -100,18 +143,48 @@ export function getCloudinaryStatus(): {
   configured: boolean;
   missingVars: string[];
   cloudNameConfigured: boolean;
+  apiKeyLooksNumeric?: boolean;
+  diagnosticHint?: string;
 } {
   const cfg = resolveCloudinaryConfig();
   const missingVars: string[] = [];
   if (!cfg) {
-    if (!String(process.env.CLOUDINARY_CLOUD_NAME || '').trim()) missingVars.push('CLOUDINARY_CLOUD_NAME');
-    if (!String(process.env.CLOUDINARY_API_KEY || '').trim()) missingVars.push('CLOUDINARY_API_KEY');
-    if (!String(process.env.CLOUDINARY_API_SECRET || '').trim()) missingVars.push('CLOUDINARY_API_SECRET');
+    if (
+      !cleanEnvValue(
+        process.env.CLOUDINARY_CLOUD_NAME ||
+          process.env.VITE_CLOUDINARY_CLOUD_NAME ||
+          process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME
+      )
+    ) {
+      missingVars.push('CLOUDINARY_CLOUD_NAME');
+    }
+    if (
+      !cleanEnvValue(
+        process.env.CLOUDINARY_API_KEY ||
+          process.env.VITE_CLOUDINARY_API_KEY ||
+          process.env.NEXT_PUBLIC_CLOUDINARY_API_KEY
+      )
+    ) {
+      missingVars.push('CLOUDINARY_API_KEY');
+    }
+    if (
+      !cleanEnvValue(
+        process.env.CLOUDINARY_API_SECRET || process.env.VITE_CLOUDINARY_API_SECRET
+      )
+    ) {
+      missingVars.push('CLOUDINARY_API_SECRET');
+    }
   }
+  const apiKeyLooksNumeric = cfg ? /^\d{10,25}$/.test(cfg.apiKey) : false;
   return {
     configured: cfg !== null,
     missingVars,
     cloudNameConfigured: Boolean(cfg?.cloudName),
+    apiKeyLooksNumeric,
+    diagnosticHint:
+      cfg && !apiKeyLooksNumeric
+        ? 'CLOUDINARY_API_KEY deve ser o número de 15 dígitos do Cloudinary (ex: 123456789012345), não o API Secret alfanumérico.'
+        : undefined,
   };
 }
 

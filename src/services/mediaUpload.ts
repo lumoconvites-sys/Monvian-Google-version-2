@@ -63,31 +63,47 @@ export async function optimizeImageToWebP(
       }
     }
 
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      throw new Error('Contexto 2D indisponível');
+    const encodeAtScale = async (targetW: number, targetH: number, q: number) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Contexto 2D indisponível');
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const webpBlob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((b) => resolve(b), 'image/webp', q);
+      });
+      if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size > 0) {
+        return { blob: webpBlob, contentType: 'image/webp', ext: 'webp' };
+      }
+
+      const jpegBlob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', Math.min(0.88, q + 0.04));
+      });
+      if (jpegBlob && jpegBlob.size > 0) {
+        return { blob: jpegBlob, contentType: 'image/jpeg', ext: 'jpg' };
+      }
+      return null;
+    };
+
+    let encoded = await encodeAtScale(width, height, quality);
+    if (encoded && encoded.blob.size > 480 * 1024) {
+      const ratio = Math.min(1, 960 / Math.max(width, height));
+      const compactW = Math.max(1, Math.round(width * ratio));
+      const compactH = Math.max(1, Math.round(height * ratio));
+      const reEncoded = await encodeAtScale(compactW, compactH, Math.min(0.72, quality));
+      if (reEncoded && reEncoded.blob.size < encoded.blob.size) {
+        encoded = reEncoded;
+      }
     }
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, width, height);
 
-    const webpBlob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((b) => resolve(b), 'image/webp', quality);
-    });
-
-    if (webpBlob && webpBlob.type === 'image/webp' && webpBlob.size > 0) {
-      return { blob: webpBlob, contentType: 'image/webp', ext: 'webp' };
-    }
-
-    const jpegBlob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob((b) => resolve(b), 'image/jpeg', Math.min(0.88, quality + 0.04));
-    });
-
-    if (jpegBlob && jpegBlob.size > 0) {
-      return { blob: jpegBlob, contentType: 'image/jpeg', ext: 'jpg' };
+    if (encoded) {
+      return encoded;
     }
 
     if (fileOrDataUrl instanceof File) {
@@ -123,7 +139,7 @@ export async function uploadMediaToCloudinary(
   folder = 'spots',
   options: ImageUploadOptions = {}
 ): Promise<string | null> {
-  const defaultMaxDim = folder === 'avatars' ? 512 : 1600;
+  const defaultMaxDim = folder === 'avatars' ? 512 : 1280;
   let blob: Blob;
   let contentType = 'image/webp';
   let ext = 'webp';
@@ -131,7 +147,7 @@ export async function uploadMediaToCloudinary(
   try {
     const optimized = await optimizeImageToWebP(fileOrDataUrl, {
       maxDimension: options.maxDimension ?? defaultMaxDim,
-      quality: options.quality ?? 0.84,
+      quality: options.quality ?? 0.82,
       filename: options.filename,
     });
     blob = optimized.blob;
@@ -181,10 +197,13 @@ export async function uploadMediaToCloudinary(
     return json.url;
   }
 
+  if (json?.error) {
+    throw new Error(String(json.error));
+  }
+
   if (json?.code === 'CLOUDINARY_NOT_CONFIGURED' || res.status === 503 || res.status === 401 || res.status === 403) {
     throw new Error(
-      json?.error ||
-        'Upload indisponível: configure CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY e CLOUDINARY_API_SECRET no servidor.'
+      'Upload indisponível: verifique sua autenticação de administrador ou as variáveis do Cloudinary no servidor.'
     );
   }
 

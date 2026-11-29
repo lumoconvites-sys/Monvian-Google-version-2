@@ -266,8 +266,8 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
         image: finalUrl,
         gallery: prev.gallery.includes(finalUrl) ? prev.gallery : [finalUrl, ...prev.gallery],
       }));
-    } catch {
-      setErrorMsg('Não foi possível processar a imagem selecionada.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Não foi possível processar a imagem selecionada.');
     } finally {
       setUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
