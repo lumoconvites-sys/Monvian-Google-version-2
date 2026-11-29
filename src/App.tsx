@@ -4984,10 +4984,29 @@ export default function App() {
               isOpen={true}
               isActive={isSavedTabActive}
               theme={theme}
+              user={user}
               spots={spots}
               onOpenSpot={handleOpenSpotDetails}
               onOpenItinerary={handleSavedOpenItinerary}
               onNavigateTab={setActiveTab}
+              onCreateItinerary={handleStartFreshSelectionFromPlay}
+              onEditUserItinerary={(itin) => {
+                const stepSpotIds = (itin.days?.[0]?.steps || [])
+                  .map((s) => s.spot?.id || s.spotId)
+                  .filter(Boolean) as string[];
+                setEditingCustomItinerary(itin);
+                setDraftItineraryTitle(itin.title || '');
+                setDraftItineraryCover(itin.coverImage || '');
+                setSelectedSpotIdsForItinerary(stepSpotIds);
+                isEditingExistingItineraryRef.current = true;
+                setFinalizeItineraryMode('edit');
+                setIsFinalizeItineraryModalOpen(true);
+              }}
+              onDeleteUserItinerary={(itinId) => {
+                if (activeItinerary?.id === itinId) {
+                  handleDeleteActiveItinerary();
+                }
+              }}
             />
           </Suspense>
         </motion.div>
