@@ -13,37 +13,53 @@ import { getFreshFirebaseIdToken } from './lib/firebase';
 if (typeof window !== 'undefined') {
   // Automatically attach fresh Firebase ID token (or session token) to same-origin /api/* calls
   // when callers haven't explicitly provided an Authorization header. Never leaks to 3P origins.
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    try {
-      const rawUrl =
-        typeof input === 'string'
-          ? input
-          : input instanceof URL
-            ? input.toString()
-            : input.url;
-      const isSameOriginApi =
-        rawUrl.startsWith('/api/') ||
-        (rawUrl.startsWith(window.location.origin + '/api/'));
+  try {
+    const nativeFetch = window.fetch.bind(window);
+    const wrappedFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      try {
+        const rawUrl =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        const isSameOriginApi =
+          rawUrl.startsWith('/api/') ||
+          (rawUrl.startsWith(window.location.origin + '/api/'));
 
-      if (isSameOriginApi) {
-        const mergedHeaders = new Headers(
-          init?.headers || (input instanceof Request ? input.headers : undefined)
-        );
-        if (!mergedHeaders.has('Authorization')) {
-          const fbToken = await getFreshFirebaseIdToken(false).catch(() => null);
-          const fallbackToken = fbToken || window.localStorage?.getItem('monvian_token') || null;
-          if (fallbackToken) {
-            mergedHeaders.set('Authorization', `Bearer ${fallbackToken}`);
+        if (isSameOriginApi) {
+          const mergedHeaders = new Headers(
+            init?.headers || (input instanceof Request ? input.headers : undefined)
+          );
+          if (!mergedHeaders.has('Authorization')) {
+            const fbToken = await getFreshFirebaseIdToken(false).catch(() => null);
+            const fallbackToken = fbToken || window.localStorage?.getItem('monvian_token') || null;
+            if (fallbackToken) {
+              mergedHeaders.set('Authorization', `Bearer ${fallbackToken}`);
+            }
           }
+          return nativeFetch(input, { ...init, headers: mergedHeaders });
         }
-        return nativeFetch(input, { ...init, headers: mergedHeaders });
+      } catch {
+        // Fall through to native fetch on any parsing edge case
       }
-    } catch {
-      // Fall through to native fetch on any parsing edge case
+      return nativeFetch(input, init);
+    };
+
+    const desc = Object.getOwnPropertyDescriptor(window, 'fetch');
+    if (!desc || desc.writable) {
+      window.fetch = wrappedFetch;
+    } else if (desc.configurable) {
+      Object.defineProperty(window, 'fetch', {
+        value: wrappedFetch,
+        configurable: true,
+        writable: true,
+      });
     }
-    return nativeFetch(input, init);
-  };
+  } catch {
+    // In environments where window.fetch is locked/readonly and non-configurable (e.g. AI Studio iOS WebKit iframe),
+    // individual API services still attach Authorization headers via getAdminAuthHeaders().
+  }
 
   window.addEventListener('vite:preloadError', (event) => {
     event.preventDefault();
