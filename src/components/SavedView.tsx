@@ -436,7 +436,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                 </motion.header>
 
                 {/* Main Content Cards Stack — Balanced vertically across all iPhone heights */}
-                <main className="flex-1 flex flex-col gap-4 [@media(max-height:700px)]:gap-3 min-h-0">
+                <main className="flex-1 flex flex-col gap-3.5 sm:gap-4 [@media(max-height:700px)]:gap-3 min-h-0">
                   {/* Card Principal (Largura Completa): Criar roteiro */}
                   <motion.button
                     id="plan-card-create-itinerary"
@@ -446,10 +446,10 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                     transition={{ duration: 0.3, delay: 0.03, ease: [0.22, 1, 0.36, 1] }}
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.975, transition: IOS_SPRING_PRESS }}
                     onClick={handleCreateItineraryClick}
-                    className={`group w-full rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-5 py-4 [@media(max-height:700px)]:px-4 [@media(max-height:700px)]:py-3 flex items-center justify-between gap-3.5 text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 min-h-[116px] flex-[0.68] max-h-[144px] [@media(max-height:700px)]:min-h-[92px] ${cardSurfaceClass}`}
+                    className={`group w-full shrink-0 overflow-hidden rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-4 sm:px-5 py-4 [@media(max-height:700px)]:py-3 flex items-center justify-between gap-3 text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 min-h-[104px] sm:min-h-[114px] [@media(max-height:700px)]:min-h-[88px] ${cardSurfaceClass}`}
                   >
-                    <div className="flex items-center gap-4 min-w-0 flex-1">
-                      <div className="w-[88px] sm:w-[96px] [@media(max-height:700px)]:w-[70px] h-[74px] sm:h-[82px] [@media(max-height:700px)]:h-[58px] flex items-center justify-center shrink-0">
+                    <div className="flex items-center gap-3.5 sm:gap-4 min-w-0 flex-1">
+                      <div className="w-[70px] sm:w-[76px] [@media(max-height:700px)]:w-[56px] h-[58px] sm:h-[64px] [@media(max-height:700px)]:h-[46px] flex items-center justify-center shrink-0">
                         <img
                           src={foldedMapPin3d}
                           alt=""
@@ -464,14 +464,14 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
 
                       <div className="min-w-0 flex-1">
                         <h2
-                          className={`text-[18.5px] sm:text-[19.5px] [@media(max-height:700px)]:text-[16.5px] font-bold tracking-[-0.022em] leading-[1.2] ${
+                          className={`text-[18px] sm:text-[19.5px] [@media(max-height:700px)]:text-[16px] font-bold tracking-[-0.022em] leading-[1.2] ${
                             isDark ? 'text-white' : 'text-[#0A0A0A]'
                           }`}
                         >
                           {tr('Criar roteiro')}
                         </h2>
                         <p
-                          className={`text-[14px] sm:text-[15px] [@media(max-height:700px)]:text-[12.5px] font-normal tracking-[-0.008em] leading-[1.32] mt-1 ${
+                          className={`text-[13.5px] sm:text-[14.5px] [@media(max-height:700px)]:text-[12px] font-normal tracking-[-0.008em] leading-[1.3] mt-1 ${
                             isDark ? 'text-zinc-400' : 'text-[#5E6570]'
                           }`}
                         >
@@ -482,14 +482,14 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
 
                     <ChevronRight
                       aria-hidden="true"
-                      className={`w-[19px] h-[19px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
+                      className={`w-[18px] h-[18px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
                         isDark ? 'text-zinc-300' : 'text-[#111111]'
                       }`}
                     />
                   </motion.button>
 
                   {/* Grade 2x2 de Cards Secundários */}
-                  <div className="flex-1 grid grid-cols-2 grid-rows-2 gap-4 [@media(max-height:700px)]:gap-3 min-h-[320px] [@media(max-height:700px)]:min-h-[268px] md:max-h-[480px]">
+                  <div className="flex-1 grid grid-cols-2 auto-rows-fr gap-3.5 sm:gap-4 [@media(max-height:700px)]:gap-3 md:max-h-[460px]">
                     {/* 1. Loja de roteiros */}
                     <motion.button
                       id="plan-card-itinerary-store"
@@ -499,9 +499,9 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                       transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenStoreClick}
-                      className={`group w-full h-full rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-[18px] pt-4 pb-[18px] [@media(max-height:700px)]:px-3.5 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
+                      className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
                     >
-                      <div className="flex-1 w-full flex items-center justify-center py-1">
+                      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1">
                         <img
                           src={itineraryStoreBag3d}
                           alt=""
@@ -510,21 +510,21 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                           draggable={false}
                           loading="eager"
                           decoding="sync"
-                          className="h-[88px] sm:h-[96px] [@media(max-height:740px)]:h-[72px] [@media(max-height:680px)]:h-[58px] w-auto max-w-[104px] object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.14)] transition-transform duration-200 group-active:scale-95"
+                          className="h-[68px] sm:h-[76px] [@media(max-height:740px)]:h-[58px] [@media(max-height:680px)]:h-[48px] w-auto max-w-[82px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.14)] transition-transform duration-200 group-active:scale-95"
                         />
                       </div>
 
-                      <div className="w-full flex items-center justify-between gap-1.5 pt-2">
+                      <div className="w-full shrink-0 flex items-center justify-between gap-1 pt-2">
                         <div className="min-w-0 flex-1">
                           <h2
-                            className={`text-[16.5px] sm:text-[17.5px] [@media(max-height:700px)]:text-[14.5px] font-bold tracking-[-0.022em] leading-[1.18] ${
+                            className={`text-[14.5px] sm:text-[16px] [@media(max-height:700px)]:text-[13.5px] font-bold tracking-[-0.025em] leading-[1.18] ${
                               isDark ? 'text-white' : 'text-[#0A0A0A]'
                             }`}
                           >
                             {tr('Loja de roteiros')}
                           </h2>
                           <p
-                            className={`text-[13.5px] sm:text-[14px] [@media(max-height:700px)]:text-[12px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
+                            className={`text-[12.5px] sm:text-[13.5px] [@media(max-height:700px)]:text-[11.5px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
                               isDark ? 'text-zinc-400' : 'text-[#5E6570]'
                             }`}
                           >
@@ -533,7 +533,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                         </div>
                         <ChevronRight
                           aria-hidden="true"
-                          className={`w-[17px] h-[17px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
+                          className={`w-[16px] h-[16px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
                             isDark ? 'text-zinc-300' : 'text-[#111111]'
                           }`}
                         />
@@ -549,9 +549,9 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                       transition={{ duration: 0.32, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenGuideClick}
-                      className={`group w-full h-full rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-[18px] pt-4 pb-[18px] [@media(max-height:700px)]:px-3.5 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
+                      className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
                     >
-                      <div className="flex-1 w-full flex items-center justify-center py-1">
+                      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1">
                         <img
                           src={tourGuide3d}
                           alt=""
@@ -560,21 +560,21 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                           draggable={false}
                           loading="eager"
                           decoding="sync"
-                          className="h-[92px] sm:h-[100px] [@media(max-height:740px)]:h-[74px] [@media(max-height:680px)]:h-[60px] w-auto max-w-[108px] object-contain drop-shadow-[0_8px_14px_rgba(0,0,0,0.12)] transition-transform duration-200 group-active:scale-95"
+                          className="h-[72px] sm:h-[80px] [@media(max-height:740px)]:h-[60px] [@media(max-height:680px)]:h-[50px] w-auto max-w-[86px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.12)] transition-transform duration-200 group-active:scale-95"
                         />
                       </div>
 
-                      <div className="w-full flex items-center justify-between gap-1.5 pt-2">
+                      <div className="w-full shrink-0 flex items-center justify-between gap-1 pt-2">
                         <div className="min-w-0 flex-1">
                           <h2
-                            className={`text-[16.5px] sm:text-[17.5px] [@media(max-height:700px)]:text-[14.5px] font-bold tracking-[-0.022em] leading-[1.18] ${
+                            className={`text-[14.5px] sm:text-[16px] [@media(max-height:700px)]:text-[13.5px] font-bold tracking-[-0.025em] leading-[1.18] ${
                               isDark ? 'text-white' : 'text-[#0A0A0A]'
                             }`}
                           >
                             {tr('Encontrar guia')}
                           </h2>
                           <p
-                            className={`text-[13.5px] sm:text-[14px] [@media(max-height:700px)]:text-[12px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
+                            className={`text-[12.5px] sm:text-[13.5px] [@media(max-height:700px)]:text-[11.5px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
                               isDark ? 'text-zinc-400' : 'text-[#5E6570]'
                             }`}
                           >
@@ -583,7 +583,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                         </div>
                         <ChevronRight
                           aria-hidden="true"
-                          className={`w-[17px] h-[17px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
+                          className={`w-[16px] h-[16px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
                             isDark ? 'text-zinc-300' : 'text-[#111111]'
                           }`}
                         />
@@ -599,9 +599,9 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                       transition={{ duration: 0.32, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenMyItinerariesClick}
-                      className={`group w-full h-full rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-[18px] pt-4 pb-[18px] [@media(max-height:700px)]:px-3.5 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
+                      className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
                     >
-                      <div className="flex-1 w-full flex items-center justify-center py-1">
+                      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1">
                         <img
                           src={travelNotebook3d}
                           alt=""
@@ -610,21 +610,21 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                           draggable={false}
                           loading="eager"
                           decoding="sync"
-                          className="h-[88px] sm:h-[96px] [@media(max-height:740px)]:h-[72px] [@media(max-height:680px)]:h-[58px] w-auto max-w-[106px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.12)] transition-transform duration-200 group-active:scale-95"
+                          className="h-[68px] sm:h-[76px] [@media(max-height:740px)]:h-[58px] [@media(max-height:680px)]:h-[48px] w-auto max-w-[84px] object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.12)] transition-transform duration-200 group-active:scale-95"
                         />
                       </div>
 
-                      <div className="w-full flex items-center justify-between gap-1.5 pt-2">
+                      <div className="w-full shrink-0 flex items-center justify-between gap-1 pt-2">
                         <div className="min-w-0 flex-1">
                           <h2
-                            className={`text-[16.5px] sm:text-[17.5px] [@media(max-height:700px)]:text-[14.5px] font-bold tracking-[-0.022em] leading-[1.18] ${
+                            className={`text-[14.5px] sm:text-[16px] [@media(max-height:700px)]:text-[13.5px] font-bold tracking-[-0.025em] leading-[1.18] ${
                               isDark ? 'text-white' : 'text-[#0A0A0A]'
                             }`}
                           >
                             {tr('Meus roteiros')}
                           </h2>
                           <p
-                            className={`text-[13.5px] sm:text-[14px] [@media(max-height:700px)]:text-[12px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
+                            className={`text-[12.5px] sm:text-[13.5px] [@media(max-height:700px)]:text-[11.5px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
                               isDark ? 'text-zinc-400' : 'text-[#5E6570]'
                             }`}
                           >
@@ -633,7 +633,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                         </div>
                         <ChevronRight
                           aria-hidden="true"
-                          className={`w-[17px] h-[17px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
+                          className={`w-[16px] h-[16px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
                             isDark ? 'text-zinc-300' : 'text-[#111111]'
                           }`}
                         />
@@ -649,9 +649,9 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                       transition={{ duration: 0.32, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenFavoritesClick}
-                      className={`group w-full h-full rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-[18px] pt-4 pb-[18px] [@media(max-height:700px)]:px-3.5 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
+                      className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
                     >
-                      <div className="flex-1 w-full flex items-center justify-center py-1">
+                      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1">
                         <img
                           src={favoriteHeart3d}
                           alt=""
@@ -660,21 +660,21 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                           draggable={false}
                           loading="eager"
                           decoding="sync"
-                          className="h-[86px] sm:h-[94px] [@media(max-height:740px)]:h-[70px] [@media(max-height:680px)]:h-[56px] w-auto max-w-[104px] object-contain drop-shadow-[0_8px_14px_rgba(220,38,38,0.16)] transition-transform duration-200 group-active:scale-95"
+                          className="h-[66px] sm:h-[74px] [@media(max-height:740px)]:h-[56px] [@media(max-height:680px)]:h-[46px] w-auto max-w-[82px] object-contain drop-shadow-[0_6px_12px_rgba(220,38,38,0.16)] transition-transform duration-200 group-active:scale-95"
                         />
                       </div>
 
-                      <div className="w-full flex items-center justify-between gap-1.5 pt-2">
+                      <div className="w-full shrink-0 flex items-center justify-between gap-1 pt-2">
                         <div className="min-w-0 flex-1">
                           <h2
-                            className={`text-[16.5px] sm:text-[17.5px] [@media(max-height:700px)]:text-[14.5px] font-bold tracking-[-0.022em] leading-[1.18] ${
+                            className={`text-[14.5px] sm:text-[16px] [@media(max-height:700px)]:text-[13.5px] font-bold tracking-[-0.025em] leading-[1.18] ${
                               isDark ? 'text-white' : 'text-[#0A0A0A]'
                             }`}
                           >
                             {tr('Lugares favoritos')}
                           </h2>
                           <p
-                            className={`text-[13.5px] sm:text-[14px] [@media(max-height:700px)]:text-[12px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
+                            className={`text-[12.5px] sm:text-[13.5px] [@media(max-height:700px)]:text-[11.5px] font-normal tracking-[-0.008em] leading-[1.28] mt-1 ${
                               isDark ? 'text-zinc-400' : 'text-[#5E6570]'
                             }`}
                           >
@@ -683,7 +683,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                         </div>
                         <ChevronRight
                           aria-hidden="true"
-                          className={`w-[17px] h-[17px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
+                          className={`w-[16px] h-[16px] stroke-[2.2] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${
                             isDark ? 'text-zinc-300' : 'text-[#111111]'
                           }`}
                         />
