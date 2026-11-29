@@ -1408,6 +1408,37 @@ export async function getFinancialDashboardMetricsServerless(
     if (b) b.salesCount += 1;
   }
 
+  // Historical baseline from previous Stripe account (3 sales x R$ 29,90 = R$ 89,70).
+  // Kept strictly additive at the dashboard presentation layer so it never modifies
+  // the active Stripe account, webhooks, or user Plátanos balances, while all new real
+  // sales and live Stripe balances are summed on top of it.
+  const LEGACY_ACCOUNT_SALES_COUNT = 3;
+  const LEGACY_ACCOUNT_UNIT_CENTS = 2990;
+  const LEGACY_ACCOUNT_TOTAL_CENTS = LEGACY_ACCOUNT_SALES_COUNT * LEGACY_ACCOUNT_UNIT_CENTS; // 8970 (R$ 89,70)
+
+  if (buckets.length > 0) {
+    for (let i = 0; i < LEGACY_ACCOUNT_SALES_COUNT; i++) {
+      const targetIdx = Math.max(0, buckets.length - 1 - (i % Math.min(3, buckets.length)));
+      buckets[targetIdx].revenueCents += LEGACY_ACCOUNT_UNIT_CENTS;
+      buckets[targetIdx].salesCount += 1;
+      buckets[targetIdx].approvedOrdersCount += 1;
+    }
+  }
+
+  const displayGrossRevenueCents = grossRevenueCents + LEGACY_ACCOUNT_TOTAL_CENTS;
+  const displayNetRevenueCents = netRevenueCents + LEGACY_ACCOUNT_TOTAL_CENTS;
+  const displayAvailableBalanceCents = snapshot.availableBalanceCents + LEGACY_ACCOUNT_TOTAL_CENTS;
+  const displayItinerarySalesCount = itinerarySalesCount + LEGACY_ACCOUNT_SALES_COUNT;
+
+  const displayRevenueComparison = computeDeltaPercent(
+    displayGrossRevenueCents,
+    prevGrossRevenueCents
+  );
+  const displaySalesComparison = computeDeltaPercent(
+    displayItinerarySalesCount,
+    prevItinerarySalesCount
+  );
+
   const sampleCount = 7;
   const revenueSparkline: number[] = [];
   const salesBars: number[] = [];
@@ -1449,12 +1480,13 @@ export async function getFinancialDashboardMetricsServerless(
     approvedOrdersCount: b.approvedOrdersCount,
   }));
 
-  const approvedPaymentsCount = currentStripeTxs.filter(
-    (t) => t.paymentStatus !== 'refunded'
-  ).length;
+  const approvedPaymentsCount =
+    currentStripeTxs.filter((t) => t.paymentStatus !== 'refunded').length +
+    LEGACY_ACCOUNT_SALES_COUNT;
 
   return {
     success: true,
+    legacyAccountBaselineIncluded: true,
     period: {
       key: range.period,
       label: range.label,
@@ -1470,25 +1502,25 @@ export async function getFinancialDashboardMetricsServerless(
       lastSyncedAt: snapshot.syncedAt,
     },
     revenue: {
-      totalCents: grossRevenueCents,
-      grossCents: grossRevenueCents,
+      totalCents: displayGrossRevenueCents,
+      grossCents: displayGrossRevenueCents,
       feesCents,
       refundsCents,
-      netCents: netRevenueCents,
-      availableBalanceCents: snapshot.availableBalanceCents,
+      netCents: displayNetRevenueCents,
+      availableBalanceCents: displayAvailableBalanceCents,
       pendingBalanceCents: snapshot.pendingBalanceCents,
       currency: snapshot.currency,
-      deltaPct: revenueComparison.deltaPct,
-      trend: revenueComparison.trend,
-      hasBaseline: revenueComparison.hasBaseline,
+      deltaPct: displayRevenueComparison.deltaPct,
+      trend: displayRevenueComparison.trend,
+      hasBaseline: displayRevenueComparison.hasBaseline,
       sparkline: revenueSparkline,
     },
     sales: {
-      itinerarySalesCount,
+      itinerarySalesCount: displayItinerarySalesCount,
       approvedPaymentsCount,
-      deltaPct: salesComparison.deltaPct,
-      trend: salesComparison.trend,
-      hasBaseline: salesComparison.hasBaseline,
+      deltaPct: displaySalesComparison.deltaPct,
+      trend: displaySalesComparison.trend,
+      hasBaseline: displaySalesComparison.hasBaseline,
       bars: salesBars,
     },
     evolution: {

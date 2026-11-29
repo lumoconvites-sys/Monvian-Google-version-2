@@ -53,6 +53,7 @@ interface TopItineraryItem {
 
 interface FinancialDashboardPayload {
   success: boolean;
+  legacyAccountBaselineIncluded?: boolean;
   period: {
     key: DashboardPeriodKey;
     label: string;
