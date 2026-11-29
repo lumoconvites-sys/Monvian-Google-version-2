@@ -142,33 +142,6 @@ const ALL_TUTORIAL_STEPS: TutorialStepDefinition[] = [
       'Alterne entre Roteiros, Salvos, Mapa, Busca inteligente e o seu Perfil a qualquer momento.',
   },
   {
-    id: 'discovery-plus',
-    selector: '#btn-toggle-discovery-panel',
-    preferredPlacement: 'left',
-    shape: 'circle',
-    padX: 6,
-    padY: 6,
-    radius: 999,
-    mobileOnly: true,
-    title: 'Menu de roteiros',
-    description:
-      'Toque no + para abrir a aba de roteiros, acessar seus passeios salvos e explorar a loja.',
-  },
-  {
-    id: 'open-discovery-create',
-    selector: '#discovery-card-create-itinerary',
-    preferredPlacement: 'top',
-    shape: 'rounded',
-    padX: 6,
-    padY: 6,
-    radius: 26,
-    mobileOnly: true,
-    deferredMount: true,
-    title: 'Criar roteiro personalizado',
-    description:
-      'Abrindo o menu, toque em Criar roteiro para escolher seus pontos favoritos no mapa.',
-  },
-  {
     id: 'desktop-create-itinerary',
     selector: '#desktop-create-itinerary-btn',
     preferredPlacement: 'bottom',
@@ -599,10 +572,7 @@ export const MapOnboardingTutorial: React.FC<MapOnboardingTutorialProps> = ({
     setIsSimulatingTap(false);
     const timers: number[] = [];
 
-    if (
-      activeStep.id === 'open-discovery-create' ||
-      activeStep.id === 'desktop-create-itinerary'
-    ) {
+    if (activeStep.id === 'desktop-create-itinerary') {
       timers.push(
         window.setTimeout(() => {
           setIsSimulatingTap(true);

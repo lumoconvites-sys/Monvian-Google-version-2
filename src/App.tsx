@@ -5,7 +5,6 @@ import type { TabType } from './components/BottomNavigation';
 import type { MapComponentHandle } from './components/MapComponent';
 import { SelectModeOverlay, UnifiedItineraryOverlay } from './components/itineraries/UnifiedItineraryOverlay';
 import { ItineraryCreationFinalizeModal } from './components/itineraries/ItineraryCreationFinalizeModal';
-import { ExploreDiscoveryPanel } from './components/ExploreDiscoveryPanel';
 import {
   buildItineraryFromOrderedSpots,
   deleteUserItineraryFromBackend,
@@ -2890,15 +2889,6 @@ export default function App() {
       };
     }
 
-    if (tutorialActiveStepId === 'open-discovery-create') {
-      chosenTutorialSpotIdsRef.current = [];
-      setSelectedSpotIdsForItinerary([]);
-      setMapWorkflowMode('EXPLORE');
-      setIsDiscoveryPanelClosed(false);
-      setDiscoveryResetSignal((prev) => prev + 1);
-      return;
-    }
-
     if (tutorialActiveStepId === 'select-spots-map-pins') {
       setIsDiscoveryPanelClosed(true);
       setSelectedSpot(null);
@@ -3542,53 +3532,6 @@ export default function App() {
   const handleCloseToExplore = useCallback(() => {
     setActiveTab('explorar');
   }, []);
-
-  const handleOpenMyItinerariesFromDiscovery = useCallback(() => {
-    setHasVisitedProfile(true);
-    setIsMyItinerariesSubViewActive(true);
-    setOpenMyItinerariesSignal((prev) => prev + 1);
-    setIsDiscoveryPanelClosed(true);
-    setActiveTab('perfil');
-    window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('monvian:open_my_itineraries'));
-    }, 30);
-  }, []);
-
-  const handleOpenStoreFromDiscovery = useCallback(() => {
-    setIsDiscoveryPanelClosed(true);
-    setActiveTab('roteiros');
-  }, []);
-
-  const handleCloseDiscoveryPanel = useCallback(() => {
-    setIsDiscoveryPanelClosed(true);
-  }, []);
-
-  const handleToggleDiscoveryPanel = useCallback(() => {
-    if (discoveryOpenTimerRef.current !== null) {
-      window.clearTimeout(discoveryOpenTimerRef.current);
-      discoveryOpenTimerRef.current = null;
-    }
-    if (selectedSpot || isDetailOpen || activeRoute) {
-      mapRef.current?.restorePreSpotCamera();
-      clearActiveRoute();
-      setSelectedSpot(null);
-      setIsDetailOpen(false);
-      setIsCategoryCardOpen(false);
-      setIsSearchOpen(false);
-      discoveryOpenTimerRef.current = window.setTimeout(() => {
-        discoveryOpenTimerRef.current = null;
-        setIsDiscoveryPanelClosed(false);
-      }, 170);
-      return;
-    }
-    setIsDiscoveryPanelClosed((prev) => !prev);
-  }, [selectedSpot, isDetailOpen, activeRoute, clearActiveRoute]);
-
-  useEffect(() => {
-    if (activeTab === 'explorar' && mapWorkflowMode === 'EXPLORE') {
-      setDiscoveryResetSignal((s) => s + 1);
-    }
-  }, [activeTab, mapWorkflowMode]);
 
   const handleOpenSpotDetails = useCallback((spot: Spot) => {
     setSelectedSpot(spot);
@@ -4355,22 +4298,6 @@ export default function App() {
       </AnimatePresence>
 
       {(() => {
-        const canShowMobileDiscoveryPanel =
-          !isDesktopLayout &&
-          activeTab === 'explorar' &&
-          mapWorkflowMode === 'EXPLORE' &&
-          !isSpotCardOpen &&
-          !isDetailOpen &&
-          !isMapOrbiting &&
-          !isUserLocationSpotlightActive &&
-          !showFirstSignupWelcome &&
-          !isGlobeIntroPlaying &&
-          !isGlobeIntroPending &&
-          !isOnboardingItinerarySelection &&
-          (!isMapTutorialOpen
-            ? tutorialUserStatus !== 'pending' && !isDiscoveryPanelClosed
-            : tutorialActiveStepId === 'open-discovery-create');
-
         return (
       <main
         id="main-app-content"
@@ -4484,9 +4411,7 @@ export default function App() {
               isItineraryExpanded={isItineraryDrawerExpanded}
               onSelectItineraryStep={handleSelectItineraryStepId}
               entranceTick={explorarEntranceTick}
-              isDiscoveryPanelOpen={canShowMobileDiscoveryPanel}
-              onToggleDiscoveryPanel={handleToggleDiscoveryPanel}
-              discoverySheetHeightMV={discoverySheetHeightMV}
+              isDiscoveryPanelOpen={false}
               hideFloatingControls={isSpotSelectedMode}
             />
 
@@ -4507,22 +4432,6 @@ export default function App() {
               />
             )}
           </div>
-
-          {/* MOBILE EXPLORE INTERACTIVE BOTTOM SHEET — Overlaid cleanly atop full-bleed map */}
-          <AnimatePresence initial={false}>
-            {canShowMobileDiscoveryPanel && (
-              <ExploreDiscoveryPanel
-                theme={theme}
-                sheetVisibleHeightMV={discoverySheetHeightMV}
-                resetDetentSignal={discoveryResetSignal}
-                entranceTick={explorarEntranceTick}
-                onClose={handleCloseDiscoveryPanel}
-                onCreateItinerary={handleStartFreshSelectionFromPlay}
-                onOpenMyItineraries={handleOpenMyItinerariesFromDiscovery}
-                onOpenStore={handleOpenStoreFromDiscovery}
-              />
-            )}
-          </AnimatePresence>
         </div>
 
       {/* 3. Top Floating Header Bar (MOBILE ONLY: md:hidden, mounted only on Explorar EXPLORE mode) */}
