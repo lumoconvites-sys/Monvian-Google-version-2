@@ -1,6 +1,13 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 import type { Itinerary, ItineraryCategory, ItineraryDay, ItineraryStep, Spot } from '../types.ts';
 import { DEFAULT_CURATED_ITINERARIES } from '../data/defaultItineraries.ts';
+import { getFreshAdminAuthHeaders } from '../utils/adminAuthHeaders';
+import {
+  fetchItineraryCategoriesFromFirestore,
+  fetchCuratedItinerariesFromFirestore,
+  persistCuratedItineraryToFirestore,
+  deleteCuratedItineraryFromFirestore,
+  subscribeToItinerariesInFirestore,
+} from './firestoreSync';
 
 export const CACHE_KEY_ITINERARIES = 'monvian_cached_itineraries';
 export const CACHE_KEY_ITINERARY_CATEGORIES = 'monvian_cached_itinerary_categories';
@@ -209,69 +216,29 @@ export function normalizeItineraryRecord(
 }
 
 /**
- * Helper to race a Supabase query against a timeout and catch network aborts safely
- */
-async function safeSupabaseQuery<T = any>(
-  promiseLike: PromiseLike<{ data: T | null; error: any }>,
-  timeoutMs = 4000
-): Promise<{ data: T | null; error: any }> {
-  let timer: any = null;
-  const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => {
-    timer = setTimeout(() => {
-      resolve({ data: null, error: { message: 'Timeout querying Supabase' } });
-    }, timeoutMs);
-  });
-
-  const queryPromise = Promise.resolve(promiseLike).catch((err: any) => ({
-    data: null,
-    error: { message: err?.message || 'Network request failed' },
-  }));
-
-  try {
-    return await Promise.race([queryPromise, timeoutPromise]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-/**
- * Fetches all categories for itineraries from Supabase.
- * If Supabase is empty, seeds the initial categories.
+ * Fetches all categories for itineraries from Cloud Firestore (primary) or backend API.
  */
 export async function fetchItineraryCategoriesFromSupabase(): Promise<ItineraryCategory[]> {
+  // Primary 1: Cloud Firestore
   try {
-    if (isSupabaseConfigured && supabase) {
-      const { data, error } = await safeSupabaseQuery(
-        supabase
-          .from('itinerary_categories')
-          .select('*')
-          .order('sort_order', { ascending: true })
-      );
-
-      if (!error && Array.isArray(data) && data.length > 0) {
-        const normalized = data.map((c: any) => ({
-          id: String(c.id),
-          name: String(c.name),
-          icon: c.icon || 'Compass',
-          description: c.description || '',
-          sortOrder: Number(c.sort_order || 0),
-          isActive: c.is_active !== undefined ? Number(c.is_active) === 1 : true,
-        }));
-        try {
-          localStorage.setItem(CACHE_KEY_ITINERARY_CATEGORIES, JSON.stringify(normalized));
-        } catch {}
-        return normalized;
-      }
-
-      // If empty in Supabase, seed them idempotently
-      if (!error && Array.isArray(data) && data.length === 0) {
-        await seedCategoriesIntoSupabase();
-        return INITIAL_STORE_CATEGORIES;
-      }
+    const fsCats = await fetchItineraryCategoriesFromFirestore();
+    if (Array.isArray(fsCats) && fsCats.length > 0) {
+      const normalized = fsCats.map((c: any) => ({
+        id: String(c.id),
+        name: String(c.name),
+        icon: c.icon || 'Compass',
+        description: c.description || '',
+        sortOrder: Number(c.sort_order ?? c.sortOrder ?? 0),
+        isActive: c.is_active !== undefined ? Number(c.is_active) === 1 : true,
+      }));
+      try {
+        localStorage.setItem(CACHE_KEY_ITINERARY_CATEGORIES, JSON.stringify(normalized));
+      } catch {}
+      return normalized;
     }
   } catch {}
 
-  // Fallback 1: Same-origin API
+  // Primary 2: Same-origin API
   try {
     if (typeof window !== 'undefined') {
       const res = await fetch('/api/itinerary-categories');
@@ -287,7 +254,7 @@ export async function fetchItineraryCategoriesFromSupabase(): Promise<ItineraryC
     }
   } catch {}
 
-  // Fallback 2: Cache
+  // Fallback 3: Cache
   try {
     const cached = localStorage.getItem(CACHE_KEY_ITINERARY_CATEGORIES);
     if (cached) {
@@ -299,170 +266,109 @@ export async function fetchItineraryCategoriesFromSupabase(): Promise<ItineraryC
   return INITIAL_STORE_CATEGORIES;
 }
 
-/**
- * Seeds default categories into Supabase
- */
 export async function seedCategoriesIntoSupabase(): Promise<void> {
-  if (!supabase) return;
-  try {
-    const payload = INITIAL_STORE_CATEGORIES.map((c) => ({
-      id: c.id,
-      name: c.name,
-      icon: c.icon,
-      description: c.description || '',
-      sort_order: c.sortOrder || 0,
-      is_active: c.isActive !== false ? 1 : 0,
-    }));
-    await safeSupabaseQuery(supabase.from('itinerary_categories').upsert(payload, { onConflict: 'id' }));
-  } catch {}
+  // No-op: categories are stored in Cloud Firestore (Supabase permanently removed)
 }
 
 /**
- * Fetches all curated and admin itineraries from Supabase PostgreSQL.
- * Queries itineraries, days, steps and spots to build complete models.
+ * Fetches all curated and admin itineraries from Cloud Firestore (primary) and backend API.
+ * Hydrates days, steps, and tourist spots into complete models.
  */
 export async function fetchItinerariesFromSupabase(options?: {
   all?: boolean;
   throwOnError?: boolean;
 }): Promise<Itinerary[]> {
+  // Primary 1: Cloud Firestore (direct Firebase-first primary database)
   try {
-    if (isSupabaseConfigured && supabase) {
-      let query = supabase.from('itineraries').select('*').order('sort_order', { ascending: true });
-      if (!options?.all) {
-        query = query.eq('is_active', 1);
-      }
+    const { itineraries: rawItins, days: allDays, steps: allSteps, spots: allSpots } =
+      await fetchCuratedItinerariesFromFirestore();
 
-      const { data: rawItins, error: itinsErr } = await safeSupabaseQuery(query, 4500);
+    const filteredRaw = rawItins
+      .filter((r: any) => r && r.id && r.is_deleted !== 1)
+      .filter((r: any) => options?.all || (r.is_active !== 0 && r.isActive !== false))
+      .sort((a: any, b: any) => Number(a.sort_order ?? a.sortOrder ?? 0) - Number(b.sort_order ?? b.sortOrder ?? 0));
 
-      if (!itinsErr && Array.isArray(rawItins)) {
-        if (rawItins.length === 0) {
-          // If Supabase table is empty, seed initial curated itineraries
-          await seedItinerariesIntoSupabase();
-          return DEFAULT_CURATED_ITINERARIES;
-        }
+    if (filteredRaw.length > 0) {
+      const spotsMap = new Map<string, any>();
+      for (const s of allSpots) spotsMap.set(String(s.id), s);
 
-        // Fetch days, steps, and spots in parallel for complete hydration
-        const [daysRes, stepsRes, spotsRes] = await Promise.all([
-          safeSupabaseQuery(supabase.from('itinerary_days').select('*').order('day_number', { ascending: true })),
-          safeSupabaseQuery(supabase.from('itinerary_steps').select('*').order('step_order', { ascending: true })),
-          safeSupabaseQuery(supabase.from('spots').select('id, name, short_name, category, category_label, lat, lng, image, description')),
-        ]);
-
-        const allDays = Array.isArray(daysRes.data) ? daysRes.data : [];
-        const allSteps = Array.isArray(stepsRes.data) ? stepsRes.data : [];
-        const allSpots = Array.isArray(spotsRes.data) ? spotsRes.data : [];
-
-        const spotsMap = new Map<string, any>();
-        for (const s of allSpots) {
-          spotsMap.set(s.id, s);
-        }
-
-        // Group steps by day_id
-        const stepsByDay = new Map<string, ItineraryStep[]>();
-        for (const st of allSteps) {
-          const dayId = st.day_id;
-          if (!stepsByDay.has(dayId)) stepsByDay.set(dayId, []);
-          const spotData = spotsMap.get(st.spot_id);
-
-          stepsByDay.get(dayId)!.push({
-            id: String(st.id),
-            itineraryId: String(st.itinerary_id),
-            dayId: String(st.day_id),
-            spotId: String(st.spot_id),
-            stepOrder: Number(st.step_order || 1),
-            suggestedTime: st.suggested_time || '09:00',
-            durationMinutes: Number(st.duration_minutes || 90),
-            notes: st.notes || '',
-            customName: st.custom_name || '',
-            customDescription: st.custom_description || '',
-            customTip: st.custom_tip || '',
-            customImage: st.custom_image || '',
-            spot: spotData
-              ? {
-                  id: spotData.id,
-                  name: spotData.name,
-                  category: spotData.category,
-                  categoryLabel: spotData.category_label,
-                  lat: Number(spotData.lat),
-                  lng: Number(spotData.lng),
-                  image: spotData.image,
-                  description: spotData.description,
-                }
-              : undefined,
-          });
-        }
-
-        // Group days by itinerary_id
-        const daysByItin = new Map<string, ItineraryDay[]>();
-        for (const d of allDays) {
-          const itinId = d.itinerary_id;
-          if (!daysByItin.has(itinId)) daysByItin.set(itinId, []);
-          const daySteps = stepsByDay.get(d.id) || [];
-
-          daysByItin.get(itinId)!.push({
-            id: String(d.id),
-            itineraryId: String(d.itinerary_id),
-            dayNumber: Number(d.day_number || 1),
-            title: d.title || `Dia ${d.day_number}`,
-            summary: d.summary || '',
-            steps: daySteps,
-          });
-        }
-
-        const normalizedItins = rawItins.map((row: any) => {
-          const itinDays = daysByItin.get(row.id) || [];
-          return normalizeItineraryRecord(row, itinDays);
+      const stepsByDay = new Map<string, ItineraryStep[]>();
+      const sortedSteps = [...allSteps].sort(
+        (a: any, b: any) => Number(a.step_order ?? a.stepOrder ?? 1) - Number(b.step_order ?? b.stepOrder ?? 1)
+      );
+      for (const st of sortedSteps) {
+        const dayId = String(st.day_id || st.dayId || '');
+        if (!dayId) continue;
+        if (!stepsByDay.has(dayId)) stepsByDay.set(dayId, []);
+        const spotId = String(st.spot_id || st.spotId || '');
+        const spotData = spotsMap.get(spotId);
+        stepsByDay.get(dayId)!.push({
+          id: String(st.id),
+          itineraryId: String(st.itinerary_id || st.itineraryId || ''),
+          dayId,
+          spotId,
+          stepOrder: Number(st.step_order ?? st.stepOrder ?? 1),
+          suggestedTime: st.suggested_time || st.suggestedTime || '09:00',
+          durationMinutes: Number(st.duration_minutes ?? st.durationMinutes ?? 90),
+          notes: st.notes || '',
+          customName: st.custom_name || st.customName || '',
+          customDescription: st.custom_description || st.customDescription || '',
+          customTip: st.custom_tip || st.customTip || '',
+          customImage: st.custom_image || st.customImage || '',
+          spot: spotData
+            ? {
+                id: String(spotData.id),
+                name: String(spotData.name || ''),
+                category: spotData.category,
+                categoryLabel: spotData.category_label || spotData.categoryLabel,
+                lat: Number(spotData.lat),
+                lng: Number(spotData.lng),
+                image: spotData.image,
+                description: spotData.description,
+              }
+            : undefined,
         });
-
-        // One-time cleanup for legacy seeded default itineraries that all had is_featured=1 / is_recommended=1
-        try {
-          const cleanupKey = 'monvian_cleanup_default_featured_v2';
-          if (typeof window !== 'undefined' && !localStorage.getItem(cleanupKey)) {
-            const defaultIds = new Set(DEFAULT_CURATED_ITINERARIES.map((d) => d.id));
-            const secondaryDefaultIds = new Set(
-              DEFAULT_CURATED_ITINERARIES.filter((d) => !d.isFeatured).map((d) => d.id)
-            );
-            const hasCustomFeatured = normalizedItins.some(
-              (it) => !defaultIds.has(it.id) && (it.isFeatured || it.isRecommended)
-            );
-            const idsToUnfeature = normalizedItins
-              .filter((it) =>
-                (it.isFeatured || it.isRecommended) &&
-                (hasCustomFeatured ? defaultIds.has(it.id) : secondaryDefaultIds.has(it.id))
-              )
-              .map((it) => it.id);
-
-            if (idsToUnfeature.length > 0) {
-              idsToUnfeature.forEach((id) => {
-                const target = normalizedItins.find((it) => it.id === id);
-                if (target) {
-                  target.isFeatured = false;
-                  target.isRecommended = false;
-                }
-              });
-              safeSupabaseQuery(
-                supabase
-                  .from('itineraries')
-                  .update({ is_featured: 0, is_recommended: 0 })
-                  .in('id', idsToUnfeature)
-              ).catch(() => {});
-            }
-            localStorage.setItem(cleanupKey, '1');
-          }
-        } catch {}
-
-        try {
-          localStorage.setItem(CACHE_KEY_ITINERARIES, JSON.stringify(normalizedItins));
-        } catch {}
-
-        return normalizedItins;
       }
+
+      const daysByItin = new Map<string, ItineraryDay[]>();
+      const sortedDays = [...allDays].sort(
+        (a: any, b: any) => Number(a.day_number ?? a.dayNumber ?? 1) - Number(b.day_number ?? b.dayNumber ?? 1)
+      );
+      for (const d of sortedDays) {
+        const itinId = String(d.itinerary_id || d.itineraryId || '');
+        if (!itinId) continue;
+        if (!daysByItin.has(itinId)) daysByItin.set(itinId, []);
+        daysByItin.get(itinId)!.push({
+          id: String(d.id),
+          itineraryId: itinId,
+          dayNumber: Number(d.day_number ?? d.dayNumber ?? 1),
+          title: d.title || `Dia ${d.day_number ?? d.dayNumber ?? 1}`,
+          summary: d.summary || '',
+          steps: stepsByDay.get(String(d.id)) || [],
+        });
+      }
+
+      const normalizedItins = filteredRaw.map((row: any) => {
+        let itinDays = daysByItin.get(String(row.id)) || [];
+        if (itinDays.length === 0 && row.days) {
+          try {
+            const parsedDays = typeof row.days === 'string' ? JSON.parse(row.days) : row.days;
+            if (Array.isArray(parsedDays)) itinDays = parsedDays;
+          } catch {}
+        }
+        return normalizeItineraryRecord(row, itinDays);
+      });
+
+      try {
+        localStorage.setItem(CACHE_KEY_ITINERARIES, JSON.stringify(normalizedItins));
+      } catch {}
+      return normalizedItins;
     }
   } catch (err: any) {
     if (options?.throwOnError) throw err;
   }
 
-  // Fallback 1: Same-origin backend API (/api/itineraries) — resilient to Safari cross-origin Load failed
+  // Primary 2: Same-origin backend API (/api/itineraries)
   try {
     if (typeof window !== 'undefined') {
       const apiUrl = options?.all ? '/api/itineraries?all=true' : '/api/itineraries';
@@ -482,7 +388,7 @@ export async function fetchItinerariesFromSupabase(options?: {
     }
   } catch {}
 
-  // Fallback 2: LocalStorage Cache
+  // Fallback 3: LocalStorage Cache
   try {
     const cached = localStorage.getItem(CACHE_KEY_ITINERARIES);
     if (cached) {
@@ -491,19 +397,14 @@ export async function fetchItinerariesFromSupabase(options?: {
     }
   } catch {}
 
-  // Fallback 3: Bundled DEFAULT_CURATED_ITINERARIES
+  // Fallback 4: Bundled DEFAULT_CURATED_ITINERARIES
   return DEFAULT_CURATED_ITINERARIES;
 }
 
 /**
- * Persists an itinerary and all its days and steps permanently to Supabase PostgreSQL.
- * Throws an Error if the database rejects the record.
+ * Persists an itinerary and all its days and steps permanently to Backend API + Cloud Firestore.
  */
 export async function saveItineraryToSupabase(payload: any, isEdit: boolean): Promise<Itinerary> {
-  if (!isSupabaseConfigured || !supabase) {
-    throw new Error('Supabase não está configurado. Verifique VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY.');
-  }
-
   if (!payload?.title || !String(payload.title).trim()) {
     throw new Error('O título do roteiro é obrigatório.');
   }
@@ -522,7 +423,7 @@ export async function saveItineraryToSupabase(payload: any, isEdit: boolean): Pr
 
   const status = payload.status || (payload.isActive ? 'published' : 'draft');
   const isActive = status === 'published' ? 1 : 0;
-  const isFeatured = payload.isFeatured ? 1 : (payload.isRecommended ? 1 : 0);
+  const isFeatured = payload.isFeatured ? 1 : payload.isRecommended ? 1 : 0;
 
   const isPrem = Boolean(payload.isPremium);
   const platPrice = isPrem ? (Number(payload.platanosPrice) > 0 ? Number(payload.platanosPrice) : 15) : 0;
@@ -531,105 +432,107 @@ export async function saveItineraryToSupabase(payload: any, isEdit: boolean): Pr
     id: itinId,
     title: String(payload.title).trim(),
     description: String(payload.description || '').trim(),
-    cover_image: payload.coverImage || payload.cover_image || 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1000&q=80',
+    cover_image:
+      payload.coverImage ||
+      payload.cover_image ||
+      'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1000&q=80',
     days_count: safeDaysCount,
     categories: safeCategories,
     is_active: isActive,
     is_recommended: isFeatured,
     is_featured: isFeatured,
     is_premium: isPrem ? 1 : 0,
+    platanos_price: platPrice,
     price: isPrem ? `${platPrice} Plátanos` : 'Grátis',
     status,
-    badge_text: isPrem ? (payload.badgeText || `${platPrice} Plátanos`) : 'Grátis',
+    badge_text: isPrem ? payload.badgeText || `${platPrice} Plátanos` : 'Grátis',
     show_badge: isPrem ? 1 : 0,
     show_price: 1,
     show_stops_count: payload.showStopsCount !== undefined ? (payload.showStopsCount ? 1 : 0) : 1,
     tips: payload.tips || payload.notes || '',
     sort_order: Number(payload.sortOrder ?? payload.sort_order ?? 0),
     notes: payload.notes || payload.tips || '',
+    is_deleted: 0,
     updated_at: new Date().toISOString(),
   };
 
-  // 1. Upsert parent itinerary
-  const { data: itinData, error: itinErr } = await supabase
-    .from('itineraries')
-    .upsert(itineraryRow, { onConflict: 'id' })
-    .select();
-
-  if (itinErr) {
-    console.error('[SupabaseItineraries] Erro ao salvar roteiro:', itinErr);
-    throw new Error(`Falha no banco Supabase: ${itinErr.message}`);
-  }
-
-  // 2. If editing or creating with days, replace days and steps
-  if (daysArray.length > 0) {
-    // Delete existing steps and days for this itinerary first
-    await supabase.from('itinerary_steps').delete().eq('itinerary_id', itinId);
-    await supabase.from('itinerary_days').delete().eq('itinerary_id', itinId);
-
-    const daysRows: any[] = [];
-    const stepsRows: any[] = [];
-
-    daysArray.forEach((d: any, dIdx: number) => {
-      const dayId = d.id || `${itinId}-day-${dIdx + 1}`;
-      daysRows.push({
-        id: dayId,
-        itinerary_id: itinId,
-        day_number: d.dayNumber || dIdx + 1,
-        title: d.title || `Dia ${dIdx + 1}`,
-        summary: d.summary || '',
-      });
-
-      const daySteps = Array.isArray(d.steps) ? d.steps : [];
-      daySteps.forEach((s: any, sIdx: number) => {
-        const stepId = s.id || `${dayId}-step-${sIdx + 1}`;
-        stepsRows.push({
-          id: stepId,
-          itinerary_id: itinId,
-          day_id: dayId,
-          spot_id: s.spotId || s.spot_id,
-          step_order: s.stepOrder || s.step_order || sIdx + 1,
-          suggested_time: s.suggestedTime || s.suggested_time || '09:00',
-          duration_minutes: Number(s.durationMinutes || s.duration_minutes || 90),
-          notes: s.notes || '',
-          custom_name: s.customName || s.custom_name || '',
-          custom_description: s.customDescription || s.custom_description || '',
-          custom_tip: s.customTip || s.custom_tip || '',
-          custom_image: s.customImage || s.custom_image || '',
-        });
-      });
+  const daysRows: any[] = [];
+  const stepsRows: any[] = [];
+  daysArray.forEach((d: any, dIdx: number) => {
+    const dayId = d.id || `${itinId}-day-${dIdx + 1}`;
+    daysRows.push({
+      id: dayId,
+      itinerary_id: itinId,
+      day_number: d.dayNumber || dIdx + 1,
+      title: d.title || `Dia ${dIdx + 1}`,
+      summary: d.summary || '',
     });
 
-    if (daysRows.length > 0) {
-      const { error: daysErr } = await supabase.from('itinerary_days').insert(daysRows);
-      if (daysErr) console.warn('[SupabaseItineraries] Notice inserting days:', daysErr);
-    }
+    const daySteps = Array.isArray(d.steps) ? d.steps : [];
+    daySteps.forEach((s: any, sIdx: number) => {
+      const stepId = s.id || `${dayId}-step-${sIdx + 1}`;
+      stepsRows.push({
+        id: stepId,
+        itinerary_id: itinId,
+        day_id: dayId,
+        spot_id: s.spotId || s.spot_id,
+        step_order: s.stepOrder || s.step_order || sIdx + 1,
+        suggested_time: s.suggestedTime || s.suggested_time || '09:00',
+        duration_minutes: Number(s.durationMinutes || s.duration_minutes || 90),
+        notes: s.notes || '',
+        custom_name: s.customName || s.custom_name || '',
+        custom_description: s.customDescription || s.custom_description || '',
+        custom_tip: s.customTip || s.custom_tip || '',
+        custom_image: s.customImage || s.custom_image || '',
+      });
+    });
+  });
 
-    if (stepsRows.length > 0) {
-      const { error: stepsErr } = await supabase.from('itinerary_steps').insert(stepsRows);
-      if (stepsErr) console.warn('[SupabaseItineraries] Notice inserting steps:', stepsErr);
-    }
-  }
+  let apiOk = false;
+  let fsOk = false;
 
-  // 3. Best-effort notification to backend Express route if available
+  // 1. Persist via authenticated Backend API (/api/admin/itineraries)
   try {
-    const token = localStorage.getItem('monvian_token') || localStorage.getItem('monvian_auth_token');
-    const endpoint = isEdit ? `/api/admin/itineraries/${itinId}` : '/api/admin/itineraries';
+    const authHeaders = await getFreshAdminAuthHeaders();
+    const endpoint = isEdit
+      ? `/api/admin/itineraries/${encodeURIComponent(itinId)}`
+      : '/api/admin/itineraries';
     const method = isEdit ? 'PUT' : 'POST';
-    fetch(endpoint, {
+    const resp = await fetch(endpoint, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authHeaders,
       },
-      body: JSON.stringify(payload),
-    }).catch(() => {});
-  } catch {}
+      body: JSON.stringify({ ...payload, id: itinId }),
+    });
+    if (resp.ok) {
+      apiOk = true;
+    } else if (resp.status === 401 || resp.status === 403) {
+      const errJson = await resp.json().catch(() => null);
+      throw new Error(errJson?.error || 'Acesso administrativo obrigatório para salvar roteiros.');
+    }
+  } catch (err: any) {
+    if (err?.message?.includes('administrativo')) throw err;
+  }
 
-  const savedRecord = itinData && itinData.length > 0 ? itinData[0] : itineraryRow;
-  const normalized = normalizeItineraryRecord(savedRecord, daysArray);
+  // 2. Persist directly to Cloud Firestore (Firebase Client SDK — Spark / Starter-Tier native)
+  try {
+    await persistCuratedItineraryToFirestore(itineraryRow, daysRows, stepsRows);
+    fsOk = true;
+  } catch (err: any) {
+    if (!apiOk) {
+      throw new Error(err?.message || 'Não foi possível salvar o roteiro no Firebase.');
+    }
+  }
 
-  // 4. Update local cache
+  if (!apiOk && !fsOk) {
+    throw new Error('Não foi possível salvar o roteiro. Verifique sua autenticação de administrador.');
+  }
+
+  const normalized = normalizeItineraryRecord(itineraryRow, daysArray);
+
+  // 3. Update local cache
   try {
     const cached = localStorage.getItem(CACHE_KEY_ITINERARIES);
     let list: Itinerary[] = cached ? JSON.parse(cached) : [];
@@ -642,7 +545,7 @@ export async function saveItineraryToSupabase(payload: any, isEdit: boolean): Pr
     localStorage.setItem(CACHE_KEY_ITINERARIES, JSON.stringify(list));
   } catch {}
 
-  // 5. Broadcast change to all app components
+  // 4. Broadcast change to all app components
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
       new CustomEvent('monvian:itineraries_updated', {
@@ -655,27 +558,36 @@ export async function saveItineraryToSupabase(payload: any, isEdit: boolean): Pr
 }
 
 /**
- * Deletes an itinerary permanently from Supabase PostgreSQL.
+ * Deletes an itinerary permanently from Backend API and Cloud Firestore.
  */
 export async function deleteItineraryFromSupabase(id: string): Promise<boolean> {
-  if (!id || !isSupabaseConfigured || !supabase) return false;
+  if (!id) return false;
 
-  const { error } = await supabase.from('itineraries').delete().eq('id', id);
-  if (error) {
-    console.error('[SupabaseItineraries] Erro ao excluir roteiro no Supabase:', error);
-    throw new Error(`Falha ao excluir no Supabase: ${error.message}`);
+  let apiOk = false;
+  let fsOk = false;
+
+  try {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    const res = await fetch(`/api/admin/itineraries/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    if (res.ok) apiOk = true;
+    else if (res.status === 401 || res.status === 403) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || 'Acesso administrativo obrigatório para excluir roteiros.');
+    }
+  } catch (err: any) {
+    if (err?.message?.includes('administrativo')) throw err;
   }
 
-  // Best effort backend notification
   try {
-    const token = localStorage.getItem('monvian_token') || localStorage.getItem('monvian_auth_token');
-    fetch(`/api/admin/itineraries/${id}`, {
-      method: 'DELETE',
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    }).catch(() => {});
-  } catch {}
+    await deleteCuratedItineraryFromFirestore(id);
+    fsOk = true;
+  } catch (err: any) {
+    if (!apiOk) throw err;
+  }
 
-  // Update local cache
   try {
     const cached = localStorage.getItem(CACHE_KEY_ITINERARIES);
     if (cached) {
@@ -693,25 +605,33 @@ export async function deleteItineraryFromSupabase(id: string): Promise<boolean> 
     );
   }
 
-  return true;
+  return apiOk || fsOk;
 }
 
 /**
- * Toggles status (published / draft / hidden) in Supabase
+ * Toggles status (published / draft / hidden) in Backend API + Cloud Firestore
  */
 export async function toggleItineraryStatusInSupabase(
   id: string,
   newStatus: 'published' | 'draft' | 'hidden'
 ): Promise<boolean> {
-  if (!id || !isSupabaseConfigured || !supabase) return false;
+  if (!id) return false;
 
   const isActive = newStatus === 'published' ? 1 : 0;
-  const { error } = await supabase
-    .from('itineraries')
-    .update({ status: newStatus, is_active: isActive, updated_at: new Date().toISOString() })
-    .eq('id', id);
+  try {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    await fetch(`/api/admin/itineraries/${encodeURIComponent(id)}/status`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ status: newStatus, is_active: isActive }),
+    });
+  } catch {}
 
-  if (error) throw new Error(error.message);
+  await persistCuratedItineraryToFirestore(
+    { id, status: newStatus, is_active: isActive, updated_at: new Date().toISOString() },
+    [],
+    []
+  );
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -725,21 +645,29 @@ export async function toggleItineraryStatusInSupabase(
 }
 
 /**
- * Toggles featured status in Supabase
+ * Toggles featured status in Backend API + Cloud Firestore
  */
 export async function toggleItineraryFeaturedInSupabase(
   id: string,
   isFeatured: boolean
 ): Promise<boolean> {
-  if (!id || !isSupabaseConfigured || !supabase) return false;
+  if (!id) return false;
 
   const val = isFeatured ? 1 : 0;
-  const { error } = await supabase
-    .from('itineraries')
-    .update({ is_featured: val, is_recommended: val, updated_at: new Date().toISOString() })
-    .eq('id', id);
+  try {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    await fetch(`/api/admin/itineraries/${encodeURIComponent(id)}/featured`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({ is_featured: val, is_recommended: val }),
+    });
+  } catch {}
 
-  if (error) throw new Error(error.message);
+  await persistCuratedItineraryToFirestore(
+    { id, is_featured: val, is_recommended: val, updated_at: new Date().toISOString() },
+    [],
+    []
+  );
 
   if (typeof window !== 'undefined') {
     window.dispatchEvent(
@@ -753,7 +681,7 @@ export async function toggleItineraryFeaturedInSupabase(
 }
 
 /**
- * Toggles paid (Plátanos) status in Supabase and local cache
+ * Toggles paid (Plátanos) status in Backend API + Cloud Firestore + local cache
  */
 export async function toggleItineraryPremiumInSupabase(
   id: string,
@@ -766,20 +694,33 @@ export async function toggleItineraryPremiumInSupabase(
   const price = isPremium ? '15 Plátanos' : 'Grátis';
   const badgeText = isPremium ? '15 Plátanos' : 'Grátis';
 
-  if (isSupabaseConfigured && supabase) {
-    const { error } = await supabase
-      .from('itineraries')
-      .update({
-        is_premium: val,
+  try {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    await fetch(`/api/admin/itineraries/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...authHeaders },
+      body: JSON.stringify({
+        isPremium,
+        platanosPrice,
         price,
-        badge_text: badgeText,
-        show_badge: val,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id);
+        badgeText,
+      }),
+    });
+  } catch {}
 
-    if (error) throw new Error(error.message);
-  }
+  await persistCuratedItineraryToFirestore(
+    {
+      id,
+      is_premium: val,
+      platanos_price: platanosPrice,
+      price,
+      badge_text: badgeText,
+      show_badge: val,
+      updated_at: new Date().toISOString(),
+    },
+    [],
+    []
+  );
 
   try {
     const cached = localStorage.getItem(CACHE_KEY_ITINERARIES);
@@ -803,84 +744,12 @@ export async function toggleItineraryPremiumInSupabase(
   return true;
 }
 
-/**
- * Seeds DEFAULT_CURATED_ITINERARIES into Supabase if not yet present.
- */
 export async function seedItinerariesIntoSupabase(): Promise<void> {
-  if (!supabase) return;
-  try {
-    for (const itin of DEFAULT_CURATED_ITINERARIES) {
-      const itinPayload: any = {
-        id: itin.id,
-        title: itin.title,
-        description: itin.description || '',
-        cover_image: itin.coverImage || '',
-        days_count: itin.daysCount || (itin.days?.length || 1),
-        categories: JSON.stringify(itin.categories || []),
-        is_active: itin.isActive !== false ? 1 : 0,
-        is_recommended: itin.isRecommended ? 1 : 0,
-        is_featured: itin.isFeatured ? 1 : 0,
-        is_premium: itin.isPremium ? 1 : 0,
-        price: itin.price || (itin.isPremium ? '15 Plátanos' : 'Grátis'),
-        status: itin.status || 'published',
-        badge_text: itin.badgeText || (itin.isPremium ? '15 Plátanos' : 'Grátis'),
-        show_badge: itin.showBadge ? 1 : 0,
-        show_price: itin.showPrice ? 1 : 0,
-        show_stops_count: itin.showStopsCount ? 1 : 0,
-        tips: itin.tips || '',
-        sort_order: itin.sortOrder || 0,
-        usage_count: itin.usageCount || 0,
-        notes: itin.notes || '',
-      };
-
-      await supabase.from('itineraries').upsert(itinPayload, { onConflict: 'id' });
-
-      if (Array.isArray(itin.days) && itin.days.length > 0) {
-        for (const d of itin.days) {
-          await supabase.from('itinerary_days').upsert(
-            {
-              id: d.id,
-              itinerary_id: itin.id,
-              day_number: d.dayNumber,
-              title: d.title || `Dia ${d.dayNumber}`,
-              summary: d.summary || '',
-            },
-            { onConflict: 'id' }
-          );
-
-          if (Array.isArray(d.steps) && d.steps.length > 0) {
-            for (const s of d.steps) {
-              await supabase.from('itinerary_steps').upsert(
-                {
-                  id: s.id,
-                  itinerary_id: itin.id,
-                  day_id: d.id,
-                  spot_id: s.spotId,
-                  step_order: s.stepOrder,
-                  suggested_time: s.suggestedTime || '09:00',
-                  duration_minutes: s.durationMinutes || 90,
-                  notes: s.notes || '',
-                  custom_name: s.customName || '',
-                  custom_description: s.customDescription || '',
-                  custom_tip: s.customTip || '',
-                  custom_image: s.customImage || '',
-                },
-                { onConflict: 'id' }
-              );
-            }
-          }
-        }
-      }
-    }
-
-    console.log(`[SupabaseItineraries] Successfully seeded ${DEFAULT_CURATED_ITINERARIES.length} curated itineraries into Supabase.`);
-  } catch (err) {
-    console.warn('[SupabaseItineraries] Notice during seeding itineraries:', err);
-  }
+  // No-op: itineraries are stored in Cloud Firestore (Supabase permanently removed)
 }
 
 /**
- * Realtime and local events subscriber for itineraries
+ * Realtime and local events subscriber for itineraries (Cloud Firestore primary)
  */
 export function subscribeToItinerariesChanges(onUpdate: () => void): () => void {
   const handleLocalEvent = () => {
@@ -891,32 +760,16 @@ export function subscribeToItinerariesChanges(onUpdate: () => void): () => void 
     window.addEventListener('monvian:itineraries_updated', handleLocalEvent);
   }
 
-  let channel: any = null;
-  try {
-    if (isSupabaseConfigured && supabase) {
-      channel = supabase
-        .channel('realtime:itineraries_all')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'itineraries' },
-          () => {
-            clearItinerariesPageCache();
-            onUpdate();
-          }
-        )
-        .subscribe();
-    }
-  } catch {}
+  const unsubscribeFirestore = subscribeToItinerariesInFirestore(() => {
+    clearItinerariesPageCache();
+    onUpdate();
+  });
 
   return () => {
     if (typeof window !== 'undefined') {
       window.removeEventListener('monvian:itineraries_updated', handleLocalEvent);
     }
-    if (channel && supabase) {
-      try {
-        supabase.removeChannel(channel);
-      } catch {}
-    }
+    unsubscribeFirestore();
   };
 }
 
@@ -1162,109 +1015,6 @@ export function matchesItineraryFilter(
   return true;
 }
 
-/**
- * Hydrates ONLY the given batch of raw itinerary rows by querying `itinerary_days`,
- * `itinerary_steps`, and `spots` scoped strictly to the batch's IDs.
- */
-async function hydrateItineraryBatchFromSupabase(batchRows: any[]): Promise<Itinerary[]> {
-  if (!supabase || batchRows.length === 0) return [];
-
-  const batchIds = batchRows.map((r) => String(r.id));
-
-  const [daysRes, stepsRes] = await Promise.all([
-    safeSupabaseQuery(
-      supabase
-        .from('itinerary_days')
-        .select('*')
-        .in('itinerary_id', batchIds)
-        .order('day_number', { ascending: true })
-    ),
-    safeSupabaseQuery(
-      supabase
-        .from('itinerary_steps')
-        .select('*')
-        .in('itinerary_id', batchIds)
-        .order('step_order', { ascending: true })
-    ),
-  ]);
-
-  const batchDays = Array.isArray(daysRes.data) ? daysRes.data : [];
-  const batchSteps = Array.isArray(stepsRes.data) ? stepsRes.data : [];
-
-  const spotIds = Array.from(
-    new Set(batchSteps.map((st: any) => st.spot_id).filter(Boolean))
-  );
-
-  const spotsMap = new Map<string, any>();
-  if (spotIds.length > 0) {
-    const spotsRes = await safeSupabaseQuery(
-      supabase
-        .from('spots')
-        .select('id, name, short_name, category, category_label, lat, lng, image, description')
-        .in('id', spotIds)
-    );
-    const batchSpots = Array.isArray(spotsRes.data) ? spotsRes.data : [];
-    for (const s of batchSpots) {
-      spotsMap.set(s.id, s);
-    }
-  }
-
-  const stepsByDay = new Map<string, ItineraryStep[]>();
-  for (const st of batchSteps) {
-    const dayId = st.day_id;
-    if (!stepsByDay.has(dayId)) stepsByDay.set(dayId, []);
-    const spotData = spotsMap.get(st.spot_id);
-
-    stepsByDay.get(dayId)!.push({
-      id: String(st.id),
-      itineraryId: String(st.itinerary_id),
-      dayId: String(st.day_id),
-      spotId: String(st.spot_id),
-      stepOrder: Number(st.step_order || 1),
-      suggestedTime: st.suggested_time || '09:00',
-      durationMinutes: Number(st.duration_minutes || 90),
-      notes: st.notes || '',
-      customName: st.custom_name || '',
-      customDescription: st.custom_description || '',
-      customTip: st.custom_tip || '',
-      customImage: st.custom_image || '',
-      spot: spotData
-        ? {
-            id: spotData.id,
-            name: spotData.name,
-            category: spotData.category,
-            categoryLabel: spotData.category_label,
-            lat: Number(spotData.lat),
-            lng: Number(spotData.lng),
-            image: spotData.image,
-            description: spotData.description,
-          }
-        : undefined,
-    });
-  }
-
-  const daysByItin = new Map<string, ItineraryDay[]>();
-  for (const d of batchDays) {
-    const itinId = d.itinerary_id;
-    if (!daysByItin.has(itinId)) daysByItin.set(itinId, []);
-    const daySteps = stepsByDay.get(d.id) || [];
-
-    daysByItin.get(itinId)!.push({
-      id: String(d.id),
-      itineraryId: String(d.itinerary_id),
-      dayNumber: Number(d.day_number || 1),
-      title: d.title || `Dia ${d.day_number}`,
-      summary: d.summary || '',
-      steps: daySteps,
-    });
-  }
-
-  return batchRows.map((row: any) => {
-    const itinDays = daysByItin.get(row.id) || [];
-    return normalizeItineraryRecord(row, itinDays);
-  });
-}
-
 function paginateItinerariesArray(
   sourceList: Itinerary[],
   params: PaginatedItinerariesParams
@@ -1382,200 +1132,18 @@ export async function fetchPaginatedItinerariesFromSupabase(
   }
 
   const executeQuery = async (): Promise<PaginatedItinerariesResult> => {
-    // 1. Primary Path: Direct Supabase PostgreSQL Query with strict section filtering + Scoped Hydration
-    if (isSupabaseConfigured && supabase) {
-      try {
-        let baseQuery = supabase
-          .from('itineraries')
-          .select('*')
-          .eq('is_active', 1)
-          .order('sort_order', { ascending: true })
-          .order('id', { ascending: true });
-
-        // Push down duration/free filters to Supabase PostgreSQL where applicable
-        const catNorm = normalizeToken(category);
-        if (durationFilter === '1day') {
-          baseQuery = baseQuery.eq('days_count', 1);
-        } else if (durationFilter === 'multiday') {
-          baseQuery = baseQuery.gte('days_count', 2);
-        } else if (durationFilter === 'free') {
-          baseQuery = baseQuery.eq('is_premium', 0);
-        }
-
-        // Always route through lightweight metadata + strict matchesItineraryFilter so
-        // store section placement (including __hide_from_all) is 100% honored before hydration!
-        const canUseDirectSqlRange = false;
-
-        if (canUseDirectSqlRange) {
-          let featuredItinerary: Itinerary | null = null;
-          const excludeIds = new Set(params.excludeIds || []);
-
-          if (includeFeatured && (catNorm === 'all' || catNorm === 'destaque')) {
-            const { data: featRows } = await safeSupabaseQuery(
-              supabase
-                .from('itineraries')
-                .select('*')
-                .eq('is_active', 1)
-                .or('is_featured.eq.1,is_recommended.eq.1')
-                .order('sort_order', { ascending: true })
-                .order('id', { ascending: true })
-                .limit(1),
-              3500
-            );
-            if (Array.isArray(featRows) && featRows.length > 0) {
-              const hydratedFeat = await hydrateItineraryBatchFromSupabase([featRows[0]]);
-              featuredItinerary = hydratedFeat[0] || null;
-              if (featuredItinerary) {
-                excludeIds.add(featuredItinerary.id);
-              }
-            }
-          }
-
-          let pageQuery = supabase
-            .from('itineraries')
-            .select('*')
-            .eq('is_active', 1);
-
-          if (catNorm === 'destaque' || catNorm === 'popular') {
-            pageQuery = pageQuery.or('is_featured.eq.1,is_recommended.eq.1');
-          }
-          if (durationFilter === '1day') {
-            pageQuery = pageQuery.eq('days_count', 1);
-          } else if (durationFilter === 'multiday') {
-            pageQuery = pageQuery.gte('days_count', 2);
-          } else if (durationFilter === 'free') {
-            pageQuery = pageQuery.eq('is_premium', 0);
-          }
-
-          if (excludeIds.size > 0) {
-            const excludeList = Array.from(excludeIds)
-              .map((id) => `"${String(id).replace(/"/g, '')}"`)
-              .join(',');
-            pageQuery = pageQuery.not('id', 'in', `(${excludeList})`);
-          }
-
-          if (cursor) {
-            const [cursorSortStr, cursorId] = cursor.split('|');
-            const cursorSort = Number(cursorSortStr);
-            if (!Number.isNaN(cursorSort) && cursorId) {
-              pageQuery = pageQuery.or(
-                `sort_order.gt.${cursorSort},and(sort_order.eq.${cursorSort},id.gt.${cursorId})`
-              );
-            }
-            pageQuery = pageQuery
-              .order('sort_order', { ascending: true })
-              .order('id', { ascending: true })
-              .limit(limit + 1);
-          } else {
-            pageQuery = pageQuery
-              .order('sort_order', { ascending: true })
-              .order('id', { ascending: true })
-              .range(offset, offset + limit);
-          }
-
-          const { data: rawPageRows, error: pageErr } = await safeSupabaseQuery(pageQuery, 4000);
-
-          if (!pageErr && Array.isArray(rawPageRows)) {
-            if (rawPageRows.length === 0 && offset === 0 && !cursor && !featuredItinerary && catNorm === 'all' && durationFilter === 'all') {
-              // Table is completely empty -> seed defaults once
-              await seedItinerariesIntoSupabase();
-              const seededResult = paginateItinerariesArray(DEFAULT_CURATED_ITINERARIES, params);
-              paginatedPageCache.set(cacheKey, { timestamp: Date.now(), data: seededResult });
-              return seededResult;
-            }
-
-            const hasMore = rawPageRows.length > limit;
-            const slicedRows = rawPageRows.slice(0, limit);
-            const hydratedBatch = await hydrateItineraryBatchFromSupabase(slicedRows);
-            const lastItem = hydratedBatch[hydratedBatch.length - 1];
-            const nextCursor =
-              hasMore && lastItem ? `${Number(lastItem.sortOrder || 0)}|${lastItem.id}` : null;
-            const nextOffset = offset + hydratedBatch.length;
-
-            const result: PaginatedItinerariesResult = {
-              itineraries: hydratedBatch,
-              featuredItinerary,
-              hasMore,
-              nextCursor,
-              nextOffset,
-            };
-            paginatedPageCache.set(cacheKey, { timestamp: Date.now(), data: result });
-            return result;
-          }
-        } else {
-          // Filtered category or search query: fetch lightweight itinerary metadata rows,
-          // filter before hydration, then hydrate ONLY the current page's slice!
-          const { data: rawMetaRows, error: metaErr } = await safeSupabaseQuery(baseQuery, 4000);
-          if (!metaErr && Array.isArray(rawMetaRows) && rawMetaRows.length > 0) {
-            const lightweightItins = rawMetaRows.map((r: any) => normalizeItineraryRecord(r, []));
-            const matchingLight = lightweightItins.filter((it) =>
-              matchesItineraryFilter(it, category, durationFilter, searchQuery)
-            );
-
-            const excludeIds = new Set(params.excludeIds || []);
-            let featuredItinerary: Itinerary | null = null;
-            if (
-              includeFeatured &&
-              !searchQuery &&
-              (catNorm === 'all' || catNorm === 'destaque')
-            ) {
-              const featLight = matchingLight.find((i) => i.isFeatured || i.isRecommended);
-              if (featLight) {
-                const featRaw = rawMetaRows.find((r: any) => String(r.id) === featLight.id);
-                if (featRaw) {
-                  const hydratedFeat = await hydrateItineraryBatchFromSupabase([featRaw]);
-                  featuredItinerary = hydratedFeat[0] || null;
-                }
-                excludeIds.add(featLight.id);
-              }
-            }
-
-            const discoveryLight = matchingLight.filter((i) => !excludeIds.has(i.id));
-            let startIndex = offset;
-            if (cursor) {
-              const [cursorSortStr, cursorId] = cursor.split('|');
-              const cursorSort = Number(cursorSortStr);
-              const exactIdx = discoveryLight.findIndex((i) => i.id === cursorId);
-              if (exactIdx >= 0) {
-                startIndex = exactIdx + 1;
-              } else if (!Number.isNaN(cursorSort)) {
-                const nextIdx = discoveryLight.findIndex((i) => {
-                  const s = Number(i.sortOrder || 0);
-                  return s > cursorSort || (s === cursorSort && String(i.id) > (cursorId || ''));
-                });
-                startIndex = nextIdx >= 0 ? nextIdx : discoveryLight.length;
-              }
-            }
-
-            const sliceLight = discoveryLight.slice(startIndex, startIndex + limit);
-            const sliceIds = new Set(sliceLight.map((i) => i.id));
-            const rawSliceRows = rawMetaRows.filter((r: any) => sliceIds.has(String(r.id)));
-            const hydratedBatch = await hydrateItineraryBatchFromSupabase(rawSliceRows);
-
-            const hasMore = startIndex + hydratedBatch.length < discoveryLight.length;
-            const lastItem = hydratedBatch[hydratedBatch.length - 1];
-            const nextCursor =
-              hasMore && lastItem ? `${Number(lastItem.sortOrder || 0)}|${lastItem.id}` : null;
-            const nextOffset = startIndex + hydratedBatch.length;
-
-            const result: PaginatedItinerariesResult = {
-              itineraries: hydratedBatch,
-              featuredItinerary,
-              hasMore,
-              nextCursor,
-              nextOffset,
-              totalMatching: discoveryLight.length,
-            };
-            paginatedPageCache.set(cacheKey, { timestamp: Date.now(), data: result });
-            return result;
-          }
-        }
-      } catch (err) {
-        console.warn('[SupabaseItineraries] Paginated Supabase query notice, trying API fallback:', err);
+    // 1. Primary Path: Cloud Firestore (Firebase-first primary database)
+    try {
+      const firestoreList = await fetchItinerariesFromSupabase({ all: false });
+      if (Array.isArray(firestoreList) && firestoreList.length > 0) {
+        setPreloadedItinerariesSnapshot(firestoreList);
+        const result = paginateItinerariesArray(firestoreList, params);
+        paginatedPageCache.set(cacheKey, { timestamp: Date.now(), data: result });
+        return result;
       }
-    }
+    } catch {}
 
-    // 2. Fallback 1: Same-Origin Backend API (/api/itineraries?paginated=true&...)
+    // 2. Secondary Path: Same-Origin Backend API (/api/itineraries?paginated=true&...)
     if (typeof window !== 'undefined') {
       try {
         const qs = new URLSearchParams({

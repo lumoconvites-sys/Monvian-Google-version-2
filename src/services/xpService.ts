@@ -144,8 +144,7 @@ class MonvianXpManager {
         const token =
           localStorage.getItem('monvian_token') ||
           localStorage.getItem('monvian_auth_token') ||
-          localStorage.getItem('auth_token') ||
-          localStorage.getItem('supabase.auth.token');
+          localStorage.getItem('auth_token');
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }

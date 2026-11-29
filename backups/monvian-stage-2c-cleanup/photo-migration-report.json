@@ -1,0 +1,254 @@
+{
+  "executedAt": "2026-11-28T15:21:28.513Z",
+  "dryRun": true,
+  "avatarsMigrated": [],
+  "avatarsFailed": [],
+  "urlsMigrated": [],
+  "urlsStillMissing": [
+    {
+      "originalUrl": "/uploads/spots/1793890361770-3yrvsm.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793890361770-3yrvsm.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407835998-xu7o75.jpeg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407835998-xu7o75.jpeg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407018386-a4x5xq.webp",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/baden-baden--1789944686216-e0rj4.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407018386-a4x5xq.webp",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793584232028-6wpuxx.jpeg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793584232028-6wpuxx.jpeg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407671291-jrqh9r.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407671291-jrqh9r.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/cervejaria-baden-baden.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407530276-99kfca.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/morro-do-elefante.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793408171809-q7na0l.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793408171809-q7na0l.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1794873229554-vxmvep.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1794873229554-vxmvep.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1794015909888-wk70bv.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1794015909888-wk70bv.dng",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407333260-8zf5ba.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407333260-8zf5ba.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1795576222309-m6r0u4.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795576222309-m6r0u4.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407109231-yfptrj.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407109231-yfptrj.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407476445-uygmkw.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/parque-das-cerejeiras--1790389810789-odcrr.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407476445-uygmkw.avif",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407734246-ssozm5.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407734246-ssozm5.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1795393080512-xo6n9b.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795393080512-xo6n9b.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793886677905-mh97p4.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793886677905-mh97p4.dng",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407371981-9nnicu.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407371981-9nnicu.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407986911-m1iapf.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/tarundu--1790108049924-cpn51.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407986911-m1iapf.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407564578-jv8rc0.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407564578-jv8rc0.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407609043-af24p0.JPG",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407609043-af24p0.JPG",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407222509-qu475g.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407222509-qu475g.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407786833-y7pc8o.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407786833-y7pc8o.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793408224941-frixbh.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793408224941-frixbh.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1795392723228-56k93c.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795392684846-mvm45x.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795392723228-56k93c.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407920055-9fr054.webp",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407920055-9fr054.webp",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/1793407432961-xonefn.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/spots/parque-capivari-1790853070979-6fmfg.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407432961-xonefn.png",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/post-1791334205204-bda8226d.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/post-1791295983731-475d0d39.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    },
+    {
+      "originalUrl": "/uploads/stories/story-1791318669399-3ab1ddd8.jpg",
+      "reason": "Original file unavailable locally and remote returned non-200"
+    }
+  ],
+  "spotsUpdated": 0
+}

@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import Stripe from 'stripe';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { DEFAULT_CURATED_ITINERARIES } from '../data/defaultItineraries.js';
 import {
   isValidStripeWebhookSecret,
@@ -9,6 +8,12 @@ import {
   sanitizeStripeCredential,
   sanitizeStripeErrorMessage,
 } from './stripeEnv.js';
+import {
+  firestoreRestDeleteDoc,
+  firestoreRestGetDoc,
+  firestoreRestListCollection,
+  firestoreRestUpsertDoc,
+} from './firebaseRestClient.js';
 
 export type ServerlessDashboardPeriodKey =
   | '7d'
@@ -20,12 +25,12 @@ export type ServerlessDashboardPeriodKey =
   | 'custom';
 
 export interface ServerlessFinanceContext {
-  supabase: SupabaseClient;
   defaultPackages: any[];
   getStripeClient: () => Promise<Stripe | null>;
   getPackages: (includeInactive?: boolean) => Promise<any[]>;
   getItineraryPrices: () => Promise<Record<string, number>>;
   firebaseConfig?: { projectId: string; apiKey: string; databaseId?: string };
+  firebaseIdToken?: string | null;
 }
 
 interface CanonicalStripeTx {
@@ -288,17 +293,13 @@ function extractStripeBalanceSummary(balance: Stripe.Balance) {
   };
 }
 
-async function safeSupabaseSelect(
-  supabase: SupabaseClient,
-  table: string,
-  build?: (q: any) => any
+async function safeFirestoreList(
+  collection: string,
+  firebaseIdToken?: string | null,
+  limit = 500
 ): Promise<any[]> {
   try {
-    let q = supabase.from(table).select('*');
-    if (build) q = build(q);
-    const { data, error } = await q;
-    if (error || !Array.isArray(data)) return [];
-    return data;
+    return await firestoreRestListCollection(collection, firebaseIdToken, limit);
   } catch {
     return [];
   }
@@ -338,85 +339,65 @@ function decodeFirestoreValue(val: any): any {
   return val;
 }
 
-async function fetchFirestoreWalletsFallback(cfg?: {
-  projectId: string;
-  apiKey: string;
-  databaseId?: string;
-}): Promise<any[]> {
-  if (!cfg?.projectId || !cfg?.apiKey) return [];
-  const dbId = cfg.databaseId || 'ai-studio-monvian-57f74cb5-b162-47d6-acac-3774c885a8c4';
-  const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    cfg.projectId
-  )}/databases/${encodeURIComponent(dbId)}/documents/platanos_wallets?pageSize=200&key=${encodeURIComponent(
-    cfg.apiKey
-  )}`;
+async function fetchFirestoreWalletsFallback(
+  cfg?: {
+    projectId: string;
+    apiKey: string;
+    databaseId?: string;
+  },
+  firebaseIdToken?: string | null
+): Promise<any[]> {
+  if (!cfg?.projectId) return [];
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 2200);
-    const resp = await fetch(endpoint, { signal: ctrl.signal });
-    clearTimeout(timer);
-    if (!resp.ok) return [];
-    const json = (await resp.json()) as { documents?: Array<{ fields?: Record<string, any> }> };
-    if (!Array.isArray(json?.documents)) return [];
-    return json.documents
-      .map((d) => {
-        const fields = d.fields || {};
-        const parsed: Record<string, any> = {};
-        for (const [k, v] of Object.entries(fields)) {
-          parsed[k] = decodeFirestoreValue(v);
-        }
-        return parsed;
-      })
-      .filter((w) => w && (w.userEmail || w.userId));
+    const docs = await firestoreRestListCollection('platanos_wallets', firebaseIdToken, 200);
+    return docs.filter((w) => w && (w.userEmail || w.userId));
   } catch {
     return [];
   }
 }
 
-async function resolveWebhookSecretServerless(supabase: SupabaseClient): Promise<string> {
+async function resolveWebhookSecretServerless(firebaseIdToken?: string | null): Promise<string> {
   const envResolved = resolveStripeWebhookSecretFromEnv();
   if (envResolved.secret) return envResolved.secret;
   try {
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'stripe_webhook_secret')
-      .maybeSingle();
-    const dbSecret = sanitizeStripeCredential(data?.value);
+    const docData = await firestoreRestGetDoc('system_settings', 'stripe_webhook_secret', firebaseIdToken);
+    const dbSecret = sanitizeStripeCredential(docData?.value);
     return isValidStripeWebhookSecret(dbSecret) ? dbSecret : '';
   } catch {
     return '';
   }
 }
 
-export async function invalidateStripeSnapshotCacheServerless(supabase: SupabaseClient): Promise<void> {
+export async function invalidateStripeSnapshotCacheServerless(
+  firebaseIdToken?: string | null
+): Promise<void> {
   try {
-    await supabase.from('system_settings').delete().eq('key', SNAPSHOT_CACHE_KEY);
+    await firestoreRestDeleteDoc('system_settings', SNAPSHOT_CACHE_KEY, firebaseIdToken);
   } catch {}
 }
 
 /**
  * Syncs live balance + historical charges + checkout sessions directly from Stripe API,
- * safely coalescing with any stored orders in system_settings / Supabase without double-counting.
+ * safely coalescing with any stored orders in Cloud Firestore without double-counting.
  */
 async function syncStripeSnapshotServerless(
   ctx: ServerlessFinanceContext,
   forceSync: boolean,
-  preloadedSettings?: Array<{ key: string; value: string; updated_at?: string }>
+  preloadedSettings?: Array<{ key?: string; id?: string; value?: string; updated_at?: string }>
 ): Promise<StripeSnapshotCache> {
-  const { supabase } = ctx;
-
   if (!forceSync) {
     try {
-      const cachedRow = preloadedSettings?.find((r) => r.key === SNAPSHOT_CACHE_KEY);
+      const cachedRow = preloadedSettings?.find(
+        (r) => (r.key || r.id) === SNAPSHOT_CACHE_KEY
+      );
       let rawVal = cachedRow?.value;
       if (!rawVal) {
-        const { data } = await supabase
-          .from('system_settings')
-          .select('value')
-          .eq('key', SNAPSHOT_CACHE_KEY)
-          .maybeSingle();
-        rawVal = data?.value;
+        const docData = await firestoreRestGetDoc(
+          'system_settings',
+          SNAPSHOT_CACHE_KEY,
+          ctx.firebaseIdToken
+        );
+        rawVal = typeof docData?.value === 'string' ? docData.value : undefined;
       }
       if (rawVal) {
         const parsed = JSON.parse(rawVal) as StripeSnapshotCache;
@@ -437,7 +418,7 @@ async function syncStripeSnapshotServerless(
   const envDiagnostic = resolveStripeSecretKeyFromEnv();
   const [stripe, webhookSecret] = await Promise.all([
     ctx.getStripeClient(),
-    resolveWebhookSecretServerless(supabase),
+    resolveWebhookSecretServerless(ctx.firebaseIdToken),
   ]);
 
   let availableBalanceCents = 0;
@@ -646,14 +627,14 @@ async function syncStripeSnapshotServerless(
       : 'Chave secreta da Stripe (STRIPE_SECRET_KEY) não encontrada nas variáveis de ambiente do servidor. Verifique se está definida para o ambiente atual na Vercel (Production/Preview) e faça um novo deploy.';
   }
 
-  // 4. Merge any persisted paid orders from system_settings or Supabase tables not already in Stripe response
+  // 4. Merge any persisted paid orders from Cloud Firestore collections not already in Stripe response
   const settingsRows =
     preloadedSettings ||
-    (await safeSupabaseSelect(supabase, 'system_settings', (q) => q.like('key', 'platanos_%')));
+    (await safeFirestoreList('system_settings', ctx.firebaseIdToken, 200));
 
   const [dbOrders, dbPurchases] = await Promise.all([
-    safeSupabaseSelect(supabase, 'platanos_stripe_orders'),
-    safeSupabaseSelect(supabase, 'purchases'),
+    safeFirestoreList('platanos_orders', ctx.firebaseIdToken, 500),
+    safeFirestoreList('purchases', ctx.firebaseIdToken, 500),
   ]);
 
   const ingestFallbackOrder = (ord: any) => {
@@ -693,7 +674,8 @@ async function syncStripeSnapshotServerless(
   };
 
   for (const row of settingsRows) {
-    if (row.key.startsWith('platanos_order_') && row.value) {
+    const rowKey = String(row.key || row.id || '');
+    if (rowKey.startsWith('platanos_order_') && row.value) {
       try {
         ingestFallbackOrder(JSON.parse(row.value));
       } catch {}
@@ -717,13 +699,15 @@ async function syncStripeSnapshotServerless(
   };
 
   try {
-    await supabase.from('system_settings').upsert(
+    await firestoreRestUpsertDoc(
+      'system_settings',
+      SNAPSHOT_CACHE_KEY,
       {
         key: SNAPSHOT_CACHE_KEY,
         value: JSON.stringify(snapshot),
         updated_at: snapshot.syncedAt,
       },
-      { onConflict: 'key' }
+      ctx.firebaseIdToken
     );
   } catch {}
 
@@ -732,14 +716,12 @@ async function syncStripeSnapshotServerless(
 
 /**
  * Loads unified, deduplicated Plátanos wallets, orders, transactions, unlocks, itineraries,
- * and audit logs across system_settings, Supabase relational tables, Firestore fallback, and Stripe.
+ * and audit logs across Cloud Firestore collections and Stripe API.
  */
 async function collectAllPlatanosRecordsServerless(
   ctx: ServerlessFinanceContext,
   options?: { forceStripeSync?: boolean }
 ) {
-  const { supabase } = ctx;
-
   const [
     settingsRows,
     usersRows,
@@ -753,15 +735,15 @@ async function collectAllPlatanosRecordsServerless(
     packagesAll,
     itineraryPrices,
   ] = await Promise.all([
-    safeSupabaseSelect(supabase, 'system_settings', (q) => q.like('key', 'platanos_%')),
-    safeSupabaseSelect(supabase, 'users', (q) => q.select('id, name, email, whatsapp, is_gold')),
-    safeSupabaseSelect(supabase, 'itineraries'),
-    safeSupabaseSelect(supabase, 'platanos_wallets'),
-    safeSupabaseSelect(supabase, 'platanos_transactions'),
-    safeSupabaseSelect(supabase, 'platanos_stripe_orders'),
-    safeSupabaseSelect(supabase, 'platanos_itinerary_unlocks'),
-    safeSupabaseSelect(supabase, 'platanos_admin_audit_logs'),
-    fetchFirestoreWalletsFallback(ctx.firebaseConfig),
+    safeFirestoreList('system_settings', ctx.firebaseIdToken, 200),
+    safeFirestoreList('users', ctx.firebaseIdToken, 500),
+    safeFirestoreList('itineraries', ctx.firebaseIdToken, 300),
+    safeFirestoreList('platanos_wallets', ctx.firebaseIdToken, 500),
+    safeFirestoreList('platanos_transactions', ctx.firebaseIdToken, 500),
+    safeFirestoreList('platanos_orders', ctx.firebaseIdToken, 500),
+    safeFirestoreList('platanos_itinerary_unlocks', ctx.firebaseIdToken, 500),
+    safeFirestoreList('platanos_admin_audit_logs', ctx.firebaseIdToken, 200),
+    fetchFirestoreWalletsFallback(ctx.firebaseConfig, ctx.firebaseIdToken),
     ctx.getPackages(true),
     ctx.getItineraryPrices(),
   ]);
@@ -800,7 +782,7 @@ async function collectAllPlatanosRecordsServerless(
     };
   };
 
-  // Catalog map for itineraries (Supabase + curated defaults)
+  // Catalog map for itineraries (Cloud Firestore + curated defaults)
   const itineraryMap = new Map<
     string,
     {
@@ -1010,7 +992,7 @@ async function collectAllPlatanosRecordsServerless(
     }
   }
 
-  // Ingest Supabase relational rows (if populated by Express backend)
+  // Ingest Cloud Firestore collection rows
   for (const w of dbWallets) upsertWallet(w);
   for (const t of dbTransactions) upsertTx(t);
   for (const o of dbOrders) upsertOrder(o);
@@ -1712,54 +1694,6 @@ export async function getPlatanosOverviewServerless(ctx: ServerlessFinanceContex
   };
 }
 
-async function appendAdminAuditLogServerless(
-  supabase: SupabaseClient,
-  entry: {
-    adminUserId: number | string;
-    adminEmail: string;
-    action: string;
-    targetType: string;
-    targetId: string;
-    details: Record<string, any>;
-  }
-) {
-  const nowIso = new Date().toISOString();
-  const newLog = {
-    id: `aud_${crypto.randomUUID()}`,
-    admin_user_id: entry.adminUserId,
-    admin_email: entry.adminEmail,
-    action: entry.action,
-    target_type: entry.targetType,
-    target_id: entry.targetId,
-    details_json: JSON.stringify(entry.details),
-    created_at: nowIso,
-  };
-
-  try {
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'platanos_admin_audit_logs_json')
-      .maybeSingle();
-    let existing: any[] = [];
-    if (data?.value) {
-      try {
-        const parsed = JSON.parse(data.value);
-        if (Array.isArray(parsed)) existing = parsed;
-      } catch {}
-    }
-    const next = [newLog, ...existing].slice(0, 120);
-    await supabase.from('system_settings').upsert(
-      {
-        key: 'platanos_admin_audit_logs_json',
-        value: JSON.stringify(next),
-        updated_at: nowIso,
-      },
-      { onConflict: 'key' }
-    );
-  } catch {}
-}
-
 export async function updatePlatanosPackageServerless(
   ctx: ServerlessFinanceContext,
   admin: { id: any; email: string },
@@ -1789,23 +1723,54 @@ export async function updatePlatanosPackageServerless(
       : p
   );
 
-  await ctx.supabase.from('system_settings').upsert(
-    {
-      key: 'platanos_packages_json',
-      value: JSON.stringify(updatedList),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'key' }
-  );
-
-  await appendAdminAuditLogServerless(ctx.supabase, {
-    adminUserId: admin.id || 1,
-    adminEmail: admin.email || 'admin@monvian.com',
-    action: 'UPDATE_PACKAGE',
-    targetType: 'package',
-    targetId: pkgId,
-    details: { platanos, priceCents, priceBRL: formatBRLCents(priceCents), badge, isActive },
-  });
+  const nowIso = new Date().toISOString();
+  const updatedPkg = updatedList.find((p: any) => p.id === pkgId);
+  await Promise.allSettled([
+    updatedPkg
+      ? firestoreRestUpsertDoc(
+          'platanos_packages',
+          pkgId,
+          {
+            id: pkgId,
+            name: updatedPkg.name || pkgId,
+            description: updatedPkg.description || '',
+            platanos,
+            price_cents: priceCents,
+            currency: updatedPkg.currency || 'brl',
+            badge,
+            is_popular: updatedPkg.isPopular ? 1 : 0,
+            is_active: isActive ? 1 : 0,
+            sort_order: Number(updatedPkg.sortOrder || 0),
+            updated_at: nowIso,
+          },
+          ctx.firebaseIdToken
+        )
+      : Promise.resolve(),
+    firestoreRestUpsertDoc(
+      'system_settings',
+      'platanos_packages_json',
+      {
+        key: 'platanos_packages_json',
+        value: JSON.stringify(updatedList),
+        updated_at: nowIso,
+      },
+      ctx.firebaseIdToken
+    ),
+    firestoreRestUpsertDoc(
+      'platanos_admin_audit_logs',
+      `audit_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      {
+        adminUserId: admin.id || 1,
+        adminEmail: admin.email || 'admin@monvian.com',
+        action: 'UPDATE_PACKAGE',
+        targetType: 'package',
+        targetId: pkgId,
+        details: { platanos, priceCents, priceBRL: formatBRLCents(priceCents), badge, isActive },
+        createdAt: nowIso,
+      },
+      ctx.firebaseIdToken
+    ),
+  ]);
 
   return { status: 200, payload: { success: true, packages: updatedList } };
 }
@@ -1827,38 +1792,48 @@ export async function updateItineraryPriceServerless(
   const finalPrice = isPremium ? platanosPrice : 0;
   const nowIso = new Date().toISOString();
 
-  // Persist in system_settings custom price map (works for both curated defaults and DB itineraries)
+  // Persist in Cloud Firestore (itineraries + system_settings custom price map)
   const existingMap = await ctx.getItineraryPrices();
   existingMap[itineraryId] = finalPrice;
 
-  await Promise.all([
-    ctx.supabase.from('system_settings').upsert(
+  await Promise.allSettled([
+    firestoreRestUpsertDoc(
+      'system_settings',
+      'platanos_itinerary_prices_json',
       {
         key: 'platanos_itinerary_prices_json',
         value: JSON.stringify(existingMap),
         updated_at: nowIso,
       },
-      { onConflict: 'key' }
+      ctx.firebaseIdToken
     ),
-    ctx.supabase
-      .from('itineraries')
-      .update({
+    firestoreRestUpsertDoc(
+      'itineraries',
+      itineraryId,
+      {
+        id: itineraryId,
         platanos_price: finalPrice,
         is_premium: isPremium,
         price: isPremium ? `${finalPrice} Plátanos` : 'Grátis',
         updated_at: nowIso,
-      })
-      .eq('id', itineraryId),
+      },
+      ctx.firebaseIdToken
+    ),
+    firestoreRestUpsertDoc(
+      'platanos_admin_audit_logs',
+      `audit_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      {
+        adminUserId: admin.id || 1,
+        adminEmail: admin.email || 'admin@monvian.com',
+        action: 'UPDATE_ITINERARY_PRICE',
+        targetType: 'itinerary',
+        targetId: itineraryId,
+        details: { platanosPrice: finalPrice, isPremium },
+        createdAt: nowIso,
+      },
+      ctx.firebaseIdToken
+    ),
   ]);
-
-  await appendAdminAuditLogServerless(ctx.supabase, {
-    adminUserId: admin.id || 1,
-    adminEmail: admin.email || 'admin@monvian.com',
-    action: 'UPDATE_ITINERARY_PRICE',
-    targetType: 'itinerary',
-    targetId: itineraryId,
-    details: { platanosPrice: finalPrice, isPremium },
-  });
 
   return { status: 200, payload: { success: true, itineraryPrices: existingMap } };
 }
@@ -1886,11 +1861,8 @@ export async function adjustPlatanosWalletServerless(
 
   let targetEmail = matchedWallet?.user_email || '';
   if (!targetEmail && Number.isFinite(targetNum) && targetNum > 0) {
-    const { data: userRow } = await ctx.supabase
-      .from('users')
-      .select('email, whatsapp')
-      .eq('id', targetNum)
-      .maybeSingle();
+    const allUsers = await safeFirestoreList('users', ctx.firebaseIdToken, 500);
+    const userRow = allUsers.find((u: any) => Number(u.id) === targetNum);
     targetEmail = String(userRow?.email || userRow?.whatsapp || '').trim().toLowerCase();
   }
 
@@ -1949,23 +1921,24 @@ export async function adjustPlatanosWalletServerless(
     updatedAt: nowIso,
   };
 
-  await ctx.supabase.from('system_settings').upsert(
-    {
-      key: walletKey,
-      value: JSON.stringify(nextWallet),
-      updated_at: nowIso,
-    },
-    { onConflict: 'key' }
-  );
-
-  await appendAdminAuditLogServerless(ctx.supabase, {
-    adminUserId: admin.id || 1,
-    adminEmail: admin.email || 'admin@monvian.com',
-    action: 'MANUAL_WALLET_ADJUSTMENT',
-    targetType: 'wallet',
-    targetId: String(uid),
-    details: { userEmail: targetEmail, delta, balanceBefore, balanceAfter, reason },
-  });
+  await Promise.allSettled([
+    firestoreRestUpsertDoc('platanos_wallets', targetEmail, nextWallet, ctx.firebaseIdToken),
+    firestoreRestUpsertDoc('platanos_transactions', txId, newTx, ctx.firebaseIdToken),
+    firestoreRestUpsertDoc(
+      'platanos_admin_audit_logs',
+      `audit_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      {
+        adminUserId: admin.id || 1,
+        adminEmail: admin.email || 'admin@monvian.com',
+        action: 'MANUAL_WALLET_ADJUSTMENT',
+        targetType: 'wallet',
+        targetId: String(uid),
+        details: { userEmail: targetEmail, delta, balanceBefore, balanceAfter, reason },
+        createdAt: nowIso,
+      },
+      ctx.firebaseIdToken
+    ),
+  ]);
 
   return { status: 200, payload: { success: true, balanceBefore, balanceAfter, txId } };
 }
@@ -2073,38 +2046,34 @@ export async function refundPlatanosOrderServerless(
       updatedAt: nowIso,
     };
 
-    await ctx.supabase.from('system_settings').upsert(
-      { key: walletKey, value: JSON.stringify(nextWallet), updated_at: nowIso },
-      { onConflict: 'key' }
-    );
+    await firestoreRestUpsertDoc('platanos_wallets', targetEmail, nextWallet, ctx.firebaseIdToken);
   }
 
-  await Promise.all([
-    ctx.supabase.from('system_settings').upsert(
+  await Promise.allSettled([
+    firestoreRestUpsertDoc('platanos_orders', targetOrder.stripe_session_id, updatedOrder, ctx.firebaseIdToken),
+    firestoreRestUpsertDoc('platanos_transactions', txId, refundTx, ctx.firebaseIdToken),
+    firestoreRestUpsertDoc(
+      'platanos_admin_audit_logs',
+      `audit_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
       {
-        key: `platanos_order_${targetOrder.stripe_session_id}`,
-        value: JSON.stringify(updatedOrder),
-        updated_at: nowIso,
+        adminUserId: admin.id || 1,
+        adminEmail: admin.email || 'admin@monvian.com',
+        action: 'REFUND_ORDER',
+        targetType: 'order',
+        targetId: cleanSessionId,
+        details: {
+          userEmail: targetEmail,
+          platanosReversed: debitAmt,
+          amountCents: targetOrder.amount_cents,
+          balanceBefore,
+          balanceAfter,
+        },
+        createdAt: nowIso,
       },
-      { onConflict: 'key' }
+      ctx.firebaseIdToken
     ),
-    invalidateStripeSnapshotCacheServerless(ctx.supabase),
+    invalidateStripeSnapshotCacheServerless(ctx.firebaseIdToken),
   ]);
-
-  await appendAdminAuditLogServerless(ctx.supabase, {
-    adminUserId: admin.id || 1,
-    adminEmail: admin.email || 'admin@monvian.com',
-    action: 'REFUND_ORDER',
-    targetType: 'order',
-    targetId: cleanSessionId,
-    details: {
-      userEmail: targetEmail,
-      platanosReversed: debitAmt,
-      amountCents: targetOrder.amount_cents,
-      balanceBefore,
-      balanceAfter,
-    },
-  });
 
   return { status: 200, payload: { success: true, balanceBefore, balanceAfter } };
 }

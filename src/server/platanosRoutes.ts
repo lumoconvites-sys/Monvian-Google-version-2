@@ -3,7 +3,6 @@ import Stripe from 'stripe';
 import type Database from 'better-sqlite3';
 import crypto from 'crypto';
 import { firestore, isPrimaryAdmin } from '../services/firestoreSync.ts';
-import { supabase } from '../services/supabaseClient.ts';
 import { doc, setDoc } from 'firebase/firestore';
 import {
   processStripeDashboardWebhookEvent,
@@ -366,20 +365,6 @@ async function syncWalletToFirestore(db: Database.Database, userId: number, user
       },
       { merge: true }
     );
-  } catch {}
-
-  try {
-    if (supabase && snap) {
-      const keyEmail = (snap.userEmail || userEmail || `uid_${userId}`).trim().toLowerCase();
-      await supabase.from('system_settings').upsert(
-        {
-          key: `platanos_wallet_${keyEmail}`,
-          value: JSON.stringify(snap),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'key' }
-      );
-    }
   } catch {}
 }
 
@@ -888,88 +873,15 @@ export function registerPlatanosRoutes(
   }
 
   async function getStripeClientAsync(): Promise<Stripe | null> {
-    const syncClient = getStripeClient();
-    if (syncClient) return syncClient;
-    try {
-      if (supabase) {
-        const { data } = await supabase
-          .from('system_settings')
-          .select('value')
-          .eq('key', 'stripe_secret_key')
-          .maybeSingle();
-        const remoteKey = sanitizeStripeCredential(data?.value);
-        if (isValidStripeSecretKey(remoteKey)) {
-          try {
-            db.prepare(
-              "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('stripe_secret_key', ?, CURRENT_TIMESTAMP)"
-            ).run(remoteKey);
-          } catch {}
-          return createStripeClientSafe(remoteKey);
-        }
-      }
-    } catch {}
-    return null;
+    return getStripeClient();
   }
 
-  async function resolvePlatanosUser(req: express.Request, allowGuestProvision = false): Promise<any | null> {
+  async function resolvePlatanosUser(req: express.Request, _allowGuestProvision = false): Promise<any | null> {
+    // Strictly authenticate caller via verified token/session — never trust unauthenticated email headers or body spoofing.
     const authUser = await getAuthUser(req);
     if (authUser && authUser.id) {
       return authUser;
     }
-
-    const rawCandidate = String(
-      req.headers['x-user-email'] ||
-        req.body?.userEmail ||
-        req.body?.email ||
-        req.body?.username ||
-        req.query?.email ||
-        ''
-    )
-      .trim()
-      .toLowerCase();
-
-    if (rawCandidate) {
-      const existing = db
-        .prepare(
-          'SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ? OR LOWER(username) = ?'
-        )
-        .get(rawCandidate, rawCandidate, rawCandidate.replace(/^@+/, '')) as any;
-      if (existing) return existing;
-
-      const emailVal = rawCandidate.includes('@') ? rawCandidate : `${rawCandidate.replace(/[^a-z0-9_]/g, '')}@monvian.com`;
-      const unameVal = rawCandidate.split('@')[0].replace(/[^a-z0-9_]/g, '') || 'explorador';
-      const roleVal = isPrimaryAdmin(emailVal) ? 'admin' : 'user';
-      try {
-        const info = db
-          .prepare(
-            `INSERT INTO users (name, username, email, whatsapp, password_hash, role)
-             VALUES (?, ?, ?, ?, 'platanos_auto', ?)`
-          )
-          .run(unameVal, `${unameVal}_${Date.now().toString().slice(-4)}`, emailVal, emailVal, roleVal);
-        const created = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid) as any;
-        if (created) return created;
-      } catch {
-        const retry = db
-          .prepare('SELECT * FROM users WHERE LOWER(email) = ?')
-          .get(emailVal) as any;
-        if (retry) return retry;
-      }
-    }
-
-    if (allowGuestProvision) {
-      const firstUser = db.prepare('SELECT * FROM users ORDER BY id ASC LIMIT 1').get() as any;
-      if (firstUser) return firstUser;
-      try {
-        const info = db
-          .prepare(
-            `INSERT INTO users (name, username, email, whatsapp, password_hash, role)
-             VALUES ('Explorador Monvian', 'explorador', 'explorador@monvian.com', 'explorador@monvian.com', 'guest', 'user')`
-          )
-          .run();
-        return db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid) as any;
-      } catch {}
-    }
-
     return null;
   }
 
@@ -1155,19 +1067,22 @@ export function registerPlatanosRoutes(
     let event: Stripe.Event;
     const stripeClient = await getStripeClientAsync();
     try {
-      if (stripeWebhookSecret) {
-        if (!sig || !rawBody) {
-          res.status(400).json({ error: 'Assinatura do webhook ausente.' });
-          return;
-        }
-        if (stripeClient) {
-          event = stripeClient.webhooks.constructEvent(rawBody, sig, stripeWebhookSecret);
-        } else {
-          const tempStripe = new Stripe('sk_test_webhook_verifier');
-          event = tempStripe.webhooks.constructEvent(rawBody, sig, stripeWebhookSecret);
-        }
+      const activeWebhookSecret = resolveStripeWebhookSecretFromEnv().secret || stripeWebhookSecret;
+      if (!activeWebhookSecret) {
+        res.status(503).json({
+          error: 'Webhook Stripe não configurado (STRIPE_WEBHOOK_SECRET ausente no servidor).',
+        });
+        return;
+      }
+      if (!sig || !rawBody) {
+        res.status(400).json({ error: 'Assinatura do webhook ausente.' });
+        return;
+      }
+      if (stripeClient) {
+        event = stripeClient.webhooks.constructEvent(rawBody, sig, activeWebhookSecret);
       } else {
-        event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        const tempStripe = new Stripe('sk_test_webhook_verifier');
+        event = tempStripe.webhooks.constructEvent(rawBody, sig, activeWebhookSecret);
       }
     } catch (err: any) {
       console.error('[Plátanos Webhook] Falha na validação de assinatura:', err.message);

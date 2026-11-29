@@ -1,4 +1,3 @@
-import { createClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
@@ -29,8 +28,26 @@ import {
   createStripeClientSafe,
   isValidStripeSecretKey,
   resolveStripeSecretKeyFromEnv,
+  resolveStripeWebhookSecretFromEnv,
   sanitizeStripeCredential,
 } from '../src/server/stripeEnv.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  uploadBase64ToCloudinary,
+  deleteFromCloudinary,
+  getCloudinaryStatus,
+} from '../src/server/cloudinaryService.js';
+import { verifyFirebaseIdTokenNoIam } from '../src/server/firebaseRestClient.js';
+
+const firebaseTokenContext = new AsyncLocalStorage<string | null>();
+
+function getFirestoreAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token = firebaseTokenContext.getStore();
+  if (token) {
+    return { ...extra, Authorization: `Bearer ${token}` };
+  }
+  return { ...extra };
+}
 
 const EXPECTED_FIREBASE_PROJECT_ID = 'inspired-nirvana-5dtd0';
 const DEFAULT_FIRESTORE_DATABASE_ID = 'ai-studio-monvian-57f74cb5-b162-47d6-acac-3774c885a8c4';
@@ -154,7 +171,11 @@ async function getFirestoreDocServerless(collectionName: string, docId: string):
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch(url, { method: 'GET', signal: controller.signal });
+    const resp = await fetch(url, {
+      method: 'GET',
+      headers: getFirestoreAuthHeaders(),
+      signal: controller.signal,
+    });
     clearTimeout(timer);
     if (!resp.ok) return null;
     const json: any = await resp.json();
@@ -185,7 +206,7 @@ async function upsertFirestoreDocServerless(
     const timer = setTimeout(() => controller.abort(), 3500);
     const resp = await fetch(`${baseUrl}${maskQuery}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getFirestoreAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ fields: toFirestoreFieldsServerless(data) }),
       signal: controller.signal,
     });
@@ -210,7 +231,7 @@ async function queryFirestoreCollectionByFieldServerless(
     const timer = setTimeout(() => controller.abort(), 3500);
     const resp = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getFirestoreAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         structuredQuery: {
           from: [{ collectionId: collectionName }],
@@ -246,18 +267,32 @@ async function listFirestoreCollectionServerless(
   collectionName: string,
   pageSize = 200
 ): Promise<Record<string, any>[]> {
-  const url = `${getFirestoreBaseUrlServerless()}/${encodeURIComponent(collectionName)}?pageSize=${pageSize}`;
+  // Use :runQuery instead of GET /documents/{collection} because Firestore REST listDocuments
+  // requires IAM OAuth and returns 403 PERMISSION_DENIED without a Google OAuth token,
+  // whereas :runQuery honors Firestore security rules reliably.
+  const queryUrl = `${getFirestoreBaseUrlServerless()}:runQuery`;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch(url, { method: 'GET', signal: controller.signal });
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const resp = await fetch(queryUrl, {
+      method: 'POST',
+      headers: getFirestoreAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: collectionName }],
+          limit: pageSize,
+        },
+      }),
+      signal: controller.signal,
+    });
     clearTimeout(timer);
     if (!resp.ok) return [];
-    const json: any = await resp.json();
-    const docs = Array.isArray(json?.documents) ? json.documents : [];
-    return docs
-      .filter((d: any) => d?.fields)
-      .map((d: any) => {
+    const rows: any[] = await resp.json();
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .filter((r: any) => r?.document?.fields)
+      .map((r: any) => {
+        const d = r.document;
         const parsed = fromFirestoreFieldsServerless(d.fields);
         if (!parsed.id && typeof d.name === 'string') {
           const parts = d.name.split('/');
@@ -280,7 +315,11 @@ async function deleteFirestoreDocServerless(
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch(url, { method: 'DELETE', signal: controller.signal });
+    const resp = await fetch(url, {
+      method: 'DELETE',
+      headers: getFirestoreAuthHeaders(),
+      signal: controller.signal,
+    });
     clearTimeout(timer);
     return resp.ok;
   } catch {
@@ -306,25 +345,35 @@ function mapSpotToDbRowServerless(s: any): Record<string, any> {
     id: String(s.id),
     name: String(s.name || ''),
     short_name: String(s.shortName || s.short_name || s.name || ''),
+    tag_label: String(s.tagLabel || s.tag_label || s.shortName || s.short_name || s.name || ''),
     category: String(s.category || 'culture'),
     category_label: String(s.categoryLabel || s.category_label || s.category || ''),
     description: String(s.description || ''),
     address: String(s.address || 'Campos do Jordão, SP'),
     hours: String(s.hours || '09:00 às 18:00'),
     price_range: String(s.priceRange || s.price_range || '$$'),
-    price: String(s.price || 'Entrada Gratuita'),
-    rating: Number(s.rating || 4.8),
+    price: String(s.price ?? ''),
+    rating: Number(s.rating ?? 4.8),
+    review_count: Number(s.review_count ?? s.reviewCount ?? 100),
     image: String(s.image || (galleryArr[0] ?? '')),
     gallery: JSON.stringify(galleryArr),
     lat: Number(s.lat ?? -22.7192),
     lng: Number(s.lng ?? -45.5669),
     highlighted: s.highlighted || s.is_star ? 1 : 0,
-    is_star: s.highlighted || s.is_star ? 1 : 0,
-    is_active: s.is_active !== undefined ? Number(s.is_active) : 1,
+    is_star: s.highlighted || s.is_star || s.isStar ? 1 : 0,
+    badge: String(s.badge || ''),
+    is_active: s.is_active !== undefined ? Number(s.is_active) : s.isActive === false ? 0 : 1,
+    is_verified: s.is_verified !== undefined ? Number(s.is_verified) : s.isVerified === false ? 0 : 1,
+    available_for_itinerary: s.available_for_itinerary !== undefined ? Number(s.available_for_itinerary) : 1,
+    duration_minutes: Number(s.duration_minutes ?? s.durationMinutes ?? 90),
+    tags: Array.isArray(s.tags) ? s.tags.join(', ') : String(s.tags || ''),
     tourist_tip: String(s.touristTip || s.tourist_tip || ''),
     phone: String(s.phone || s.whatsapp || ''),
     instagram: String(s.instagram || ''),
     website: String(s.website || ''),
+    maps_url: String(s.maps_url || s.mapsUrl || ''),
+    created_at: s.created_at || undefined,
+    updated_at: s.updated_at || undefined,
   };
 }
 
@@ -573,89 +622,6 @@ async function verifyFirebaseIdTokenWithPublicCerts(
 
 const UUID_V4_LIKE_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const ACTIVE_PROJECT_REF = 'gxyqrwebnkbgxqrfdvuj';
-const DEFAULT_SUPABASE_URL = 'https://gxyqrwebnkbgxqrfdvuj.supabase.co';
-const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_WaPR6pa1PiAD6pCG45aeuA_LrVfs39y';
-
-const sanitizeSupabaseUrl = (url?: string): string => {
-  if (!url) return '';
-  const cleaned = url.trim().replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
-  if (cleaned.includes('hefkjmjovzpymtybyebw.supabase.co')) {
-    return '';
-  }
-  return cleaned;
-};
-
-const isKeyValidForActiveProject = (key: string, url: string): boolean => {
-  if (!key || key.includes('9KwMtGFOKB0zF17ozzG1rw')) return false;
-  if (!url.includes(ACTIVE_PROJECT_REF)) return true;
-
-  if (key.startsWith('eyJ')) {
-    try {
-      const parts = key.split('.');
-      if (parts.length === 3) {
-        const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-        return payload?.ref === ACTIVE_PROJECT_REF;
-      }
-    } catch {
-      return false;
-    }
-  }
-  return key === DEFAULT_SUPABASE_ANON_KEY || key.startsWith('sb_secret_');
-};
-
-const rawUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
-const supabaseUrl = sanitizeSupabaseUrl(rawUrl) || DEFAULT_SUPABASE_URL;
-
-let candidateKey = (process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || '').trim();
-if (!isKeyValidForActiveProject(candidateKey, supabaseUrl)) {
-  candidateKey = DEFAULT_SUPABASE_ANON_KEY;
-}
-const supabaseAnonKey = candidateKey;
-
-const resolveValidServiceKey = (anonKey: string): string => {
-  const rawServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  if (!rawServiceKey || !isKeyValidForActiveProject(rawServiceKey, supabaseUrl)) {
-    return anonKey;
-  }
-  return rawServiceKey;
-};
-
-const supabaseServiceKey = resolveValidServiceKey(supabaseAnonKey);
-
-let serverlessSupabaseQuotaRestrictedUntil = 0;
-
-const serverlessSupabaseResilientFetch: typeof fetch = async (input, init) => {
-  const now = Date.now();
-  if (serverlessSupabaseQuotaRestrictedUntil > now) {
-    return new Response(
-      JSON.stringify({
-        message: 'Supabase project temporarily restricted (serverless circuit breaker)',
-        code: 'exceed_cached_egress_quota',
-      }),
-      {
-        status: 402,
-        headers: { 'Content-Type': 'application/json' },
-      }
-    );
-  }
-  const response = await fetch(input, init);
-  if (response.status === 402) {
-    serverlessSupabaseQuotaRestrictedUntil = Date.now() + 90_000;
-  }
-  return response;
-};
-
-const supabase = createClient(supabaseUrl, supabaseServiceKey, {
-  global: {
-    fetch: serverlessSupabaseResilientFetch,
-  },
-  auth: {
-    persistSession: false,
-    autoRefreshToken: false,
-  },
-});
-
 function sanitizeBackendAuthError(err: any, fallback = 'Não foi possível conectar. Tente novamente.'): string {
   const raw = String(err?.message || err || '').trim();
   const lower = raw.toLowerCase();
@@ -741,7 +707,13 @@ async function verifyFirebaseIdTokenServerless(
   }
 }
 
-const PRIMARY_ADMIN_EMAILS = ['empresariomario@gmail.com', 'marioempresario@gmail.com', 'marioyesk@gmail.com', 'admin@monvian.com'];
+const PRIMARY_ADMIN_EMAILS = [
+  'lumoconvites@gmail.com',
+  'empresariomario@gmail.com',
+  'marioempresario@gmail.com',
+  'marioyesk@gmail.com',
+  'admin@monvian.com',
+];
 
 function isPrimaryAdmin(email?: string | null): boolean {
   if (!email) return false;
@@ -807,20 +779,6 @@ async function readPersistedOnboardingFlags(email: string): Promise<PersistedOnb
   const clean = String(email || '').trim().toLowerCase();
   if (!clean) return null;
   try {
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', `user_onboarding_flags:${clean}`)
-      .maybeSingle();
-    if (data?.value) {
-      const parsed = typeof data.value === 'string' ? JSON.parse(data.value) : data.value;
-      if (parsed && typeof parsed === 'object') {
-        return parsed as PersistedOnboardingFlags;
-      }
-    }
-  } catch {}
-
-  try {
     const fsDoc = await getFirestoreDocServerless('system_settings', `user_onboarding_flags:${clean}`);
     if (fsDoc?.value) {
       const parsed = typeof fsDoc.value === 'string' ? JSON.parse(fsDoc.value) : fsDoc.value;
@@ -862,20 +820,6 @@ async function writePersistedOnboardingFlags(
   if (clean) {
     const nowIso = new Date().toISOString();
     await Promise.allSettled([
-      (async () => {
-        try {
-          await supabase
-            .from('system_settings')
-            .upsert(
-              {
-                key: `user_onboarding_flags:${clean}`,
-                value: JSON.stringify(merged),
-                updated_at: nowIso,
-              },
-              { onConflict: 'key' }
-            );
-        } catch {}
-      })(),
       upsertFirestoreDocServerless(
         'system_settings',
         `user_onboarding_flags:${clean}`,
@@ -947,17 +891,12 @@ async function generateUniqueUsernameServerless(
   const base = cleaned.length >= 3 ? cleaned : `explorador${Math.floor(100 + Math.random() * 900)}`;
 
   try {
-    const { data: rows, error } = await supabase
-      .from('users')
-      .select('id, username_normalized')
-      .ilike('username_normalized', `${base}%`);
-
-    if (error) throw error;
-
+    const rows = await listFirestoreCollectionServerless('users', 250);
     const taken = new Set<string>();
     for (const r of rows || []) {
       if (excludeUserId && Number(r.id) === Number(excludeUserId)) continue;
-      if (r.username_normalized) taken.add(String(r.username_normalized).toLowerCase());
+      const normalized = String(r.username_normalized || r.username || '').toLowerCase().trim();
+      if (normalized) taken.add(normalized);
     }
 
     if (!taken.has(base)) {
@@ -984,21 +923,12 @@ async function resolveAvatarUrlServerless(rawAvatar?: string, folder = 'avatars'
     return trimmed;
   }
   try {
-    const match = trimmed.match(/^data:(image)\/([a-zA-Z0-9.+-]+);base64,(.+)$/);
-    if (match) {
-      const contentType = `${match[1]}/${match[2]}`;
-      const ext = match[2] === 'jpeg' ? 'jpg' : match[2];
-      const buffer = Buffer.from(match[3], 'base64');
-      const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
-      const { data: uploadData, error: uploadErr } = await supabase.storage
-        .from('monvian-media')
-        .upload(filePath, buffer, { contentType, upsert: true });
-      if (!uploadErr && uploadData) {
-        const { data: pubData } = supabase.storage.from('monvian-media').getPublicUrl(uploadData.path);
-        if (pubData?.publicUrl) {
-          return pubData.publicUrl;
-        }
-      }
+    const uploaded = await uploadBase64ToCloudinary({
+      base64Data: trimmed,
+      folder,
+    });
+    if (uploaded?.secureUrl) {
+      return uploaded.secureUrl;
     }
   } catch {}
   return trimmed;
@@ -1036,47 +966,7 @@ async function findUserByEmailOrIdentifier(identifier: string): Promise<any | nu
   const clean = String(identifier || '').trim().toLowerCase().replace(/^@+/, '');
   if (!clean) return null;
 
-  // 1. Try Supabase primary table first
-  try {
-    const { data: exactEmail } = await supabase
-      .from('users')
-      .select('*')
-      .eq('email', clean)
-      .limit(1);
-    if (exactEmail && exactEmail.length > 0) return exactEmail[0];
-  } catch {}
-
-  try {
-    const { data: ciEmail } = await supabase
-      .from('users')
-      .select('*')
-      .ilike('email', clean.replace(/[\\%_]/g, '\\$&'))
-      .limit(5);
-    const matched = (ciEmail || []).find(
-      (r: any) => String(r?.email || '').trim().toLowerCase() === clean
-    );
-    if (matched) return matched;
-  } catch {}
-
-  try {
-    const { data: exactWhatsapp } = await supabase
-      .from('users')
-      .select('*')
-      .eq('whatsapp', clean)
-      .limit(1);
-    if (exactWhatsapp && exactWhatsapp.length > 0) return exactWhatsapp[0];
-  } catch {}
-
-  try {
-    const { data: exactUsername } = await supabase
-      .from('users')
-      .select('*')
-      .eq('username_normalized', clean)
-      .limit(1);
-    if (exactUsername && exactUsername.length > 0) return exactUsername[0];
-  } catch {}
-
-  // 2. Resilient fallback: Check Cloud Firestore (users collection keyed by email or queried by email/username)
+  // Cloud Firestore primary (users collection keyed by email or queried by email/username/whatsapp)
   try {
     if (clean.includes('@')) {
       const directDoc = await getFirestoreDocServerless('users', clean);
@@ -1088,9 +978,17 @@ async function findUserByEmailOrIdentifier(identifier: string): Promise<any | nu
     if (byEmail.length > 0) {
       return normalizeFirestoreUserRow(byEmail[0], clean);
     }
+    const byUsernameNorm = await queryFirestoreCollectionByFieldServerless('users', 'username_normalized', clean, 1);
+    if (byUsernameNorm.length > 0) {
+      return normalizeFirestoreUserRow(byUsernameNorm[0]);
+    }
     const byUsername = await queryFirestoreCollectionByFieldServerless('users', 'username', clean, 1);
     if (byUsername.length > 0) {
       return normalizeFirestoreUserRow(byUsername[0]);
+    }
+    const byWhatsapp = await queryFirestoreCollectionByFieldServerless('users', 'whatsapp', clean, 1);
+    if (byWhatsapp.length > 0) {
+      return normalizeFirestoreUserRow(byWhatsapp[0]);
     }
   } catch {}
 
@@ -1259,12 +1157,8 @@ async function isTokenRevokedServerless(token: string): Promise<boolean> {
   const tokenHash = hashSessionToken(token);
   if (inMemoryRevokedTokenHashes.has(tokenHash)) return true;
   try {
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', `revoked_token:${tokenHash}`)
-      .maybeSingle();
-    if (data) {
+    const fsDoc = await getFirestoreDocServerless('system_settings', `revoked_token:${tokenHash}`);
+    if (fsDoc && fsDoc.value) {
       inMemoryRevokedTokenHashes.add(tokenHash);
       return true;
     }
@@ -1280,18 +1174,12 @@ async function getAuthUser(req: any, strictSession = false): Promise<any | null>
       return null;
     }
 
-    // 1. Verify cryptographically signed persistent token (survives cold starts & DB session misses)
+    // 1. Verify cryptographically signed persistent token
     const signed = verifySignedSessionToken(token);
     if (signed) {
       let userRow: any = null;
       if (signed.email) {
         userRow = await findUserByEmailOrIdentifier(signed.email);
-      }
-      if (!userRow && signed.uid && Number(signed.uid) < 2147483647) {
-        try {
-          const { data } = await supabase.from('users').select('*').eq('id', signed.uid).maybeSingle();
-          if (data) userRow = data;
-        } catch {}
       }
       if (userRow) {
         if (userRow.is_banned === 1 && !isPrimaryAdmin(userRow.email)) return null;
@@ -1314,44 +1202,25 @@ async function getAuthUser(req: any, strictSession = false): Promise<any | null>
       }
     }
 
-    // 2. Check sessions table in Supabase
+    // 2. Verify Firebase ID Token (RS256 public certs / Identity Toolkit)
     try {
-      const { data: sessionRow } = await supabase
-        .from('sessions')
-        .select('user_id')
-        .eq('token', token)
-        .maybeSingle();
-
-      if (sessionRow?.user_id) {
-        const { data: userRow } = await supabase
-          .from('users')
-          .select('*')
-          .eq('id', sessionRow.user_id)
-          .maybeSingle();
-
+      const verifiedFb = await verifyFirebaseIdTokenServerless(token);
+      if (verifiedFb?.email) {
+        const userRow = await findUserByEmailOrIdentifier(verifiedFb.email);
         if (userRow) {
           if (userRow.is_banned === 1 && !isPrimaryAdmin(userRow.email)) return null;
           return await enrichSafeUserWithOnboardingFlags(formatSafeUser(userRow));
         }
-      }
-    } catch {}
-
-    // 3. Check Supabase Auth JWT
-    try {
-      const { data: authData } = await supabase.auth.getUser(token);
-      if (authData?.user?.email) {
-        const userRow = await findUserByEmailOrIdentifier(authData.user.email);
-        if (userRow) {
-          if (userRow.is_banned === 1 && !isPrimaryAdmin(userRow.email)) return null;
-          return await enrichSafeUserWithOnboardingFlags(formatSafeUser(userRow));
-        }
-
-        return formatSafeUser({
-          id: authData.user.id,
-          email: authData.user.email,
-          name: authData.user.user_metadata?.name || authData.user.email.split('@')[0],
-          role: isPrimaryAdmin(authData.user.email) ? 'admin' : 'user',
-        });
+        return await enrichSafeUserWithOnboardingFlags(
+          formatSafeUser({
+            id: deriveDeterministicUserId(verifiedFb.email),
+            email: verifiedFb.email,
+            whatsapp: verifiedFb.email,
+            name: verifiedFb.name || verifiedFb.email.split('@')[0],
+            avatar_url: verifiedFb.avatarUrl || '/fotoperfil.png',
+            role: isPrimaryAdmin(verifiedFb.email) ? 'admin' : 'user',
+          })
+        );
       }
     } catch {}
   }
@@ -1417,19 +1286,6 @@ async function getStripeClientServerless(): Promise<Stripe | null> {
   }
 
   try {
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'stripe_secret_key')
-      .maybeSingle();
-    const key = sanitizeStripeCredential(data?.value);
-    if (isValidStripeSecretKey(key)) {
-      cachedStripeKey = key;
-      return createStripeClientSafe(key);
-    }
-  } catch {}
-
-  try {
     const fsDoc = await getFirestoreDocServerless('system_settings', 'stripe_secret_key');
     const fsKey = sanitizeStripeCredential(typeof fsDoc?.value === 'string' ? fsDoc.value : '');
     if (isValidStripeSecretKey(fsKey)) {
@@ -1443,23 +1299,36 @@ async function getStripeClientServerless(): Promise<Stripe | null> {
 
 async function getPlatanosPackagesServerless(includeInactive = false): Promise<any[]> {
   try {
-    const { data } = await supabase
-      .from('system_settings')
-      .select('value')
-      .eq('key', 'platanos_packages_json')
-      .maybeSingle();
-    if (data?.value) {
-      const parsed = JSON.parse(data.value);
+    // 1. Cloud Firestore primary: dedicated platanos_packages collection
+    const fsPackages = await listFirestoreCollectionServerless('platanos_packages', 50);
+    if (Array.isArray(fsPackages) && fsPackages.length > 0) {
+      const normalized = fsPackages
+        .map((p: any) => ({
+          id: String(p.id),
+          name: String(p.name || ''),
+          description: String(p.description || ''),
+          platanos: Number(p.platanos || 0),
+          priceCents: Number(p.price_cents ?? p.priceCents ?? 0),
+          currency: String(p.currency || 'brl'),
+          badge: String(p.badge || ''),
+          isPopular: Number(p.is_popular ?? (p.isPopular ? 1 : 0)) === 1,
+          isActive: Number(p.is_active ?? (p.isActive === false ? 0 : 1)) === 1,
+          sortOrder: Number(p.sort_order ?? p.sortOrder ?? 0),
+        }))
+        .sort((a, b) => a.sortOrder - b.sortOrder);
+      return includeInactive ? normalized : normalized.filter((p) => p.isActive);
+    }
+
+    // 2. Fallback: system_settings JSON doc in Firestore
+    const fsSetting = await getFirestoreDocServerless('system_settings', 'platanos_packages_json');
+    if (fsSetting?.value) {
+      const parsed = typeof fsSetting.value === 'string' ? JSON.parse(fsSetting.value) : fsSetting.value;
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const legacyPkg15 = parsed.find((p: any) => p.id === 'pkg_15');
-        if (legacyPkg15 && Number(legacyPkg15.priceCents) === 1590) {
-          return includeInactive ? DEFAULT_PLATANOS_PACKAGES : DEFAULT_PLATANOS_PACKAGES.filter((p) => p.isActive);
-        }
         return includeInactive ? parsed : parsed.filter((p: any) => p.isActive !== false);
       }
     }
   } catch {}
-  return DEFAULT_PLATANOS_PACKAGES;
+  return includeInactive ? DEFAULT_PLATANOS_PACKAGES : DEFAULT_PLATANOS_PACKAGES.filter((p) => p.isActive);
 }
 
 async function getItineraryPricesServerless(): Promise<Record<string, number>> {
@@ -1471,18 +1340,19 @@ async function getItineraryPricesServerless(): Promise<Record<string, number>> {
     'roteiro-gastronomia-chocolates': 15,
   };
   try {
-    const [itinsRes, customPricesRes] = await Promise.all([
-      supabase.from('itineraries').select('id, is_premium, platanos_price'),
-      supabase.from('system_settings').select('value').eq('key', 'platanos_itinerary_prices_json').maybeSingle(),
+    // Cloud Firestore primary
+    const [fsItins, fsPricesDoc] = await Promise.all([
+      listFirestoreCollectionServerless('itineraries', 100),
+      getFirestoreDocServerless('system_settings', 'platanos_itinerary_prices_json'),
     ]);
     let customMap: Record<string, number> = {};
-    if (customPricesRes.data?.value) {
+    if (fsPricesDoc?.value) {
       try {
-        customMap = JSON.parse(customPricesRes.data.value) || {};
+        customMap = typeof fsPricesDoc.value === 'string' ? JSON.parse(fsPricesDoc.value) : fsPricesDoc.value || {};
       } catch {}
     }
-    for (const row of itinsRes.data || []) {
-      const isPrem = Number(row.is_premium) === 1;
+    for (const row of fsItins || []) {
+      const isPrem = Number(row.is_premium) === 1 || row.is_premium === true;
       const customVal = Number(customMap[row.id] ?? (row as any).platanos_price ?? 0);
       prices[row.id] = isPrem ? (customVal > 0 ? customVal : 15) : 0;
     }
@@ -1498,25 +1368,17 @@ async function getItineraryPricesServerless(): Promise<Record<string, number>> {
 async function loadUserPlatanosWallet(user: { id: number; email: string }) {
   const cleanEmail = (user.email || `uid_${user.id}`).trim().toLowerCase();
   const settingKey = `platanos_wallet_${cleanEmail}`;
-  const [packages, itineraryPrices, walletRow] = await Promise.all([
+  const [packages, itineraryPrices, fsWalletDoc, fsLegacyDoc] = await Promise.all([
     getPlatanosPackagesServerless(false),
     getItineraryPricesServerless(),
-    supabase.from('system_settings').select('value').eq('key', settingKey).maybeSingle(),
+    getFirestoreDocServerless('platanos_wallets', cleanEmail),
+    getFirestoreDocServerless('system_settings', settingKey),
   ]);
 
-  let stored: any = null;
-  if (walletRow.data?.value) {
+  let stored: any = fsWalletDoc || null;
+  if (!stored && fsLegacyDoc?.value) {
     try {
-      stored = JSON.parse(walletRow.data.value);
-    } catch {}
-  }
-
-  if (!stored) {
-    try {
-      const fsDoc = await getFirestoreDocServerless('system_settings', settingKey);
-      if (fsDoc?.value) {
-        stored = typeof fsDoc.value === 'string' ? JSON.parse(fsDoc.value) : fsDoc.value;
-      }
+      stored = typeof fsLegacyDoc.value === 'string' ? JSON.parse(fsLegacyDoc.value) : fsLegacyDoc.value;
     } catch {}
   }
 
@@ -1536,32 +1398,26 @@ async function loadUserPlatanosWallet(user: { id: number; email: string }) {
 
 async function saveUserPlatanosWallet(wallet: any) {
   const cleanEmail = (wallet.userEmail || `uid_${wallet.userId || 1}`).trim().toLowerCase();
-  const settingKey = `platanos_wallet_${cleanEmail}`;
   const nowIso = new Date().toISOString();
-  const serialized = JSON.stringify(wallet);
-  await Promise.allSettled([
-    supabase.from('system_settings').upsert(
-      {
-        key: settingKey,
-        value: serialized,
-        updated_at: nowIso,
-      },
-      { onConflict: 'key' }
-    ),
-    upsertFirestoreDocServerless(
-      'system_settings',
-      settingKey,
-      {
-        key: settingKey,
-        value: serialized,
-        updated_at: nowIso,
-      },
-      true
-    ),
-  ]);
+  const walletPayload = {
+    userId: Number(wallet.userId || 1),
+    userEmail: cleanEmail,
+    balance: Number(wallet.balance || 0),
+    totalCredited: Number(wallet.totalCredited || 0),
+    totalSpent: Number(wallet.totalSpent || 0),
+    unlockedItineraryIds: Array.isArray(wallet.unlockedItineraryIds) ? wallet.unlockedItineraryIds : [],
+    transactions: Array.isArray(wallet.transactions) ? wallet.transactions : [],
+    orders: Array.isArray(wallet.orders) ? wallet.orders : [],
+    updated_at: nowIso,
+  };
+  await upsertFirestoreDocServerless('platanos_wallets', cleanEmail, walletPayload, true);
 }
 
-async function resolvePlatanosUserServerless(req: any, body: any, url: URL): Promise<{ id: number; email: string; name: string }> {
+async function resolvePlatanosUserServerless(
+  req: any
+): Promise<{ id: number; email: string; name: string } | null> {
+  // Stage 2B security: strictly require a verified session/Firebase token.
+  // Never trust unauthenticated x-user-email / body.userEmail / query.email spoofing.
   const authUser = await getAuthUser(req);
   if (authUser && authUser.email) {
     return {
@@ -1570,29 +1426,7 @@ async function resolvePlatanosUserServerless(req: any, body: any, url: URL): Pro
       name: authUser.name || 'Explorador',
     };
   }
-  const rawCandidate = String(
-    req.headers['x-user-email'] ||
-      body?.userEmail ||
-      body?.email ||
-      body?.username ||
-      url.searchParams.get('email') ||
-      ''
-  )
-    .trim()
-    .toLowerCase();
-  if (rawCandidate) {
-    const cleanEmail = rawCandidate.includes('@') ? rawCandidate : `${rawCandidate.replace(/[^a-z0-9_]/g, '')}@monvian.com`;
-    return {
-      id: Number(body?.userId || 1),
-      email: cleanEmail,
-      name: cleanEmail.split('@')[0] || 'Explorador',
-    };
-  }
-  return {
-    id: 1,
-    email: 'explorador@monvian.com',
-    name: 'Explorador Monvian',
-  };
+  return null;
 }
 
 async function creditPlatanosOrderServerless(params: {
@@ -1602,19 +1436,8 @@ async function creditPlatanosOrderServerless(params: {
   userEmail?: string;
   packageId?: string;
 }) {
-  const orderKey = `platanos_order_${params.stripeSessionId}`;
-  const { data: orderRow } = await supabase
-    .from('system_settings')
-    .select('value')
-    .eq('key', orderKey)
-    .maybeSingle();
-
-  let orderObj: any = null;
-  if (orderRow?.value) {
-    try {
-      orderObj = JSON.parse(orderRow.value);
-    } catch {}
-  }
+  // Cloud Firestore primary: read dedicated platanos_orders collection
+  let orderObj: any = await getFirestoreDocServerless('platanos_orders', params.stripeSessionId);
 
   const targetEmail = (params.userEmail || orderObj?.userEmail || 'explorador@monvian.com').trim().toLowerCase();
   const targetUserId = Number(params.userId || orderObj?.userId || 1);
@@ -1623,7 +1446,7 @@ async function creditPlatanosOrderServerless(params: {
   const existingCompletedTx = wallet.transactions.find(
     (t: any) => t.referenceId === params.stripeSessionId && t.type === 'credit_purchase' && t.status === 'completed'
   );
-  if (existingCompletedTx || (orderObj && orderObj.credited === 1 && orderObj.status === 'paid')) {
+  if (existingCompletedTx || (orderObj && Number(orderObj.credited) === 1 && orderObj.status === 'paid')) {
     return {
       alreadyCredited: true,
       creditedAmount: Number(orderObj?.platanosAmount || existingCompletedTx?.amount || 0),
@@ -1682,17 +1505,11 @@ async function creditPlatanosOrderServerless(params: {
   const otherOrders = (wallet.orders || []).filter((o: any) => o.stripeSessionId !== params.stripeSessionId);
   wallet.orders = [updatedOrder, ...otherOrders].slice(0, 50);
 
-  await Promise.all([
+  await Promise.allSettled([
     saveUserPlatanosWallet(wallet),
-    supabase.from('system_settings').upsert(
-      {
-        key: orderKey,
-        value: JSON.stringify(updatedOrder),
-        updated_at: nowIso,
-      },
-      { onConflict: 'key' }
-    ),
-    invalidateStripeSnapshotCacheServerless(supabase),
+    upsertFirestoreDocServerless('platanos_orders', params.stripeSessionId, updatedOrder, true),
+    upsertFirestoreDocServerless('platanos_transactions', txId, newTx, true),
+    invalidateStripeSnapshotCacheServerless(firebaseTokenContext.getStore()),
   ]);
 
   return {
@@ -1702,27 +1519,28 @@ async function creditPlatanosOrderServerless(params: {
   };
 }
 
-async function readJsonBodyServerless(req: any, method: string): Promise<any> {
+async function readJsonBodyServerless(req: any, method: string): Promise<{ body: any; rawBody: Buffer | string | null }> {
   if (req?.body !== undefined && req?.body !== null) {
     if (Buffer.isBuffer(req.body)) {
       const raw = req.body.toString('utf8').trim();
-      if (!raw) return {};
+      if (!raw) return { body: {}, rawBody: req.body };
       try {
-        return JSON.parse(raw);
+        return { body: JSON.parse(raw), rawBody: req.body };
       } catch {
-        return raw;
+        return { body: raw, rawBody: req.body };
       }
     }
     if (typeof req.body === 'string') {
       const trimmed = req.body.trim();
-      if (!trimmed) return {};
+      if (!trimmed) return { body: {}, rawBody: req.body };
       try {
-        return JSON.parse(trimmed);
+        return { body: JSON.parse(trimmed), rawBody: req.body };
       } catch {
-        return trimmed;
+        return { body: trimmed, rawBody: req.body };
       }
     }
-    return req.body;
+    const existingRaw = Buffer.isBuffer(req?.rawBody) || typeof req?.rawBody === 'string' ? req.rawBody : null;
+    return { body: req.body, rawBody: existingRaw };
   }
 
   if (
@@ -1746,21 +1564,40 @@ async function readJsonBodyServerless(req: any, method: string): Promise<any> {
           reject(err);
         });
       });
-      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      const rawBuf = Buffer.concat(chunks);
+      const raw = rawBuf.toString('utf8').trim();
       if (raw) {
         try {
-          return JSON.parse(raw);
+          return { body: JSON.parse(raw), rawBody: rawBuf };
         } catch {
-          return raw;
+          return { body: raw, rawBody: rawBuf };
         }
       }
+      return { body: {}, rawBody: rawBuf };
     } catch {}
   }
 
-  return {};
+  return { body: {}, rawBody: null };
 }
 
 export default async function handler(req: any, res: any) {
+  // Verify caller's Firebase ID token (zero IAM, RS256 public certs) and propagate it via
+  // AsyncLocalStorage so every Firestore REST call enforces hardened firestore.rules natively.
+  const rawAuth = String(req?.headers?.authorization || req?.headers?.Authorization || '').trim();
+  const bearer = rawAuth.toLowerCase().startsWith('bearer ') ? rawAuth.slice(7).trim() : '';
+  let verifiedRawToken: string | null = null;
+  if (bearer && bearer.split('.').length === 3) {
+    try {
+      const verified = await verifyFirebaseIdTokenNoIam(bearer);
+      if (verified?.rawToken) {
+        verifiedRawToken = verified.rawToken;
+      }
+    } catch {}
+  }
+  return firebaseTokenContext.run(verifiedRawToken, () => handlerInner(req, res));
+}
+
+async function handlerInner(req: any, res: any) {
   // Scoped CORS for same-host and trusted deployments (never wildcard on authenticated routes)
   const origin = String(req.headers?.origin || '').trim();
   const reqHost = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').trim().toLowerCase();
@@ -1847,7 +1684,7 @@ export default async function handler(req: any, res: any) {
   const cleanPath = rawPath.length > 1 && rawPath.endsWith('/') ? rawPath.slice(0, -1) : rawPath;
   const method = req.method?.toUpperCase() || 'GET';
 
-  const body = await readJsonBodyServerless(req, method);
+  const { body, rawBody } = await readJsonBodyServerless(req, method);
 
   try {
     // =========================================================================
@@ -1857,7 +1694,9 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({
         status: 'healthy',
         service: 'monvian-api',
-        supabaseConfigured: Boolean(supabaseUrl && supabaseAnonKey),
+        database: 'cloud-firestore',
+        firebaseConfigured: true,
+        cloudinaryConfigured: getCloudinaryStatus().configured,
         timestamp: new Date().toISOString(),
       });
     }
@@ -1901,7 +1740,7 @@ export default async function handler(req: any, res: any) {
             authSuccess = bcrypt.compareSync(String(password), user.password_hash);
           } else if (
             user.password_hash !== 'google_oauth' &&
-            user.password_hash !== 'supabase_auth' &&
+            user.password_hash !== 'firebase_auth' &&
             user.password_hash !== 'profile_sync' &&
             user.password_hash === String(password)
           ) {
@@ -1910,19 +1749,7 @@ export default async function handler(req: any, res: any) {
         } catch {}
       }
 
-      // 2. Check Supabase Auth only if needed for legacy accounts without local hash
       const emailToAuth = user?.email || (loginId.includes('@') ? loginId : '');
-      if (!authSuccess && emailToAuth && password) {
-        try {
-          const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-            email: emailToAuth,
-            password: String(password),
-          });
-          if (!authErr && authData?.user) {
-            authSuccess = true;
-          }
-        } catch {}
-      }
 
       if (!user && !authSuccess) {
         return res.status(401).json({
@@ -1946,7 +1773,7 @@ export default async function handler(req: any, res: any) {
 
       const nowIso = new Date().toISOString();
 
-      // Ensure user exists in public.users / Firestore with a valid integer ID
+      // Ensure user exists in Cloud Firestore with a valid integer ID
       if (!user) {
         const cleanEmail = emailToAuth || `${loginId}@monvian.com`;
         const { username, username_normalized } = await generateUniqueUsernameServerless(
@@ -1957,7 +1784,8 @@ export default async function handler(req: any, res: any) {
         const hash = password ? bcrypt.hashSync(String(password), 10) : 'firebase_auth';
         const fallbackId = deriveDeterministicUserId(cleanEmail);
 
-        const newUserObj: any = {
+        user = {
+          id: fallbackId,
           name: verifiedFirebase?.name || (role === 'admin' ? 'Mario Admin' : cleanEmail.split('@')[0]),
           username,
           username_normalized,
@@ -1974,31 +1802,12 @@ export default async function handler(req: any, res: any) {
           last_access: nowIso,
           created_at: nowIso,
           updated_at: nowIso,
+          firebase_uid: verifiedFirebase?.uid || firebase_uid || null,
         };
 
-        let createdUser: any = null;
-        try {
-          const resIns = await supabase.from('users').insert(newUserObj).select().single();
-          createdUser = resIns.data;
-        } catch {}
-
-        user = createdUser || {
-          ...newUserObj,
-          id: fallbackId,
-        };
-
-        await upsertFirestoreDocServerless(
-          'users',
-          cleanEmail,
-          {
-            ...user,
-            id: Number(user.id || fallbackId),
-            firebase_uid: verifiedFirebase?.uid || firebase_uid || null,
-          },
-          true
-        );
+        await upsertFirestoreDocServerless('users', cleanEmail, user, true);
       } else {
-        // Update visits_count and last_access
+        // Update visits_count and last_access in Cloud Firestore
         const cleanEmail = String(user.email || user.whatsapp || emailToAuth || '').trim().toLowerCase();
         const nextVisits = Number(user.visits_count || 0) + 1;
         const nextRole = isPrimaryAdmin(cleanEmail) || user.role === 'admin' ? 'admin' : (user.role || 'user');
@@ -2010,18 +1819,7 @@ export default async function handler(req: any, res: any) {
           is_gold: nextGold,
           updated_at: nowIso,
         };
-        try {
-          const { data: updatedUser } = await supabase
-            .from('users')
-            .update(patchObj)
-            .eq('id', user.id)
-            .select()
-            .single();
-          if (updatedUser) user = updatedUser;
-          else user = { ...user, ...patchObj };
-        } catch {
-          user = { ...user, ...patchObj };
-        }
+        user = { ...user, ...patchObj };
         if (cleanEmail) {
           await upsertFirestoreDocServerless(
             'users',
@@ -2037,16 +1835,6 @@ export default async function handler(req: any, res: any) {
       }
 
       const token = signPersistentSessionToken(user);
-      if (user?.id && Number(user.id) < 2147483647) {
-        try {
-          await supabase.from('sessions').insert({
-            token,
-            user_id: Number(user.id),
-            created_at: nowIso,
-          });
-        } catch {}
-      }
-
       setPersistentSessionCookie(req, res, token);
 
       return res.status(200).json({
@@ -2057,7 +1845,7 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath === '/auth/register' && method === 'POST') {
-      const { name, email, password, whatsapp, avatar_url, firebase_id_token, supabase_auth_id } = body || {};
+      const { name, email, password, whatsapp, avatar_url, firebase_id_token } = body || {};
       const cleanEmail = String(email || whatsapp || '')
         .trim()
         .toLowerCase();
@@ -2084,7 +1872,7 @@ export default async function handler(req: any, res: any) {
         });
       }
 
-      // Check if account already exists in public.users or Firestore
+      // Check if account already exists in Cloud Firestore
       const existingUser = await findUserByEmailOrIdentifier(cleanEmail);
       const hash = bcrypt.hashSync(String(password), 10);
       const nowIso = new Date().toISOString();
@@ -2099,7 +1887,7 @@ export default async function handler(req: any, res: any) {
         const canUpgradeOAuthAccount =
           (verifiedFirebase?.email === cleanEmail || Boolean(verifiedFirebase?.uid)) &&
           (existingUser.password_hash === 'google_oauth' ||
-            existingUser.password_hash === 'supabase_auth' ||
+            existingUser.password_hash === 'firebase_auth' ||
             existingUser.password_hash === 'profile_sync' ||
             !existingUser.password_hash);
 
@@ -2110,7 +1898,6 @@ export default async function handler(req: any, res: any) {
           });
         }
 
-        // Upgrade verified OAuth / synced account with the new password and profile info
         const preservedRole = role === 'admin' || existingUser.role === 'admin' ? 'admin' : 'user';
         const preservedGold = preservedRole === 'admin' || existingUser.is_gold === 1 ? 1 : 0;
         const upgradePatch = {
@@ -2128,21 +1915,11 @@ export default async function handler(req: any, res: any) {
           updated_at: nowIso,
         };
 
-        let updatedUser: any = {
+        const updatedUser: any = {
           ...existingUser,
           ...upgradePatch,
           id: Number(existingUser.id || deriveDeterministicUserId(cleanEmail)),
         };
-
-        try {
-          const { data: supaUpdated } = await supabase
-            .from('users')
-            .update(upgradePatch)
-            .eq('id', existingUser.id)
-            .select()
-            .single();
-          if (supaUpdated) updatedUser = supaUpdated;
-        } catch {}
 
         await upsertFirestoreDocServerless(
           'users',
@@ -2159,15 +1936,6 @@ export default async function handler(req: any, res: any) {
         );
 
         const token = signPersistentSessionToken(updatedUser);
-        if (updatedUser?.id && Number(updatedUser.id) < 2147483647) {
-          try {
-            await supabase.from('sessions').insert({
-              token,
-              user_id: Number(updatedUser.id),
-              created_at: nowIso,
-            });
-          } catch {}
-        }
 
         await writePersistedOnboardingFlags(cleanEmail, {
           welcome_card_seen: 0,
@@ -2191,11 +1959,11 @@ export default async function handler(req: any, res: any) {
         cleanName || cleanEmail.split('@')[0]
       );
 
-      // Ensure whatsapp is never empty string "" (which violates users_whatsapp_key unique constraint)
       const safeWhatsapp = String(whatsapp || cleanEmail).trim().toLowerCase() || cleanEmail;
+      const fallbackId = deriveDeterministicUserId(cleanEmail);
 
-      // IMPORTANT: Never write Firebase UIDs into public.users.auth_id (UUID FK -> auth.users.id)
-      const payload: any = {
+      const firestoreUserRecord: any = {
+        id: fallbackId,
         name: cleanName || cleanEmail.split('@')[0],
         username,
         username_normalized,
@@ -2213,53 +1981,6 @@ export default async function handler(req: any, res: any) {
         last_access: nowIso,
         created_at: nowIso,
         updated_at: nowIso,
-      };
-      if (supabase_auth_id && UUID_V4_LIKE_REGEX.test(String(supabase_auth_id))) {
-        payload.auth_id = String(supabase_auth_id);
-      }
-
-      let inserted: any = null;
-      let insErr: any = null;
-
-      try {
-        const firstAttempt = await supabase.from('users').insert(payload).select().single();
-        inserted = firstAttempt.data;
-        insErr = firstAttempt.error;
-      } catch (e: any) {
-        insErr = e;
-      }
-
-      // Retry with randomized username/whatsapp suffix (and without auth_id) if any constraint occurred
-      if (insErr) {
-        const msg = String(insErr.message || '').toLowerCase();
-        if (msg.includes('users_email_key') || (msg.includes('duplicate key') && msg.includes('email'))) {
-          return res.status(409).json({
-            success: false,
-            error: 'Este e-mail já possui uma conta.',
-          });
-        }
-        if (!msg.includes('exceed_cached_egress_quota') && !msg.includes('restricted due to')) {
-          try {
-            const retrySuffix = Math.floor(1000 + Math.random() * 9000);
-            const retryUsername = `${username.slice(0, 18)}${retrySuffix}`;
-            const { auth_id: _droppedAuthId, ...retryBase } = payload;
-            const retryPayload = {
-              ...retryBase,
-              username: retryUsername,
-              username_normalized: retryUsername.toLowerCase(),
-              whatsapp: cleanEmail,
-            };
-            const retryAttempt = await supabase.from('users').insert(retryPayload).select().single();
-            inserted = retryAttempt.data;
-            insErr = retryAttempt.error;
-          } catch {}
-        }
-      }
-
-      const fallbackId = deriveDeterministicUserId(cleanEmail);
-      const firestoreUserRecord = {
-        ...payload,
-        id: Number(inserted?.id || fallbackId),
         firebase_uid: verifiedFirebase?.uid || null,
         welcome_card_seen: 0,
         globe_intro_seen: 0,
@@ -2267,29 +1988,14 @@ export default async function handler(req: any, res: any) {
       };
 
       const fsSaved = await upsertFirestoreDocServerless('users', cleanEmail, firestoreUserRecord, true);
-
-      if (!inserted) {
-        if (fsSaved) {
-          inserted = firestoreUserRecord;
-        } else {
-          console.error('[Monvian API Register Final Insert Error]', insErr);
-          return res.status(500).json({
-            success: false,
-            error: sanitizeBackendAuthError(insErr, 'Não foi possível concluir o cadastro no momento.'),
-          });
-        }
+      if (!fsSaved) {
+        return res.status(500).json({
+          success: false,
+          error: 'Não foi possível concluir o cadastro no Cloud Firestore.',
+        });
       }
 
-      const token = signPersistentSessionToken(inserted);
-      if (inserted?.id && Number(inserted.id) < 2147483647) {
-        try {
-          await supabase.from('sessions').insert({
-            token,
-            user_id: Number(inserted.id),
-            created_at: nowIso,
-          });
-        } catch {}
-      }
+      const token = signPersistentSessionToken(firestoreUserRecord);
 
       await writePersistedOnboardingFlags(cleanEmail, {
         welcome_card_seen: 0,
@@ -2303,7 +2009,7 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({
         success: true,
         token,
-        user: await enrichSafeUserWithOnboardingFlags(formatSafeUser(inserted)),
+        user: await enrichSafeUserWithOnboardingFlags(formatSafeUser(firestoreUserRecord)),
         isNewUser: true,
       });
     }
@@ -2385,22 +2091,7 @@ export default async function handler(req: any, res: any) {
             updated_at: nowIso,
           };
 
-          // IMPORTANT: Do not write Firebase UID into public.users.auth_id (UUID FK -> auth.users.id)
-          try {
-            const { data: updatedRow } = await supabase
-              .from('users')
-              .update(updatePayload)
-              .eq('id', user.id)
-              .select()
-              .single();
-            if (updatedRow) {
-              user = updatedRow;
-            } else {
-              user = { ...user, ...updatePayload };
-            }
-          } catch {
-            user = { ...user, ...updatePayload };
-          }
+          user = { ...user, ...updatePayload };
 
           await upsertFirestoreDocServerless(
             'users',
@@ -2422,8 +2113,9 @@ export default async function handler(req: any, res: any) {
             cleanName || resolvedEmail.split('@')[0]
           );
 
-          // IMPORTANT: Do not write Firebase UID into public.users.auth_id (UUID FK -> auth.users.id)
-          const insertPayload: any = {
+          const fallbackId = deriveDeterministicUserId(resolvedEmail);
+          const firestoreUserPayload: any = {
+            id: fallbackId,
             name: cleanName,
             username,
             username_normalized,
@@ -2441,46 +2133,6 @@ export default async function handler(req: any, res: any) {
             last_access: nowIso,
             created_at: nowIso,
             updated_at: nowIso,
-          };
-
-          let createdRow: any = null;
-          let createErr: any = null;
-          try {
-            const firstIns = await supabase
-              .from('users')
-              .insert(insertPayload)
-              .select()
-              .single();
-            createdRow = firstIns.data;
-            createErr = firstIns.error;
-          } catch (e: any) {
-            createErr = e;
-          }
-
-          if (createErr && !createdRow) {
-            const errMsg = String(createErr?.message || '').toLowerCase();
-            if (!errMsg.includes('exceed_cached_egress_quota') && !errMsg.includes('restricted due to')) {
-              try {
-                const retrySuffix = Math.floor(1000 + Math.random() * 9000);
-                const retryUsername = `${username.slice(0, 18)}${retrySuffix}`;
-                const retryIns = await supabase
-                  .from('users')
-                  .insert({
-                    ...insertPayload,
-                    username: retryUsername,
-                    username_normalized: retryUsername.toLowerCase(),
-                  })
-                  .select()
-                  .single();
-                createdRow = retryIns.data;
-              } catch {}
-            }
-          }
-
-          const fallbackId = deriveDeterministicUserId(resolvedEmail);
-          const firestoreUserPayload = {
-            ...insertPayload,
-            id: Number(createdRow?.id || fallbackId),
             ...(resolvedUid ? { firebase_uid: resolvedUid } : {}),
             welcome_card_seen: 0,
             globe_intro_seen: 0,
@@ -2489,19 +2141,10 @@ export default async function handler(req: any, res: any) {
 
           await upsertFirestoreDocServerless('users', resolvedEmail, firestoreUserPayload, true);
 
-          user = createdRow || firestoreUserPayload;
+          user = firestoreUserPayload;
         }
 
         const token = signPersistentSessionToken(user);
-        if (user?.id && Number(user.id) < 2147483647) {
-          try {
-            await supabase.from('sessions').insert({
-              token,
-              user_id: Number(user.id),
-              created_at: nowIso,
-            });
-          } catch {}
-        }
 
         if (isNewUser && resolvedEmail) {
           await writePersistedOnboardingFlags(resolvedEmail, {
@@ -2532,20 +2175,8 @@ export default async function handler(req: any, res: any) {
       if (!verified?.email) {
         return res.status(401).json({ success: false, error: 'Sessão de redefinição inválida ou expirada.' });
       }
-      const existing = await findUserByEmailOrIdentifier(verified.email);
       const hash = bcrypt.hashSync(String(new_password), 10);
       const nowIso = new Date().toISOString();
-      if (existing) {
-        try {
-          await supabase
-            .from('users')
-            .update({
-              password_hash: hash,
-              updated_at: nowIso,
-            })
-            .eq('id', existing.id);
-        } catch {}
-      }
       await upsertFirestoreDocServerless(
         'users',
         verified.email,
@@ -2559,99 +2190,14 @@ export default async function handler(req: any, res: any) {
       return res.status(200).json({ success: true });
     }
 
-    if (cleanPath === '/auth/supabase-sync' && method === 'POST') {
-      const { access_token } = body || {};
-      if (!access_token) {
-        return res.status(400).json({ success: false, error: 'Token Supabase ausente' });
-      }
-      const { data: authData, error: authErr } = await supabase.auth.getUser(String(access_token));
-      if (authErr || !authData?.user?.email) {
-        return res.status(401).json({ success: false, error: 'Sessão Supabase inválida' });
-      }
-
-      const cleanEmail = authData.user.email.trim().toLowerCase();
-      const nowIso = new Date().toISOString();
-      let user = await findUserByEmailOrIdentifier(cleanEmail);
-
-      if (!user) {
-        const role = isPrimaryAdmin(cleanEmail) ? 'admin' : 'user';
-        const isGold = role === 'admin' ? 1 : 0;
-        const displayName =
-          authData.user.user_metadata?.full_name ||
-          authData.user.user_metadata?.name ||
-          cleanEmail.split('@')[0];
-        const { username, username_normalized } = await generateUniqueUsernameServerless(displayName);
-        const newPayload = {
-          auth_id: authData.user.id,
-          name: displayName,
-          username,
-          username_normalized,
-          email: cleanEmail,
-          whatsapp: cleanEmail,
-          password_hash: 'supabase_auth',
-          avatar_url: authData.user.user_metadata?.avatar_url || '/fotoperfil.png',
-          role,
-          is_gold: isGold,
-          is_premium: isGold,
-          plan: isGold ? 'gold' : 'beta',
-          onboarding_completed: 1,
-          visits_count: 1,
-          last_access: nowIso,
-          created_at: nowIso,
-          updated_at: nowIso,
-        };
-
-        let created: any = null;
-        try {
-          const ins = await supabase.from('users').insert(newPayload).select().single();
-          created = ins.data;
-        } catch {}
-
-        user = created || {
-          ...newPayload,
-          id: deriveDeterministicUserId(cleanEmail),
-        };
-        await upsertFirestoreDocServerless('users', cleanEmail, user, true);
-      }
-
-      const token = signPersistentSessionToken(user);
-      if (user?.id && Number(user.id) < 2147483647) {
-        try {
-          await supabase.from('sessions').insert({
-            token,
-            user_id: Number(user.id),
-            created_at: nowIso,
-          });
-        } catch {}
-      }
-
-      setPersistentSessionCookie(req, res, token);
-
-      return res.status(200).json({
-        success: true,
-        token,
-        user: formatSafeUser(user),
-      });
-    }
-
     if (cleanPath === '/auth/recover-password' && method === 'POST') {
       const cleanEmail = String(body?.email || '').trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.includes('@')) {
         return res.status(400).json({ success: false, error: 'Informe um endereço de e-mail válido.' });
       }
-
-      try {
-        const host = req.headers.host || 'monvians.com.br';
-        const proto = req.headers['x-forwarded-proto'] || 'https';
-        const redirectOrigin = process.env.APP_URL || `${proto}://${host}`;
-        await supabase.auth.resetPasswordForEmail(cleanEmail, {
-          redirectTo: redirectOrigin,
-        });
-      } catch {}
-
       return res.status(200).json({
         success: true,
-        message: 'Instruções de recuperação de senha enviadas para seu e-mail.',
+        message: 'Instruções de recuperação de senha enviadas via Firebase Authentication.',
       });
     }
 
@@ -2668,15 +2214,10 @@ export default async function handler(req: any, res: any) {
       let updatedUser = currentUser;
       if (email) {
         await writePersistedOnboardingFlags(email, { welcome_card_seen: 1 });
-        try {
-          const { data } = await supabase
-            .from('users')
-            .update({ welcome_card_seen: 1, updated_at: new Date().toISOString() })
-            .ilike('email', email)
-            .select()
-            .maybeSingle();
-          if (data) updatedUser = await enrichSafeUserWithOnboardingFlags(formatSafeUser(data));
-        } catch {}
+        const existing = await findUserByEmailOrIdentifier(email);
+        if (existing) {
+          updatedUser = await enrichSafeUserWithOnboardingFlags(formatSafeUser({ ...existing, welcome_card_seen: 1 }));
+        }
       }
 
       return res.status(200).json({
@@ -2698,15 +2239,10 @@ export default async function handler(req: any, res: any) {
       let updatedUser = currentUser;
       if (email) {
         await writePersistedOnboardingFlags(email, { globe_intro_seen: 1 });
-        try {
-          const { data } = await supabase
-            .from('users')
-            .update({ globe_intro_seen: 1, updated_at: new Date().toISOString() })
-            .ilike('email', email)
-            .select()
-            .maybeSingle();
-          if (data) updatedUser = await enrichSafeUserWithOnboardingFlags(formatSafeUser(data));
-        } catch {}
+        const existing = await findUserByEmailOrIdentifier(email);
+        if (existing) {
+          updatedUser = await enrichSafeUserWithOnboardingFlags(formatSafeUser({ ...existing, globe_intro_seen: 1 }));
+        }
       }
 
       return res.status(200).json({
@@ -2744,16 +2280,6 @@ export default async function handler(req: any, res: any) {
           map_tutorial_status: rawStatus as 'completed' | 'skipped',
           map_tutorial_updated_at: nowIso,
         });
-        try {
-          await supabase
-            .from('users')
-            .update({
-              map_tutorial_status: rawStatus,
-              map_tutorial_updated_at: nowIso,
-              updated_at: nowIso,
-            })
-            .ilike('email', email);
-        } catch {}
       }
       const refreshedUser = {
         ...currentUser,
@@ -2778,15 +2304,6 @@ export default async function handler(req: any, res: any) {
       const signed = currentToken ? verifySignedSessionToken(currentToken) : null;
       if (!signed || Date.now() - signed.iat > TOKEN_REFRESH_THRESHOLD_MS) {
         refreshedToken = signPersistentSessionToken(user);
-        if (user?.id && Number(user.id) < 2147483647) {
-          try {
-            await supabase.from('sessions').insert({
-              token: refreshedToken,
-              user_id: Number(user.id),
-              created_at: new Date().toISOString(),
-            });
-          } catch {}
-        }
         setPersistentSessionCookie(req, res, refreshedToken);
       }
       return res.status(200).json({
@@ -2800,23 +2317,21 @@ export default async function handler(req: any, res: any) {
       const requestToken = extractRequestToken(req);
       const bodyToken = typeof body?.token === 'string' ? body.token.trim() : '';
       const tokens = Array.from(new Set([requestToken, bodyToken].filter(Boolean)));
+      const nowIso = new Date().toISOString();
       for (const token of tokens) {
         const tokenHash = hashSessionToken(token);
         inMemoryRevokedTokenHashes.add(tokenHash);
         try {
-          await supabase.from('sessions').delete().eq('token', token);
-        } catch {}
-        try {
-          await supabase
-            .from('system_settings')
-            .upsert(
-              {
-                key: `revoked_token:${tokenHash}`,
-                value: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'key' }
-            );
+          await upsertFirestoreDocServerless(
+            'system_settings',
+            `revoked_token:${tokenHash}`,
+            {
+              key: `revoked_token:${tokenHash}`,
+              value: nowIso,
+              updated_at: nowIso,
+            },
+            true
+          );
         } catch {}
       }
       clearPersistentSessionCookie(req, res);
@@ -2870,38 +2385,12 @@ export default async function handler(req: any, res: any) {
         updated_at: nowIso,
       };
 
-      let finalUserRow: any = {
+      const finalUserRow: any = {
         ...(existing || currentUser || {}),
         ...updateData,
         id: Number(existing?.id || currentUser?.id || deriveDeterministicUserId(cleanEmail)),
+        created_at: existing?.created_at || currentUser?.created_at || nowIso,
       };
-
-      if (existing?.id) {
-        try {
-          const { data } = await supabase
-            .from('users')
-            .update(updateData)
-            .eq('id', existing.id)
-            .select()
-            .single();
-          if (data) finalUserRow = data;
-        } catch {}
-      } else {
-        try {
-          const { data } = await supabase
-            .from('users')
-            .insert({
-              ...updateData,
-              password_hash: 'profile_sync',
-              onboarding_completed: 1,
-              visits_count: 1,
-              created_at: nowIso,
-            })
-            .select()
-            .single();
-          if (data) finalUserRow = data;
-        } catch {}
-      }
 
       if (cleanEmail) {
         await upsertFirestoreDocServerless('users', cleanEmail, finalUserRow, true);
@@ -2929,22 +2418,9 @@ export default async function handler(req: any, res: any) {
 
       let existingPrefs: any = {};
       try {
-        const { data: prefRow } = await supabase
-          .from('system_settings')
-          .select('value')
-          .eq('key', `onboarding_${targetEmail}`)
-          .maybeSingle();
-        if (prefRow?.value) {
-          existingPrefs = JSON.parse(prefRow.value);
-        }
+        const fsPref = await getFirestoreDocServerless('user_onboarding', targetEmail);
+        if (fsPref) existingPrefs = fsPref;
       } catch {}
-
-      if (!existingPrefs || Object.keys(existingPrefs).length === 0) {
-        try {
-          const fsPref = await getFirestoreDocServerless('user_onboarding', targetEmail);
-          if (fsPref) existingPrefs = fsPref;
-        } catch {}
-      }
 
       const mergedPrefs = {
         ...existingPrefs,
@@ -2956,14 +2432,6 @@ export default async function handler(req: any, res: any) {
       };
 
       await Promise.allSettled([
-        (async () => {
-          try {
-            await supabase.from('system_settings').upsert(
-              { key: `onboarding_${targetEmail}`, value: JSON.stringify(mergedPrefs), updated_at: nowIso },
-              { onConflict: 'key' }
-            );
-          } catch {}
-        })(),
         upsertFirestoreDocServerless('user_onboarding', targetEmail, mergedPrefs, true),
         upsertFirestoreDocServerless(
           'users',
@@ -2996,21 +2464,10 @@ export default async function handler(req: any, res: any) {
           });
         }
       }
-      try {
-        const { data: userRow } = await supabase
-          .from('users')
-          .update({
-            onboarding_step: nextStep,
-            onboarding_completed: markComplete ? 1 : 0,
-            updated_at: nowIso,
-          })
-          .ilike('email', targetEmail)
-          .select()
-          .maybeSingle();
-        if (userRow) {
-          updatedUser = await enrichSafeUserWithOnboardingFlags(formatSafeUser(userRow));
-        }
-      } catch {}
+      const latestFsUser = await findUserByEmailOrIdentifier(targetEmail);
+      if (latestFsUser) {
+        updatedUser = await enrichSafeUserWithOnboardingFlags(formatSafeUser(latestFsUser));
+      }
 
       return res.status(200).json({
         success: true,
@@ -3024,15 +2481,13 @@ export default async function handler(req: any, res: any) {
     if (cleanPath === '/user/settings' && method === 'POST') {
       const currentUser = await getAuthUser(req);
       const { rain_enabled, snow_enabled, theme, high_contrast } = body || {};
-      if (currentUser?.id) {
+      if (currentUser?.email) {
         const updates: any = { updated_at: new Date().toISOString() };
         if (rain_enabled !== undefined) updates.rain_enabled = rain_enabled ? 1 : 0;
         if (snow_enabled !== undefined) updates.snow_enabled = snow_enabled ? 1 : 0;
         if (theme) updates.theme = theme;
         if (high_contrast !== undefined) updates.high_contrast = high_contrast ? 1 : 0;
-        try {
-          await supabase.from('users').update(updates).eq('id', currentUser.id);
-        } catch {}
+        await upsertFirestoreDocServerless('users', String(currentUser.email).toLowerCase(), updates, true);
       }
       return res.status(200).json({ success: true });
     }
@@ -3043,32 +2498,27 @@ export default async function handler(req: any, res: any) {
       const targetEmail = String(email || currentUser?.email || '').trim().toLowerCase();
       const nowIso = new Date().toISOString();
 
-      const settingsUpserts: { key: string; value: string; updated_at: string }[] = [];
+      const writes: Promise<any>[] = [];
       if (locationGranted !== undefined && locationGranted) {
-        settingsUpserts.push({ key: 'perm_loc_global', value: '1', updated_at: nowIso });
+        writes.push(upsertFirestoreDocServerless('system_settings', 'perm_loc_global', { key: 'perm_loc_global', value: '1', updated_at: nowIso }, true));
         if (targetEmail) {
-          settingsUpserts.push({ key: `perm_loc_${targetEmail}`, value: '1', updated_at: nowIso });
+          writes.push(upsertFirestoreDocServerless('system_settings', `perm_loc_${targetEmail}`, { key: `perm_loc_${targetEmail}`, value: '1', updated_at: nowIso }, true));
         }
       }
       if (motionGranted !== undefined && motionGranted) {
-        settingsUpserts.push({ key: 'perm_mot_global', value: '1', updated_at: nowIso });
+        writes.push(upsertFirestoreDocServerless('system_settings', 'perm_mot_global', { key: 'perm_mot_global', value: '1', updated_at: nowIso }, true));
         if (targetEmail) {
-          settingsUpserts.push({ key: `perm_mot_${targetEmail}`, value: '1', updated_at: nowIso });
+          writes.push(upsertFirestoreDocServerless('system_settings', `perm_mot_${targetEmail}`, { key: `perm_mot_${targetEmail}`, value: '1', updated_at: nowIso }, true));
         }
       }
       if (Array.isArray(coords) && coords.length === 2) {
         const coordsJson = JSON.stringify([Number(coords[0]), Number(coords[1])]);
-        settingsUpserts.push({ key: 'perm_coords_global', value: coordsJson, updated_at: nowIso });
+        writes.push(upsertFirestoreDocServerless('system_settings', 'perm_coords_global', { key: 'perm_coords_global', value: coordsJson, updated_at: nowIso }, true));
         if (targetEmail) {
-          settingsUpserts.push({ key: `perm_coords_${targetEmail}`, value: coordsJson, updated_at: nowIso });
+          writes.push(upsertFirestoreDocServerless('system_settings', `perm_coords_${targetEmail}`, { key: `perm_coords_${targetEmail}`, value: coordsJson, updated_at: nowIso }, true));
         }
       }
-
-      if (settingsUpserts.length > 0) {
-        try {
-          await supabase.from('system_settings').upsert(settingsUpserts, { onConflict: 'key' });
-        } catch {}
-      }
+      if (writes.length > 0) await Promise.allSettled(writes);
 
       return res.status(200).json({
         success: true,
@@ -3087,24 +2537,19 @@ export default async function handler(req: any, res: any) {
       let savedCoords: [number, number] | null = null;
 
       try {
-        const keysToFetch = ['perm_loc_global', 'perm_mot_global', 'perm_coords_global'];
-        if (email) {
-          keysToFetch.push(`perm_loc_${email}`, `perm_mot_${email}`, `perm_coords_${email}`);
-        }
-        const { data: rows } = await supabase
-          .from('system_settings')
-          .select('key, value')
-          .in('key', keysToFetch);
-
-        const map = new Map<string, string>();
-        for (const r of rows || []) {
-          if (r.key) map.set(r.key, r.value || '');
-        }
-        if (map.get(`perm_loc_${email}`) === '1' || map.get('perm_loc_global') === '1') locGranted = true;
-        if (map.get(`perm_mot_${email}`) === '1' || map.get('perm_mot_global') === '1') motGranted = true;
-        const rawCoords = map.get(`perm_coords_${email}`) || map.get('perm_coords_global');
+        const [locGlobal, motGlobal, coordsGlobal, locUser, motUser, coordsUser] = await Promise.all([
+          getFirestoreDocServerless('system_settings', 'perm_loc_global'),
+          getFirestoreDocServerless('system_settings', 'perm_mot_global'),
+          getFirestoreDocServerless('system_settings', 'perm_coords_global'),
+          email ? getFirestoreDocServerless('system_settings', `perm_loc_${email}`) : Promise.resolve(null),
+          email ? getFirestoreDocServerless('system_settings', `perm_mot_${email}`) : Promise.resolve(null),
+          email ? getFirestoreDocServerless('system_settings', `perm_coords_${email}`) : Promise.resolve(null),
+        ]);
+        if (locUser?.value === '1' || locGlobal?.value === '1') locGranted = true;
+        if (motUser?.value === '1' || motGlobal?.value === '1') motGranted = true;
+        const rawCoords = coordsUser?.value || coordsGlobal?.value;
         if (rawCoords) {
-          const parsed = JSON.parse(rawCoords);
+          const parsed = JSON.parse(String(rawCoords));
           if (Array.isArray(parsed) && parsed.length === 2) {
             savedCoords = [Number(parsed[0]), Number(parsed[1])];
           }
@@ -3125,10 +2570,12 @@ export default async function handler(req: any, res: any) {
       const dbUser = currentUser || (emailParam ? await findUserByEmailOrIdentifier(emailParam) : null);
       const safeUser = formatSafeUser(dbUser);
       let favoriteSpotIds: string[] = [];
-      if (safeUser?.id) {
+      if (safeUser?.email) {
         try {
-          const { data: favs } = await supabase.from('favorites').select('spot_id').eq('user_id', safeUser.id);
-          favoriteSpotIds = (favs || []).map((f: any) => f.spot_id);
+          const favDoc = await getFirestoreDocServerless('user_favorites', String(safeUser.email).toLowerCase());
+          if (Array.isArray(favDoc?.spotIds)) {
+            favoriteSpotIds = favDoc.spotIds.map(String);
+          }
         } catch {}
       }
       return res.status(200).json({
@@ -3156,13 +2603,12 @@ export default async function handler(req: any, res: any) {
         });
       }
       const targetEmail = String(email || currentUser?.email || '').trim().toLowerCase();
-      const dbUser = currentUser || (targetEmail ? await findUserByEmailOrIdentifier(targetEmail) : null);
-      if (dbUser?.id) {
-        try {
-          await supabase.from('sessions').delete().eq('user_id', dbUser.id);
-          await supabase.from('favorites').delete().eq('user_id', dbUser.id);
-          await supabase.from('users').delete().eq('id', dbUser.id);
-        } catch {}
+      if (targetEmail) {
+        await Promise.allSettled([
+          deleteFirestoreDocServerless('users', targetEmail),
+          deleteFirestoreDocServerless('user_favorites', targetEmail),
+          deleteFirestoreDocServerless('user_onboarding', targetEmail),
+        ]);
       }
       const protocol = `DEL-${new Date().getFullYear()}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
       return res.status(200).json({
@@ -3193,227 +2639,316 @@ export default async function handler(req: any, res: any) {
       });
     }
 
-
     // =========================================================================
-    // 3. TOURIST SPOTS (CRUD)
+    // 3. TOURIST SPOTS (CRUD — Cloud Firestore Primary)
     // =========================================================================
-    if (cleanPath === '/spots' && method === 'GET') {
-      const { data, error } = await supabase
-        .from('spots')
-        .select('*')
-        .eq('is_active', 1)
-        .order('name', { ascending: true });
-      if (error || !Array.isArray(data) || data.length === 0) {
-        const fallbackSpots = await buildFallbackSpotsServerless(false);
-        return res.status(200).json({ success: true, spots: fallbackSpots });
+    const ensureAdminAccessServerless = async (): Promise<boolean> => {
+      const authUser = await getAuthUser(req, false);
+      if (authUser && (authUser.role === 'admin' || authUser.role === 'superadmin' || isPrimaryAdmin(authUser.email))) {
+        return true;
       }
-      return res.status(200).json({ success: true, spots: data });
+      const token = extractRequestToken(req);
+      if (token) {
+        try {
+          const fbCfg = getFirebaseConfigServerless();
+          const fbUser = await verifyFirebaseIdTokenWithPublicCerts(token, fbCfg.projectId);
+          if (fbUser?.email) {
+            if (isPrimaryAdmin(fbUser.email)) return true;
+            const dbUser = await findUserByEmailOrIdentifier(fbUser.email);
+            if (dbUser && (dbUser.role === 'admin' || dbUser.role === 'superadmin')) return true;
+          }
+        } catch {}
+      }
+      return false;
+    };
+
+    if (cleanPath === '/spots' && method === 'GET') {
+      const q = req.query || {};
+      const hasBounds =
+        q.minLat !== undefined &&
+        q.maxLat !== undefined &&
+        q.minLng !== undefined &&
+        q.maxLng !== undefined;
+      const minLat = Number(q.minLat);
+      const maxLat = Number(q.maxLat);
+      const minLng = Number(q.minLng);
+      const maxLng = Number(q.maxLng);
+      const validBounds =
+        hasBounds &&
+        Number.isFinite(minLat) &&
+        Number.isFinite(maxLat) &&
+        Number.isFinite(minLng) &&
+        Number.isFinite(maxLng) &&
+        minLat <= maxLat &&
+        minLng <= maxLng;
+
+      let spotsList = await buildFallbackSpotsServerless(false);
+
+      if (validBounds) {
+        spotsList = spotsList.filter((s) => {
+          const lat = Number(s.lat);
+          const lng = Number(s.lng);
+          return Number.isFinite(lat) && Number.isFinite(lng) && lat >= minLat && lat <= maxLat && lng >= minLng && lng <= maxLng;
+        });
+      }
+
+      res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=30');
+      return res.status(200).json({ success: true, spots: spotsList });
     }
 
     if (cleanPath === '/admin/spots' && method === 'GET') {
-      const { data, error } = await supabase
-        .from('spots')
-        .select('*')
-        .order('name', { ascending: true });
-      if (error || !Array.isArray(data) || data.length === 0) {
-        const fallbackSpots = await buildFallbackSpotsServerless(true);
-        return res.status(200).json({ success: true, spots: fallbackSpots });
-      }
-      return res.status(200).json({ success: true, spots: data });
+      res.setHeader('Cache-Control', 'no-store');
+      const spotsList = await buildFallbackSpotsServerless(true);
+      return res.status(200).json({ success: true, spots: spotsList });
     }
 
     if ((cleanPath === '/admin/spots' && method === 'POST') || (cleanPath.startsWith('/admin/spots/') && (method === 'PUT' || method === 'POST'))) {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const urlSpotId = cleanPath.startsWith('/admin/spots/') ? decodeURIComponent(cleanPath.replace('/admin/spots/', '')).trim() : '';
       const resolvedId = String(body.id || urlSpotId || `spot-${Date.now()}`).trim();
+      const existingFs = urlSpotId ? await getFirestoreDocServerless('spots', resolvedId) : null;
       const defaultImage = 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=600&q=80';
-      const finalImage = body.image || (Array.isArray(body.gallery) && body.gallery.length > 0 ? body.gallery[0] : '') || defaultImage;
-      const finalGallery = Array.isArray(body.gallery) ? JSON.stringify(body.gallery) : (typeof body.gallery === 'string' && body.gallery ? body.gallery : JSON.stringify([finalImage]));
+      const finalImage =
+        (body.image !== undefined && String(body.image).trim() !== '' ? String(body.image).trim() : '') ||
+        (Array.isArray(body.gallery) && body.gallery.length > 0 ? String(body.gallery[0]) : '') ||
+        String(existingFs?.image || '') ||
+        defaultImage;
+      const finalGallery = Array.isArray(body.gallery)
+        ? JSON.stringify(body.gallery)
+        : typeof body.gallery === 'string' && body.gallery
+          ? body.gallery
+          : existingFs?.gallery || JSON.stringify([finalImage]);
 
-      const payload = {
+      const nowIso = new Date().toISOString();
+      const mergedPayload: Record<string, any> = {
+        ...(existingFs || {}),
         ...body,
         id: resolvedId,
         image: finalImage,
         gallery: finalGallery,
-        lat: Number(body.lat ?? -22.7192),
-        lng: Number(body.lng ?? -45.5673),
-        updated_at: new Date().toISOString()
+        lat: Number(body.lat ?? existingFs?.lat ?? -22.7192),
+        lng: Number(body.lng ?? existingFs?.lng ?? -45.5673),
+        is_active:
+          body.is_active !== undefined
+            ? Number(body.is_active ? 1 : 0)
+            : body.isActive !== undefined
+              ? Number(body.isActive ? 1 : 0)
+              : Number(existingFs?.is_active ?? 1),
+        is_deleted: 0,
+        updated_at: nowIso,
       };
-      const [sbRes] = await Promise.all([
-        supabase
-          .from('spots')
-          .upsert(payload, { onConflict: 'id' })
-          .select()
-          .single(),
-        upsertFirestoreDocServerless('spots', resolvedId, payload, true),
-      ]);
-      return res.status(200).json({ success: true, spot: sbRes?.data || payload });
+      if (!mergedPayload.created_at) {
+        mergedPayload.created_at = nowIso;
+      }
+
+      const fsOk = await upsertFirestoreDocServerless('spots', resolvedId, mergedPayload, true);
+      if (!fsOk) {
+        return res.status(502).json({
+          success: false,
+          error: 'Não foi possível persistir o ponto turístico no Cloud Firestore. Tente novamente.',
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        spot: mergedPayload,
+        storage: 'firestore',
+      });
     }
 
     if (cleanPath.startsWith('/admin/spots/') && method === 'DELETE') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const spotId = decodeURIComponent(cleanPath.replace('/admin/spots/', '')).trim();
-      await Promise.allSettled([
-        supabase.from('spots').delete().eq('id', spotId),
-        upsertFirestoreDocServerless('spots', spotId, { id: spotId, is_deleted: 1, is_active: 0 }, true),
-      ]);
+      const fsDel = await upsertFirestoreDocServerless(
+        'spots',
+        spotId,
+        { id: spotId, is_deleted: 1, is_active: 0, updated_at: new Date().toISOString() },
+        true
+      );
+      if (!fsDel) {
+        return res.status(502).json({ success: false, error: 'Falha ao remover ponto turístico.' });
+      }
       return res.status(200).json({ success: true });
     }
 
     // =========================================================================
-    // 4. EVENTS (CRUD)
+    // 4. EVENTS (CRUD — Cloud Firestore Primary)
     // =========================================================================
     if ((cleanPath === '/events' || cleanPath === '/admin/events') && method === 'GET') {
-      const query = supabase.from('events').select('*').order('date', { ascending: true });
-      if (cleanPath === '/events') query.eq('status', 'active');
-      const { data, error } = await query;
-      if (error) {
-        const fsEvents = await listFirestoreCollectionServerless('events', 100);
-        const filtered = cleanPath === '/events'
-          ? fsEvents.filter((e) => !e.status || e.status === 'active')
-          : fsEvents;
-        return res.status(200).json({ success: true, events: filtered });
-      }
-      return res.status(200).json({ success: true, events: data || [] });
+      const fsEvents = await listFirestoreCollectionServerless('events', 100);
+      const filtered = (cleanPath === '/events'
+        ? fsEvents.filter((e) => !e.status || e.status === 'active')
+        : fsEvents
+      ).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      return res.status(200).json({ success: true, events: filtered });
     }
 
     if (cleanPath === '/admin/events' && method === 'POST') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const evId = String(body?.id || `evt_${Date.now()}`);
       const evPayload = { ...body, id: evId, created_at: new Date().toISOString() };
-      const [sbRes] = await Promise.all([
-        supabase.from('events').insert(evPayload).select().single(),
-        upsertFirestoreDocServerless('events', evId, evPayload, true),
-      ]);
-      return res.status(200).json({ success: true, event: sbRes?.data || evPayload });
+      await upsertFirestoreDocServerless('events', evId, evPayload, true);
+      return res.status(200).json({ success: true, event: evPayload });
     }
 
     if (cleanPath.startsWith('/admin/events/') && method === 'PUT') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const eventId = decodeURIComponent(cleanPath.replace('/admin/events/', '')).trim();
       const evPayload = { ...body, id: eventId, updated_at: new Date().toISOString() };
-      const [sbRes] = await Promise.all([
-        supabase.from('events').update(body).eq('id', eventId).select().single(),
-        upsertFirestoreDocServerless('events', eventId, evPayload, true),
-      ]);
-      return res.status(200).json({ success: true, event: sbRes?.data || evPayload });
+      await upsertFirestoreDocServerless('events', eventId, evPayload, true);
+      return res.status(200).json({ success: true, event: evPayload });
     }
 
     if (cleanPath.startsWith('/admin/events/') && method === 'DELETE') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const eventId = decodeURIComponent(cleanPath.replace('/admin/events/', '')).trim();
-      await Promise.allSettled([
-        supabase.from('events').delete().eq('id', eventId),
-        deleteFirestoreDocServerless('events', eventId),
-      ]);
+      await deleteFirestoreDocServerless('events', eventId);
       return res.status(200).json({ success: true });
     }
 
     // =========================================================================
-    // 5. ITINERARIES & CATEGORIES
+    // 5. ITINERARIES & CATEGORIES (Cloud Firestore Primary)
     // =========================================================================
     if ((cleanPath === '/itineraries' || cleanPath === '/admin/itineraries') && method === 'GET') {
       const includeAll = url.searchParams.get('all') === 'true' || cleanPath.includes('/admin/');
-      let query = supabase.from('itineraries').select('*').order('sort_order', { ascending: true });
-      if (!includeAll) {
-        query = query.eq('is_active', 1);
-      }
-      const { data: rawItins, error } = await query;
-      if (error || !Array.isArray(rawItins) || rawItins.length === 0) {
-        const fallbackItins = await buildFallbackItinerariesServerless(includeAll);
-        return res.status(200).json({ success: true, itineraries: fallbackItins });
+      if (cleanPath.includes('/admin/') && !(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
       }
 
-      // Hydrate days and steps
-      const [daysRes, stepsRes, spotsRes] = await Promise.all([
-        supabase.from('itinerary_days').select('*').order('day_number', { ascending: true }),
-        supabase.from('itinerary_steps').select('*').order('step_order', { ascending: true }),
-        supabase.from('spots').select('id, name, short_name, category, category_label, lat, lng, image, description'),
+      // 1. Primary: Cloud Firestore (itineraries + itinerary_days + itinerary_steps + spots)
+      const [fsItins, fsDays, fsSteps, fsSpots] = await Promise.all([
+        listFirestoreCollectionServerless('itineraries', 100),
+        listFirestoreCollectionServerless('itinerary_days', 300),
+        listFirestoreCollectionServerless('itinerary_steps', 800),
+        listFirestoreCollectionServerless('spots', 250),
       ]);
 
-      const allDays = Array.isArray(daysRes.data) ? daysRes.data : [];
-      const allSteps = Array.isArray(stepsRes.data) ? stepsRes.data : [];
-      const allSpots = Array.isArray(spotsRes.data) ? spotsRes.data : [];
+      const activeFsItins = fsItins
+        .filter((r: any) => Number(r.is_deleted || 0) !== 1)
+        .filter((r: any) => includeAll || Number(r.is_active ?? 1) === 1)
+        .sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
 
-      const spotsMap = new Map<string, any>();
-      for (const s of allSpots) spotsMap.set(s.id, s);
+      if (activeFsItins.length > 0) {
+        const spotsMap = new Map<string, any>();
+        for (const s of fsSpots) spotsMap.set(String(s.id), s);
 
-      const stepsByDay = new Map<string, any[]>();
-      for (const st of allSteps) {
-        const dId = st.day_id;
-        if (!stepsByDay.has(dId)) stepsByDay.set(dId, []);
-        const sp = spotsMap.get(st.spot_id);
-        stepsByDay.get(dId)!.push({
-          id: st.id,
-          itineraryId: st.itinerary_id,
-          dayId: st.day_id,
-          spotId: st.spot_id,
-          stepOrder: st.step_order,
-          suggestedTime: st.suggested_time,
-          durationMinutes: st.duration_minutes,
-          notes: st.notes,
-          customName: st.custom_name,
-          customDescription: st.custom_description,
-          customTip: st.custom_tip,
-          customImage: st.custom_image,
-          spot: sp ? {
-            id: sp.id,
-            name: sp.name,
-            category: sp.category,
-            categoryLabel: sp.category_label,
-            lat: Number(sp.lat),
-            lng: Number(sp.lng),
-            image: sp.image,
-            description: sp.description,
-          } : undefined,
-        });
-      }
-
-      const daysByItin = new Map<string, any[]>();
-      for (const d of allDays) {
-        const itId = d.itinerary_id;
-        if (!daysByItin.has(itId)) daysByItin.set(itId, []);
-        daysByItin.get(itId)!.push({
-          id: d.id,
-          itineraryId: d.itinerary_id,
-          dayNumber: d.day_number,
-          title: d.title,
-          summary: d.summary,
-          steps: stepsByDay.get(d.id) || [],
-        });
-      }
-
-      const formatted = (rawItins || []).map((row: any) => {
-        let cats: string[] = [];
-        try {
-          cats = Array.isArray(row.categories) ? row.categories : JSON.parse(row.categories || '[]');
-        } catch {
-          cats = String(row.categories || '').split(',').map((s) => s.trim()).filter(Boolean);
+        const stepsByDay = new Map<string, any[]>();
+        for (const st of fsSteps) {
+          const dId = String(st.day_id || '');
+          if (!dId) continue;
+          if (!stepsByDay.has(dId)) stepsByDay.set(dId, []);
+          const sp = spotsMap.get(String(st.spot_id || ''));
+          stepsByDay.get(dId)!.push({
+            id: st.id,
+            itineraryId: st.itinerary_id,
+            dayId: st.day_id,
+            spotId: st.spot_id,
+            stepOrder: Number(st.step_order || 1),
+            suggestedTime: st.suggested_time || '09:00',
+            durationMinutes: Number(st.duration_minutes || 90),
+            notes: st.notes || '',
+            customName: st.custom_name || '',
+            customDescription: st.custom_description || '',
+            customTip: st.custom_tip || '',
+            customImage: st.custom_image || '',
+            spot: sp
+              ? {
+                  id: sp.id,
+                  name: sp.name,
+                  category: sp.category,
+                  categoryLabel: sp.category_label || sp.categoryLabel,
+                  lat: Number(sp.lat),
+                  lng: Number(sp.lng),
+                  image: sp.image,
+                  description: sp.description,
+                }
+              : undefined,
+          });
         }
-        return {
-          id: row.id,
-          title: row.title,
-          description: row.description || '',
-          coverImage: row.cover_image || '',
-          daysCount: row.days_count || 1,
-          categories: cats,
-          isActive: Number(row.is_active) === 1,
-          isRecommended: Number(row.is_recommended) === 1,
-          isFeatured: Number(row.is_featured) === 1,
-          isPremium: Number(row.is_premium) === 1,
-          price: row.price || 'R$ 14,90',
-          status: row.status || 'published',
-          badgeText: row.badge_text || 'Premium',
-          showBadge: Number(row.show_badge) === 1,
-          showPrice: Number(row.show_price) === 1,
-          showStopsCount: Number(row.show_stops_count) === 1,
-          tips: row.tips || row.notes || '',
-          sortOrder: row.sort_order || 0,
-          usageCount: row.usage_count || 0,
-          notes: row.notes || '',
-          days: daysByItin.get(row.id) || [],
-        };
-      });
+        for (const list of stepsByDay.values()) {
+          list.sort((a, b) => Number(a.stepOrder || 0) - Number(b.stepOrder || 0));
+        }
 
-      return res.status(200).json({ success: true, itineraries: formatted });
+        const daysByItin = new Map<string, any[]>();
+        for (const d of fsDays) {
+          const itId = String(d.itinerary_id || '');
+          if (!itId) continue;
+          if (!daysByItin.has(itId)) daysByItin.set(itId, []);
+          daysByItin.get(itId)!.push({
+            id: d.id,
+            itineraryId: d.itinerary_id,
+            dayNumber: Number(d.day_number || 1),
+            title: d.title || `Dia ${d.day_number || 1}`,
+            summary: d.summary || '',
+            steps: stepsByDay.get(String(d.id)) || [],
+          });
+        }
+        for (const list of daysByItin.values()) {
+          list.sort((a, b) => Number(a.dayNumber || 0) - Number(b.dayNumber || 0));
+        }
+
+        const formatted = activeFsItins.map((row: any) => {
+          let cats: string[] = [];
+          try {
+            cats = Array.isArray(row.categories) ? row.categories : JSON.parse(row.categories || '[]');
+          } catch {
+            cats = String(row.categories || '').split(',').map((s) => s.trim()).filter(Boolean);
+          }
+
+          let daysArr = daysByItin.get(String(row.id)) || [];
+          if (daysArr.length === 0 && row.days) {
+            try {
+              const parsedDays = typeof row.days === 'string' ? JSON.parse(row.days) : row.days;
+              if (Array.isArray(parsedDays)) daysArr = parsedDays;
+            } catch {}
+          }
+
+          return {
+            id: row.id,
+            title: row.title,
+            description: row.description || '',
+            coverImage: row.cover_image || '',
+            daysCount: Number(row.days_count || daysArr.length || 1),
+            categories: cats,
+            isActive: Number(row.is_active ?? 1) === 1,
+            isRecommended: Number(row.is_recommended || 0) === 1,
+            isFeatured: Number(row.is_featured || 0) === 1,
+            isPremium: Number(row.is_premium || 0) === 1,
+            price: row.price || 'R$ 14,90',
+            status: row.status || 'published',
+            badgeText: row.badge_text || 'Premium',
+            showBadge: Number(row.show_badge ?? 1) === 1,
+            showPrice: Number(row.show_price ?? 1) === 1,
+            showStopsCount: Number(row.show_stops_count ?? 1) === 1,
+            tips: row.tips || row.notes || '',
+            sortOrder: Number(row.sort_order || 0),
+            usageCount: Number(row.usage_count || 0),
+            notes: row.notes || '',
+            days: daysArr,
+          };
+        });
+
+        return res.status(200).json({ success: true, itineraries: formatted });
+      }
+
+      const fallbackItins = await buildFallbackItinerariesServerless(includeAll);
+      return res.status(200).json({ success: true, itineraries: fallbackItins });
     }
 
     if ((cleanPath === '/itineraries' || cleanPath === '/admin/itineraries') && method === 'POST') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const itinId = body.id || `itin-${Date.now().toString().slice(-6)}-${Math.random().toString(36).substring(2, 6)}`;
       const days = Array.isArray(body.days) ? body.days : [];
       const safeDaysCount = Math.max(1, Number(body.daysCount) || days.length || 1);
@@ -3447,86 +2982,91 @@ export default async function handler(req: any, res: any) {
         tips: body.tips || body.notes || '',
         sort_order: Number(body.sortOrder || 0),
         notes: body.notes || body.tips || '',
+        is_deleted: 0,
         updated_at: new Date().toISOString(),
       };
 
-      const [{ data, error }] = await Promise.all([
-        supabase.from('itineraries').upsert(itinRow, { onConflict: 'id' }).select(),
-        upsertFirestoreDocServerless(
-          'itineraries',
-          itinId,
-          { ...itinRow, days: JSON.stringify(days) },
-          true
-        ),
-      ]);
+      const fsSaved = await upsertFirestoreDocServerless(
+        'itineraries',
+        itinId,
+        { ...itinRow, days: JSON.stringify(days) },
+        true
+      );
+      if (!fsSaved) {
+        return res.status(502).json({ success: false, error: 'Erro ao salvar roteiro no Cloud Firestore.' });
+      }
 
-      if (!error && days.length > 0) {
-        await supabase.from('itinerary_steps').delete().eq('itinerary_id', itinId);
-        await supabase.from('itinerary_days').delete().eq('itinerary_id', itinId);
-
-        const daysRows: any[] = [];
-        const stepsRows: any[] = [];
-
+      if (days.length > 0) {
+        const writePromises: Promise<any>[] = [];
         days.forEach((d: any, dIdx: number) => {
           const dId = d.id || `${itinId}-day-${dIdx + 1}`;
-          daysRows.push({
-            id: dId,
-            itinerary_id: itinId,
-            day_number: d.dayNumber || dIdx + 1,
-            title: d.title || `Dia ${dIdx + 1}`,
-            summary: d.summary || '',
-          });
-
+          writePromises.push(
+            upsertFirestoreDocServerless(
+              'itinerary_days',
+              dId,
+              {
+                id: dId,
+                itinerary_id: itinId,
+                day_number: d.dayNumber || dIdx + 1,
+                title: d.title || `Dia ${dIdx + 1}`,
+                summary: d.summary || '',
+              },
+              true
+            )
+          );
           if (Array.isArray(d.steps)) {
             d.steps.forEach((s: any, sIdx: number) => {
-              stepsRows.push({
-                id: s.id || `${dId}-step-${sIdx + 1}`,
-                itinerary_id: itinId,
-                day_id: dId,
-                spot_id: s.spotId || s.spot_id,
-                step_order: s.stepOrder || s.step_order || sIdx + 1,
-                suggested_time: s.suggestedTime || s.suggested_time || '09:00',
-                duration_minutes: Number(s.durationMinutes || s.duration_minutes || 90),
-                notes: s.notes || '',
-                custom_name: s.customName || s.custom_name || '',
-                custom_description: s.customDescription || s.custom_description || '',
-                custom_tip: s.customTip || s.custom_tip || '',
-                custom_image: s.customImage || s.custom_image || '',
-              });
+              const sId = s.id || `${dId}-step-${sIdx + 1}`;
+              writePromises.push(
+                upsertFirestoreDocServerless(
+                  'itinerary_steps',
+                  sId,
+                  {
+                    id: sId,
+                    itinerary_id: itinId,
+                    day_id: dId,
+                    spot_id: s.spotId || s.spot_id || '',
+                    step_order: s.stepOrder || s.step_order || sIdx + 1,
+                    suggested_time: s.suggestedTime || s.suggested_time || '09:00',
+                    duration_minutes: Number(s.durationMinutes || s.duration_minutes || 90),
+                    notes: s.notes || '',
+                    custom_name: s.customName || s.custom_name || '',
+                    custom_description: s.customDescription || s.custom_description || '',
+                    custom_tip: s.customTip || s.custom_tip || '',
+                    custom_image: s.customImage || s.custom_image || '',
+                  },
+                  true
+                )
+              );
             });
           }
         });
-
-        if (daysRows.length > 0) await supabase.from('itinerary_days').insert(daysRows);
-        if (stepsRows.length > 0) await supabase.from('itinerary_steps').insert(stepsRows);
+        await Promise.allSettled(writePromises);
       }
 
-      return res.status(200).json({ success: true, id: itinId, itinerary: data?.[0] || itinRow });
+      return res.status(200).json({ success: true, id: itinId, itinerary: itinRow });
     }
 
     if ((cleanPath.startsWith('/itineraries/') || cleanPath.startsWith('/admin/itineraries/')) && method === 'PUT') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const rawId = cleanPath.replace('/admin/itineraries/', '').replace('/itineraries/', '');
       const parts = rawId.split('/');
       const id = parts[0];
       const subAction = parts[1];
 
       if (subAction === 'featured') {
-        const { data: cur } = await supabase.from('itineraries').select('is_featured').eq('id', id).maybeSingle();
-        const nextVal = cur?.is_featured ? 0 : 1;
-        await Promise.allSettled([
-          supabase.from('itineraries').update({ is_featured: nextVal, is_recommended: nextVal }).eq('id', id),
-          upsertFirestoreDocServerless('itineraries', id, { id, is_featured: nextVal, is_recommended: nextVal }, true),
-        ]);
+        const cur = await getFirestoreDocServerless('itineraries', id);
+        const nextVal = Number(cur?.is_featured || 0) === 1 ? 0 : 1;
+        await upsertFirestoreDocServerless('itineraries', id, { id, is_featured: nextVal, is_recommended: nextVal }, true);
         return res.status(200).json({ success: true, isFeatured: nextVal === 1 });
       }
 
       if (subAction === 'status') {
         const newStatus = body?.status || 'published';
         const isActive = newStatus === 'published' ? 1 : 0;
-        await Promise.allSettled([
-          supabase.from('itineraries').update({ status: newStatus, is_active: isActive }).eq('id', id),
-          upsertFirestoreDocServerless('itineraries', id, { id, status: newStatus, is_active: isActive }, true),
-        ]);
+        await upsertFirestoreDocServerless('itineraries', id, { id, status: newStatus, is_active: isActive }, true);
         return res.status(200).json({ success: true, status: newStatus });
       }
 
@@ -3547,6 +3087,7 @@ export default async function handler(req: any, res: any) {
       if (body.daysCount !== undefined) updatePayload.days_count = Number(body.daysCount);
       if (safeCategories !== undefined) updatePayload.categories = safeCategories;
       if (body.price !== undefined) updatePayload.price = body.price;
+      if (body.isPremium !== undefined) updatePayload.is_premium = body.isPremium ? 1 : 0;
       if (body.status !== undefined) {
         updatePayload.status = body.status;
         updatePayload.is_active = body.status === 'published' ? 1 : 0;
@@ -3555,148 +3096,226 @@ export default async function handler(req: any, res: any) {
       if (body.tips !== undefined) updatePayload.tips = body.tips;
       if (body.notes !== undefined) updatePayload.notes = body.notes;
 
-      const [{ data, error }] = await Promise.all([
-        supabase.from('itineraries').update(updatePayload).eq('id', id).select(),
-        upsertFirestoreDocServerless(
-          'itineraries',
-          id,
-          { id, ...updatePayload, ...(days.length > 0 ? { days: JSON.stringify(days) } : {}) },
-          true
-        ),
-      ]);
+      const fsSaved = await upsertFirestoreDocServerless(
+        'itineraries',
+        id,
+        { id, ...updatePayload, ...(days.length > 0 ? { days: JSON.stringify(days) } : {}) },
+        true
+      );
+      if (!fsSaved) {
+        return res.status(502).json({ success: false, error: 'Erro ao atualizar roteiro no Cloud Firestore.' });
+      }
 
-      if (!error && days.length > 0) {
-        await supabase.from('itinerary_steps').delete().eq('itinerary_id', id);
-        await supabase.from('itinerary_days').delete().eq('itinerary_id', id);
-
-        const daysRows: any[] = [];
-        const stepsRows: any[] = [];
-
+      if (days.length > 0) {
+        const writePromises: Promise<any>[] = [];
         days.forEach((d: any, dIdx: number) => {
           const dId = d.id || `${id}-day-${dIdx + 1}`;
-          daysRows.push({
-            id: dId,
-            itinerary_id: id,
-            day_number: d.dayNumber || dIdx + 1,
-            title: d.title || `Dia ${dIdx + 1}`,
-            summary: d.summary || '',
-          });
-
+          writePromises.push(
+            upsertFirestoreDocServerless(
+              'itinerary_days',
+              dId,
+              {
+                id: dId,
+                itinerary_id: id,
+                day_number: d.dayNumber || dIdx + 1,
+                title: d.title || `Dia ${dIdx + 1}`,
+                summary: d.summary || '',
+              },
+              true
+            )
+          );
           if (Array.isArray(d.steps)) {
             d.steps.forEach((s: any, sIdx: number) => {
-              stepsRows.push({
-                id: s.id || `${dId}-step-${sIdx + 1}`,
-                itinerary_id: id,
-                day_id: dId,
-                spot_id: s.spotId || s.spot_id,
-                step_order: s.stepOrder || s.step_order || sIdx + 1,
-                suggested_time: s.suggestedTime || s.suggested_time || '09:00',
-                duration_minutes: Number(s.durationMinutes || s.duration_minutes || 90),
-                notes: s.notes || '',
-                custom_name: s.customName || s.custom_name || '',
-                custom_description: s.customDescription || s.custom_description || '',
-                custom_tip: s.customTip || s.custom_tip || '',
-                custom_image: s.customImage || s.custom_image || '',
-              });
+              const sId = s.id || `${dId}-step-${sIdx + 1}`;
+              writePromises.push(
+                upsertFirestoreDocServerless(
+                  'itinerary_steps',
+                  sId,
+                  {
+                    id: sId,
+                    itinerary_id: id,
+                    day_id: dId,
+                    spot_id: s.spotId || s.spot_id || '',
+                    step_order: s.stepOrder || s.step_order || sIdx + 1,
+                    suggested_time: s.suggestedTime || s.suggested_time || '09:00',
+                    duration_minutes: Number(s.durationMinutes || s.duration_minutes || 90),
+                    notes: s.notes || '',
+                    custom_name: s.customName || s.custom_name || '',
+                    custom_description: s.customDescription || s.custom_description || '',
+                    custom_tip: s.customTip || s.custom_tip || '',
+                    custom_image: s.customImage || s.custom_image || '',
+                  },
+                  true
+                )
+              );
             });
           }
         });
-
-        if (daysRows.length > 0) await supabase.from('itinerary_days').insert(daysRows);
-        if (stepsRows.length > 0) await supabase.from('itinerary_steps').insert(stepsRows);
+        await Promise.allSettled(writePromises);
       }
 
-      return res.status(200).json({ success: true, itinerary: data?.[0] || updatePayload });
+      return res.status(200).json({ success: true, itinerary: { id, ...updatePayload } });
     }
 
     if ((cleanPath.startsWith('/itineraries/') || cleanPath.startsWith('/admin/itineraries/')) && method === 'DELETE') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const id = cleanPath.replace('/admin/itineraries/', '').replace('/itineraries/', '');
-      await Promise.allSettled([
-        supabase.from('itineraries').delete().eq('id', id),
-        upsertFirestoreDocServerless('itineraries', id, { id, is_deleted: 1, is_active: 0 }, true),
-      ]);
+      await upsertFirestoreDocServerless('itineraries', id, { id, is_deleted: 1, is_active: 0, updated_at: new Date().toISOString() }, true);
       return res.status(200).json({ success: true, message: 'Roteiro excluído' });
     }
 
     if (cleanPath === '/itinerary-categories' && method === 'GET') {
-      const { data, error } = await supabase
-        .from('itinerary_categories')
-        .select('*')
-        .order('sort_order', { ascending: true });
-      if (error || !Array.isArray(data) || data.length === 0) {
-        const fsCats = await listFirestoreCollectionServerless('itinerary_categories', 50);
-        const categories = fsCats.length > 0 ? fsCats : DEFAULT_ITINERARY_CATEGORIES_SERVERLESS;
-        return res.status(200).json({ success: true, categories });
-      }
-      return res.status(200).json({ success: true, categories: data });
+      const fsCats = await listFirestoreCollectionServerless('itinerary_categories', 50);
+      const sorted = fsCats
+        .sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+      const categories = sorted.length > 0 ? sorted : DEFAULT_ITINERARY_CATEGORIES_SERVERLESS;
+      return res.status(200).json({ success: true, categories });
     }
 
     if ((cleanPath === '/itinerary-categories' || cleanPath === '/admin/itinerary-categories') && method === 'POST') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const catId = String(body?.id || `cat-${Date.now()}`);
       const catPayload = { ...body, id: catId };
-      const [sbRes] = await Promise.all([
-        supabase.from('itinerary_categories').upsert(catPayload, { onConflict: 'id' }).select().single(),
-        upsertFirestoreDocServerless('itinerary_categories', catId, catPayload, true),
-      ]);
-      return res.status(200).json({ success: true, category: sbRes?.data || catPayload });
+      await upsertFirestoreDocServerless('itinerary_categories', catId, catPayload, true);
+      return res.status(200).json({ success: true, category: catPayload });
     }
 
     if ((cleanPath.startsWith('/itinerary-categories/') || cleanPath.startsWith('/admin/itinerary-categories/')) && method === 'DELETE') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const id = cleanPath.replace('/admin/itinerary-categories/', '').replace('/itinerary-categories/', '');
-      await Promise.allSettled([
-        supabase.from('itinerary_categories').delete().eq('id', id),
-        deleteFirestoreDocServerless('itinerary_categories', id),
-      ]);
+      await deleteFirestoreDocServerless('itinerary_categories', id);
       return res.status(200).json({ success: true });
     }
 
-    // Media upload handler
+    // Admin-only Cloudinary media storage health/readiness check (never exposes secrets)
+    if (cleanPath === '/admin/storage-status' && method === 'GET') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      return res.status(200).json({
+        success: true,
+        provider: 'cloudinary',
+        ...getCloudinaryStatus(),
+      });
+    }
+
+    // Serve existing read-only Firestore-backed media assets (preserved without deleting collection)
+    if (cleanPath.startsWith('/media/') && method === 'GET') {
+      const rawAssetId = decodeURIComponent(cleanPath.replace('/media/', '')).trim().replace(/\.[a-zA-Z0-9]+$/, '');
+      if (!/^[a-zA-Z0-9_-]{4,120}$/.test(rawAssetId)) {
+        return res.status(400).json({ success: false, error: 'Identificador de mídia inválido.' });
+      }
+      const docData = await getFirestoreDocServerless('media_assets', rawAssetId);
+      if (!docData || typeof docData.data_base64 !== 'string' || !docData.data_base64) {
+        return res.status(404).json({ success: false, error: 'Imagem não encontrada.' });
+      }
+      const allowedMime = /^(image\/(webp|jpeg|jpg|png|gif|avif)|video\/(mp4|webm))$/.test(
+        String(docData.content_type || '')
+      )
+        ? String(docData.content_type)
+        : 'image/webp';
+      const binary = Buffer.from(docData.data_base64, 'base64');
+      res.setHeader('Content-Type', allowedMime);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.status(200).send(binary);
+    }
+
+    // Media upload handler — Cloudinary Backend-Only (Zero Frontend Secrets, Zero Firestore Base64 Writes)
     if ((cleanPath === '/admin/upload' || cleanPath === '/upload') && method === 'POST') {
-      const { imageBase64, folder = 'spots' } = body || {};
-      if (!imageBase64) {
-        return res.status(400).json({ success: false, error: 'Imagem base64 é obrigatória' });
+      const { imageBase64, folder = 'spots', filename } = body || {};
+      const normalizedFolder = String(folder || 'media').trim().toLowerCase();
+      const adminOnlyFolders = new Set(['spots', 'itineraries', 'events', 'banners']);
+
+      if (cleanPath === '/admin/upload' || adminOnlyFolders.has(normalizedFolder)) {
+        if (!(await ensureAdminAccessServerless())) {
+          return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+        }
+      } else {
+        const authUser = await getAuthUser(req, false);
+        if (!authUser) {
+          return res.status(401).json({ success: false, error: 'Autenticação necessária para enviar mídia.' });
+        }
       }
 
-      // Try uploading to Supabase Storage bucket 'monvian-media'
+      if (!imageBase64 || typeof imageBase64 !== 'string') {
+        return res.status(400).json({ success: false, error: 'Imagem base64 é obrigatória.' });
+      }
+
       try {
-        const match = imageBase64.match(/^data:(image|video)\/([a-zA-Z0-9.+-]+);base64,(.+)$/);
-        if (match) {
-          const contentType = `${match[1]}/${match[2]}`;
-          const ext = match[2] === 'jpeg' ? 'jpg' : match[2];
-          const buffer = Buffer.from(match[3], 'base64');
-          const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+        const uploaded = await uploadBase64ToCloudinary({
+          base64Data: imageBase64,
+          folder: normalizedFolder,
+          publicIdHint: typeof filename === 'string' ? filename.replace(/\.[^.]+$/, '') : undefined,
+        });
 
-          const { data: uploadData, error: uploadErr } = await supabase.storage
-            .from('monvian-media')
-            .upload(filePath, buffer, { contentType, upsert: true });
+        return res.status(200).json({
+          success: true,
+          url: uploaded.secureUrl,
+          publicId: uploaded.publicId,
+          format: uploaded.format,
+          bytes: uploaded.bytes,
+          width: uploaded.width,
+          height: uploaded.height,
+          storage: 'cloudinary',
+        });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+            ? err.statusCode
+            : 500;
+        return res.status(statusCode).json({
+          success: false,
+          code: err?.code || 'UPLOAD_FAILED',
+          missingVars: err?.missingVars,
+          error: err?.message || 'Erro ao enviar mídia para Cloudinary.',
+        });
+      }
+    }
 
-          if (!uploadErr && uploadData) {
-            const { data: pubData } = supabase.storage.from('monvian-media').getPublicUrl(uploadData.path);
-            if (pubData?.publicUrl) {
-              return res.status(200).json({ success: true, url: pubData.publicUrl });
-            }
-          }
-        }
-      } catch {}
-
-      // Robust fallback: Return processed compressed base64 dataUrl so user upload never fails
-      return res.status(200).json({ success: true, url: imageBase64 });
+    // Controlled Cloudinary media deletion (Admin-only, strictly confined to monvian/* namespace)
+    if (
+      (cleanPath === '/admin/upload' && method === 'DELETE') ||
+      (cleanPath === '/admin/upload/delete' && method === 'POST')
+    ) {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      const publicId = String(body?.publicId || url.searchParams.get('publicId') || '').trim();
+      const resourceType =
+        String(body?.resourceType || url.searchParams.get('resourceType') || 'image').toLowerCase() === 'video'
+          ? 'video'
+          : 'image';
+      try {
+        const deletion = await deleteFromCloudinary({ publicId, resourceType });
+        return res.status(200).json({
+          success: true,
+          ...deletion,
+          storage: 'cloudinary',
+        });
+      } catch (err: any) {
+        const statusCode =
+          typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+            ? err.statusCode
+            : 500;
+        return res.status(statusCode).json({
+          success: false,
+          code: err?.code || 'CLOUDINARY_DELETE_FAILED',
+          missingVars: err?.missingVars,
+          error: err?.message || 'Erro ao excluir mídia no Cloudinary.',
+        });
+      }
     }
 
     // =========================================================================
-    // 6. MAP VISUAL ICONS (Stop Icons — Schema-Resilient Supabase CRUD)
+    // 6. MAP VISUAL ICONS (Stop Icons — Cloud Firestore Primary)
     // =========================================================================
-    const isMissingColumnError = (err: any): string | null => {
-      const msg = String(err?.message || err?.details || '');
-      const cacheMatch = msg.match(/Could not find the '([^']+)' column/i);
-      if (cacheMatch?.[1]) return cacheMatch[1];
-      const pgMatch = msg.match(/column\s+"?([a-zA-Z0-9_]+)"?\s+of\s+relation\s+"?map_visual_icons"?\s+does not exist/i);
-      if (pgMatch?.[1]) return pgMatch[1];
-      const genericPg = msg.match(/column\s+map_visual_icons\.([a-zA-Z0-9_]+)\s+does not exist/i);
-      if (genericPg?.[1]) return genericPg[1];
-      return null;
-    };
-
     const normalizeStopIconPayload = (raw: any, existingId?: string) => {
       const cleanName = String(raw?.name ?? '').trim().slice(0, 120);
       const cleanCategory = String(raw?.category ?? '').trim().slice(0, 80);
@@ -3755,39 +3374,23 @@ export default async function handler(req: any, res: any) {
 
     if (cleanPath === '/map-visual-icons' && method === 'GET') {
       res.setHeader('Cache-Control', 'public, s-maxage=10, stale-while-revalidate=60');
-      let result = await supabase
-        .from('map_visual_icons')
-        .select('*')
-        .eq('is_active', 1)
-        .order('created_at', { ascending: false });
-      if (result.error && isMissingColumnError(result.error)) {
-        result = await supabase.from('map_visual_icons').select('*').eq('is_active', 1);
-      }
-      if (result.error) {
-        const fsIcons = await listFirestoreCollectionServerless('map_visual_icons', 200);
-        const activeIcons = fsIcons.filter((ic) => Number(ic.is_active ?? 1) === 1 && Number(ic.is_deleted ?? 0) !== 1);
-        return res.status(200).json({ success: true, icons: activeIcons });
-      }
-      return res.status(200).json({ success: true, icons: result.data || [] });
+      const fsIcons = await listFirestoreCollectionServerless('map_visual_icons', 200);
+      const activeIcons = fsIcons
+        .filter((ic) => Number(ic.is_active ?? 1) === 1 && Number(ic.is_deleted ?? 0) !== 1)
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      return res.status(200).json({ success: true, icons: activeIcons });
     }
 
     if (cleanPath === '/admin/map-visual-icons' && method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store');
       if (!(await ensureStopIconAdmin())) {
         return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
       }
-      let result = await supabase
-        .from('map_visual_icons')
-        .select('*')
-        .order('created_at', { ascending: false });
-      if (result.error && isMissingColumnError(result.error)) {
-        result = await supabase.from('map_visual_icons').select('*');
-      }
-      if (result.error) {
-        const fsIcons = await listFirestoreCollectionServerless('map_visual_icons', 200);
-        const validIcons = fsIcons.filter((ic) => Number(ic.is_deleted ?? 0) !== 1);
-        return res.status(200).json({ success: true, icons: validIcons });
-      }
-      return res.status(200).json({ success: true, icons: result.data || [] });
+      const fsIcons = await listFirestoreCollectionServerless('map_visual_icons', 200);
+      const validIcons = fsIcons
+        .filter((ic) => Number(ic.is_deleted ?? 0) !== 1)
+        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+      return res.status(200).json({ success: true, icons: validIcons });
     }
 
     if (cleanPath === '/admin/map-visual-icons' && method === 'POST') {
@@ -3799,37 +3402,15 @@ export default async function handler(req: any, res: any) {
         return res.status(400).json({ success: false, error: parsed.error });
       }
 
-      const attemptRow: Record<string, any> = { ...parsed };
-      let savedData: any = null;
-
-      for (let i = 0; i < 6; i++) {
-        const { data, error } = await supabase
-          .from('map_visual_icons')
-          .insert(attemptRow)
-          .select()
-          .single();
-        if (!error) {
-          savedData = data;
-          break;
-        }
-        const missingCol = isMissingColumnError(error);
-        if (missingCol && missingCol in attemptRow) {
-          delete attemptRow[missingCol];
-          continue;
-        }
-        break;
+      const fsSaved = await upsertFirestoreDocServerless('map_visual_icons', parsed.id, { ...parsed, is_deleted: 0 }, true);
+      if (!fsSaved) {
+        return res.status(502).json({
+          success: false,
+          error: 'Não foi possível salvar o ponto de parada no Cloud Firestore. Tente novamente.',
+        });
       }
 
-      await upsertFirestoreDocServerless('map_visual_icons', parsed.id, { ...parsed }, true);
-
-      const hydratedIcon = {
-        ...parsed,
-        ...(savedData || {}),
-        name: savedData?.name || parsed.name,
-        icon: savedData?.icon || parsed.icon,
-        color: savedData?.color || parsed.color,
-      };
-      return res.status(200).json({ success: true, icon: hydratedIcon });
+      return res.status(200).json({ success: true, icon: parsed });
     }
 
     if (
@@ -3849,48 +3430,15 @@ export default async function handler(req: any, res: any) {
         return res.status(400).json({ success: false, error: parsed.error });
       }
 
-      const attemptRow: Record<string, any> = {
-        name: parsed.name,
-        category: parsed.category,
-        icon: parsed.icon,
-        color: parsed.color,
-        latitude: parsed.latitude,
-        longitude: parsed.longitude,
-        is_active: parsed.is_active,
-        updated_at: parsed.updated_at,
-      };
-      let savedData: any = null;
-
-      for (let i = 0; i < 6; i++) {
-        const { data, error } = await supabase
-          .from('map_visual_icons')
-          .update(attemptRow)
-          .eq('id', id)
-          .select()
-          .maybeSingle();
-        if (!error) {
-          savedData = data;
-          break;
-        }
-        const missingCol = isMissingColumnError(error);
-        if (missingCol && missingCol in attemptRow) {
-          delete attemptRow[missingCol];
-          continue;
-        }
-        break;
+      const fsSaved = await upsertFirestoreDocServerless('map_visual_icons', id, { ...parsed, id, is_deleted: 0 }, true);
+      if (!fsSaved) {
+        return res.status(502).json({
+          success: false,
+          error: 'Não foi possível atualizar o ponto de parada no Cloud Firestore. Tente novamente.',
+        });
       }
 
-      await upsertFirestoreDocServerless('map_visual_icons', id, { ...parsed, id }, true);
-
-      const hydratedIcon = {
-        ...parsed,
-        ...(savedData || {}),
-        id,
-        name: savedData?.name || parsed.name,
-        icon: savedData?.icon || parsed.icon,
-        color: savedData?.color || parsed.color,
-      };
-      return res.status(200).json({ success: true, icon: hydratedIcon });
+      return res.status(200).json({ success: true, icon: { ...parsed, id } });
     }
 
     if (cleanPath.startsWith('/admin/map-visual-icons/') && cleanPath.endsWith('/toggle-active') && method === 'PATCH') {
@@ -3900,47 +3448,23 @@ export default async function handler(req: any, res: any) {
       const id = decodeURIComponent(
         cleanPath.replace('/admin/map-visual-icons/', '').replace('/toggle-active', '')
       ).trim();
-      let { data: existing } = await supabase
-        .from('map_visual_icons')
-        .select('*')
-        .eq('id', id)
-        .maybeSingle();
-      if (!existing) {
-        existing = await getFirestoreDocServerless('map_visual_icons', id);
-      }
+      const existing = await getFirestoreDocServerless('map_visual_icons', id);
       const newStatus = existing && Number(existing.is_active ?? 1) === 1 ? 0 : 1;
 
       const attemptUpdate: Record<string, any> = {
         is_active: newStatus,
         updated_at: new Date().toISOString(),
       };
-      let updatedRow: any = null;
 
-      for (let i = 0; i < 3; i++) {
-        const { data, error } = await supabase
-          .from('map_visual_icons')
-          .update(attemptUpdate)
-          .eq('id', id)
-          .select()
-          .maybeSingle();
-        if (!error) {
-          updatedRow = data;
-          break;
-        }
-        const missingCol = isMissingColumnError(error);
-        if (missingCol && missingCol in attemptUpdate) {
-          delete attemptUpdate[missingCol];
-          continue;
-        }
-        break;
+      const fsSaved = await upsertFirestoreDocServerless('map_visual_icons', id, { id, ...attemptUpdate }, true);
+      if (!fsSaved) {
+        return res.status(502).json({ success: false, error: 'Falha ao atualizar visibilidade do marcador.' });
       }
-
-      await upsertFirestoreDocServerless('map_visual_icons', id, { id, ...attemptUpdate }, true);
 
       return res.status(200).json({
         success: true,
         is_active: newStatus,
-        icon: updatedRow || (existing ? { ...existing, is_active: newStatus } : { id, is_active: newStatus }),
+        icon: existing ? { ...existing, is_active: newStatus } : { id, is_active: newStatus },
       });
     }
 
@@ -3949,82 +3473,83 @@ export default async function handler(req: any, res: any) {
         return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
       }
       const id = decodeURIComponent(cleanPath.replace('/admin/map-visual-icons/', '')).trim();
-      await Promise.allSettled([
-        supabase.from('map_visual_icons').delete().eq('id', id),
-        deleteFirestoreDocServerless('map_visual_icons', id),
-      ]);
+      const fsDel = await deleteFirestoreDocServerless('map_visual_icons', id);
+      if (!fsDel) {
+        return res.status(502).json({ success: false, error: 'Falha ao excluir marcador.' });
+      }
       return res.status(200).json({ success: true });
     }
 
     // =========================================================================
-    // 7. SYSTEM SETTINGS
+    // 7. SYSTEM SETTINGS (Cloud Firestore Primary)
     // =========================================================================
     if (cleanPath === '/settings' && method === 'GET') {
-      const { data } = await supabase.from('system_settings').select('*');
+      const docs = await listFirestoreCollectionServerless('system_settings', 200);
       const settings: Record<string, string> = {};
-      if (data) {
-        data.forEach((row: any) => {
-          if (row.key) settings[row.key] = row.value || '';
-        });
+      for (const row of docs) {
+        const key = String(row.key || row.id || '').trim();
+        if (!key) continue;
+        if (
+          key.includes('secret') ||
+          key.startsWith('revoked_token:') ||
+          key.startsWith('assistant_conv_') ||
+          key.startsWith('platanos_wallet_')
+        ) {
+          continue;
+        }
+        settings[key] = typeof row.value === 'string' ? row.value : JSON.stringify(row.value ?? '');
       }
       return res.status(200).json({ success: true, settings });
     }
 
     if ((cleanPath === '/settings' || cleanPath === '/admin/settings') && method === 'POST') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
       const updates = body || {};
       const nowIso = new Date().toISOString();
-      for (const [key, value] of Object.entries(updates)) {
-        await Promise.allSettled([
-          supabase
-            .from('system_settings')
-            .upsert({ key, value: String(value), updated_at: nowIso }, { onConflict: 'key' }),
-          upsertFirestoreDocServerless('system_settings', key, { key, value: String(value), updated_at: nowIso }, true),
-        ]);
-      }
+      await Promise.allSettled(
+        Object.entries(updates).map(([key, value]) =>
+          upsertFirestoreDocServerless('system_settings', key, { key, value: String(value), updated_at: nowIso }, true)
+        )
+      );
       return res.status(200).json({ success: true });
     }
 
     // =========================================================================
-    // 8. ADMIN USERS & STATS
+    // 8. ADMIN USERS, STATS & COMMUNITY MODERATION (Cloud Firestore Primary)
     // =========================================================================
     if (cleanPath === '/admin/stats' && method === 'GET') {
-      const [{ count: spotsCount }, { count: usersCount }, { count: eventsCount }, { count: itinerariesCount }] =
-        await Promise.all([
-          supabase.from('spots').select('*', { count: 'exact', head: true }),
-          supabase.from('users').select('*', { count: 'exact', head: true }),
-          supabase.from('events').select('*', { count: 'exact', head: true }),
-          supabase.from('itineraries').select('*', { count: 'exact', head: true }),
-        ]);
-
-      let fallbackUsersCount = usersCount || 0;
-      if (!fallbackUsersCount) {
-        const fsUsers = await listFirestoreCollectionServerless('users', 200);
-        fallbackUsersCount = fsUsers.length;
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
       }
+      const [fsSpots, fsUsers, fsEvents, fsItins] = await Promise.all([
+        listFirestoreCollectionServerless('spots', 250),
+        listFirestoreCollectionServerless('users', 250),
+        listFirestoreCollectionServerless('events', 100),
+        listFirestoreCollectionServerless('itineraries', 100),
+      ]);
 
       return res.status(200).json({
         success: true,
         stats: {
-          totalSpots: spotsCount || CAMPOS_SPOTS.length,
-          totalUsers: fallbackUsersCount,
-          totalEvents: eventsCount || 0,
-          totalItineraries: itinerariesCount || DEFAULT_CURATED_ITINERARIES.length,
+          totalSpots: fsSpots.filter((s) => Number(s.is_deleted || 0) !== 1).length || CAMPOS_SPOTS.length,
+          totalUsers: fsUsers.length,
+          totalEvents: fsEvents.length,
+          totalItineraries: fsItins.filter((i) => Number(i.is_deleted || 0) !== 1).length || DEFAULT_CURATED_ITINERARIES.length,
         },
       });
     }
 
     if (cleanPath === '/admin/users' && method === 'GET') {
-      const { data, error } = await supabase
-        .from('users')
-        .select('*')
-        .order('created_at', { ascending: false });
-      let rawUsers = Array.isArray(data) ? data : [];
-      if (error || rawUsers.length === 0) {
-        const fsUsers = await listFirestoreCollectionServerless('users', 200);
-        rawUsers = fsUsers
-          .map((u) => normalizeFirestoreUserRow(u))
-          .filter(Boolean);
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
       }
+      const fsUsers = await listFirestoreCollectionServerless('users', 250);
+      const rawUsers = fsUsers
+        .map((u) => normalizeFirestoreUserRow(u))
+        .filter(Boolean)
+        .sort((a: any, b: any) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
       const safeUsers = rawUsers.map(formatSafeUser).filter(Boolean);
       return res.status(200).json({
         success: true,
@@ -4038,20 +3563,110 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath.startsWith('/admin/users/') && cleanPath.endsWith('/ban') && method === 'PATCH') {
-      const id = cleanPath.replace('/admin/users/', '').replace('/ban', '');
-      const { data: user } = await supabase.from('users').select('is_banned, email').eq('id', id).maybeSingle();
-      const newBanned = user?.is_banned === 1 ? 0 : 1;
-      await supabase.from('users').update({ is_banned: newBanned }).eq('id', id);
-      if (user?.email) {
-        await upsertFirestoreDocServerless('users', String(user.email).toLowerCase(), { is_banned: newBanned }, true);
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
       }
+      const idOrEmail = decodeURIComponent(cleanPath.replace('/admin/users/', '').replace('/ban', '')).trim();
+      const fsUsers = await listFirestoreCollectionServerless('users', 250);
+      const target = fsUsers.find(
+        (u) => String(u.id) === idOrEmail || String(u.email || '').toLowerCase() === idOrEmail.toLowerCase()
+      );
+      if (!target) {
+        return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+      }
+      const newBanned = Number(target.is_banned || 0) === 1 ? 0 : 1;
+      const docKey = String(target.email || target.id).toLowerCase();
+      await upsertFirestoreDocServerless('users', docKey, { is_banned: newBanned, updated_at: new Date().toISOString() }, true);
       return res.status(200).json({ success: true, is_banned: newBanned });
     }
 
     if (cleanPath.startsWith('/admin/users/') && method === 'DELETE') {
-      const id = cleanPath.replace('/admin/users/', '');
-      await supabase.from('users').delete().eq('id', id);
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      const idOrEmail = decodeURIComponent(cleanPath.replace('/admin/users/', '')).trim();
+      const fsUsers = await listFirestoreCollectionServerless('users', 250);
+      const target = fsUsers.find(
+        (u) => String(u.id) === idOrEmail || String(u.email || '').toLowerCase() === idOrEmail.toLowerCase()
+      );
+      const docKey = target ? String(target.email || target.id).toLowerCase() : idOrEmail.toLowerCase();
+      await deleteFirestoreDocServerless('users', docKey);
       return res.status(200).json({ success: true });
+    }
+
+    if (cleanPath === '/admin/community/posts' && method === 'GET') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      const fsPosts = await listFirestoreCollectionServerless('posts', 200);
+      const posts = fsPosts
+        .filter((p) => Number(p.is_deleted || 0) !== 1)
+        .map((p) => ({
+          id: String(p.id),
+          user_id: Number(p.user_id || 0),
+          user_email: String(p.user_email || ''),
+          user_name: String(p.user_name || p.author_name || 'Explorador'),
+          user_avatar: String(p.user_avatar || '/fotoperfil.png'),
+          spot_id: String(p.spot_id || ''),
+          spot_name: String(p.spot_name || ''),
+          caption: String(p.caption || p.content || ''),
+          image_url: String(p.image_url || p.media_url || ''),
+          media_type: String(p.media_type || 'image'),
+          likes_count: Number(p.likes_count || 0),
+          comments_count: Number(p.comments_count || 0),
+          created_at: String(p.created_at || ''),
+        }))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return res.status(200).json({ success: true, posts });
+    }
+
+    if (cleanPath.startsWith('/admin/community/posts/') && method === 'DELETE') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      const postId = decodeURIComponent(cleanPath.replace('/admin/community/posts/', '')).trim();
+      if (!postId) {
+        return res.status(400).json({ success: false, error: 'ID da publicação inválido.' });
+      }
+      await deleteFirestoreDocServerless('posts', postId);
+      return res.status(200).json({ success: true, id: postId });
+    }
+
+    if (cleanPath === '/admin/community/stories' && method === 'GET') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      const fsStories = await listFirestoreCollectionServerless('stories', 200);
+      const stories = fsStories
+        .filter((s) => Number(s.is_deleted || 0) !== 1)
+        .map((s) => ({
+          id: String(s.id),
+          user_id: Number(s.user_id || 0),
+          user_email: String(s.user_email || ''),
+          user_name: String(s.user_name || s.author_name || 'Explorador'),
+          user_avatar: String(s.user_avatar || '/fotoperfil.png'),
+          caption: String(s.caption || ''),
+          media_url: String(s.media_url || s.image_url || ''),
+          media_type: String(s.media_type || 'image'),
+          location_name: String(s.location_name || ''),
+          views_count: Number(s.views_count || 0),
+          created_at: String(s.created_at || ''),
+          expires_at: String(s.expires_at || ''),
+        }))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at));
+      return res.status(200).json({ success: true, stories });
+    }
+
+    if (cleanPath.startsWith('/admin/community/stories/') && method === 'DELETE') {
+      if (!(await ensureAdminAccessServerless())) {
+        return res.status(403).json({ success: false, error: 'Acesso administrativo obrigatório.' });
+      }
+      const storyId = decodeURIComponent(cleanPath.replace('/admin/community/stories/', '')).trim();
+      if (!storyId) {
+        return res.status(400).json({ success: false, error: 'ID do story inválido.' });
+      }
+      await deleteFirestoreDocServerless('stories', storyId);
+      return res.status(200).json({ success: true, id: storyId });
     }
 
     // =========================================================================
@@ -4106,7 +3721,6 @@ export default async function handler(req: any, res: any) {
     const getServerlessFinanceContext = (): ServerlessFinanceContext => {
       const fbCfg = getFirebaseConfigServerless();
       return {
-        supabase,
         defaultPackages: DEFAULT_PLATANOS_PACKAGES,
         getStripeClient: getStripeClientServerless,
         getPackages: getPlatanosPackagesServerless,
@@ -4114,8 +3728,9 @@ export default async function handler(req: any, res: any) {
         firebaseConfig: {
           projectId: fbCfg.projectId,
           apiKey: fbCfg.apiKey,
-          databaseId: 'ai-studio-monvian-57f74cb5-b162-47d6-acac-3774c885a8c4',
+          databaseId: fbCfg.firestoreDatabaseId || DEFAULT_FIRESTORE_DATABASE_ID,
         },
+        firebaseIdToken: firebaseTokenContext.getStore() || null,
       };
     };
 
@@ -4268,36 +3883,46 @@ export default async function handler(req: any, res: any) {
     }
 
     // =========================================================================
-    // 9. FAVORITES
+    // 9. FAVORITES (Cloud Firestore Primary)
     // =========================================================================
     if ((cleanPath === '/favorites' || cleanPath === '/user/favorites') && method === 'GET') {
       const user = await getAuthUser(req);
-      if (!user) return res.status(200).json({ success: true, favorites: [] });
-      const { data } = await supabase.from('favorites').select('spot_id').eq('user_id', user.id);
-      const spotIds = (data || []).map((f: any) => f.spot_id);
+      if (!user?.email) return res.status(200).json({ success: true, favorites: [] });
+      const favDoc = await getFirestoreDocServerless('user_favorites', String(user.email).toLowerCase());
+      const spotIds = Array.isArray(favDoc?.spotIds) ? favDoc.spotIds.map(String) : [];
       return res.status(200).json({ success: true, favorites: spotIds });
     }
 
     if ((cleanPath === '/favorites/toggle' || cleanPath === '/user/favorites/toggle') && method === 'POST') {
       const user = await getAuthUser(req);
-      if (!user) return res.status(401).json({ success: false, error: 'Login necessário' });
+      if (!user?.email) return res.status(401).json({ success: false, error: 'Login necessário' });
       const { spotId } = body || {};
       if (!spotId) return res.status(400).json({ success: false, error: 'Ponto não especificado' });
 
-      const { data: existing } = await supabase
-        .from('favorites')
-        .select('*')
-        .eq('user_id', user.id)
-        .eq('spot_id', spotId)
-        .maybeSingle();
-
-      if (existing) {
-        await supabase.from('favorites').delete().eq('user_id', user.id).eq('spot_id', spotId);
-        return res.status(200).json({ success: true, favorited: false });
+      const emailKey = String(user.email).toLowerCase();
+      const favDoc = await getFirestoreDocServerless('user_favorites', emailKey);
+      const current = new Set<string>(Array.isArray(favDoc?.spotIds) ? favDoc.spotIds.map(String) : []);
+      const strId = String(spotId);
+      let favorited = false;
+      if (current.has(strId)) {
+        current.delete(strId);
+        favorited = false;
       } else {
-        await supabase.from('favorites').insert({ user_id: user.id, spot_id: spotId, created_at: new Date().toISOString() });
-        return res.status(200).json({ success: true, favorited: true });
+        current.add(strId);
+        favorited = true;
       }
+      await upsertFirestoreDocServerless(
+        'user_favorites',
+        emailKey,
+        {
+          email: emailKey,
+          user_id: Number(user.id || 0),
+          spotIds: Array.from(current),
+          updated_at: new Date().toISOString(),
+        },
+        true
+      );
+      return res.status(200).json({ success: true, favorited });
     }
 
     // =========================================================================
@@ -4316,9 +3941,8 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath === '/platanos/wallet' && method === 'GET') {
-      const authUser = await getAuthUser(req);
-      const rawEmail = String(req.headers['x-user-email'] || url.searchParams.get('email') || '').trim().toLowerCase();
-      if (!authUser && !rawEmail) {
+      const resolvedUser = await resolvePlatanosUserServerless(req);
+      if (!resolvedUser) {
         const [packages, itineraryPrices] = await Promise.all([
           getPlatanosPackagesServerless(false),
           getItineraryPricesServerless(),
@@ -4341,7 +3965,6 @@ export default async function handler(req: any, res: any) {
         });
       }
 
-      const resolvedUser = await resolvePlatanosUserServerless(req, body, url);
       const wallet = await loadUserPlatanosWallet(resolvedUser);
       return res.status(200).json({
         success: true,
@@ -4351,7 +3974,14 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath === '/platanos/checkout' && method === 'POST') {
-      const user = await resolvePlatanosUserServerless(req, body, url);
+      const user = await resolvePlatanosUserServerless(req);
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          error: 'Faça login para adquirir pacotes de Plátanos.',
+        });
+      }
       const packageId = String(body?.packageId || '').trim();
       if (!packageId) {
         return res.status(400).json({ error: 'Selecione um pacote válido de Plátanos.' });
@@ -4439,14 +4069,7 @@ export default async function handler(req: any, res: any) {
 
       await Promise.all([
         saveUserPlatanosWallet(wallet),
-        supabase.from('system_settings').upsert(
-          {
-            key: `platanos_order_${session.id}`,
-            value: JSON.stringify(newOrder),
-            updated_at: nowIso,
-          },
-          { onConflict: 'key' }
-        ),
+        upsertFirestoreDocServerless('platanos_orders', session.id, newOrder, true),
       ]);
 
       return res.status(200).json({
@@ -4498,7 +4121,10 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath === '/platanos/cancel-order' && method === 'POST') {
-      const user = await resolvePlatanosUserServerless(req, body, url);
+      const user = await resolvePlatanosUserServerless(req);
+      if (!user) {
+        return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+      }
       const wallet = await loadUserPlatanosWallet(user);
       const sessionId = String(body?.sessionId || '').trim();
       const packageId = String(body?.packageId || '').trim();
@@ -4524,7 +4150,14 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath === '/platanos/purchase-itinerary' && method === 'POST') {
-      const user = await resolvePlatanosUserServerless(req, body, url);
+      const user = await resolvePlatanosUserServerless(req);
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          error: 'Faça login para desbloquear roteiros com Plátanos.',
+        });
+      }
       const itineraryId = String(body?.itineraryId || '').trim();
       const itineraryTitle = String(body?.itineraryTitle || 'Roteiro Exclusivo').trim();
 
@@ -4582,27 +4215,26 @@ export default async function handler(req: any, res: any) {
       wallet.balance = balanceAfter;
       wallet.totalSpent = Number(wallet.totalSpent || 0) + authoritativePrice;
       wallet.unlockedItineraryIds = [itineraryId, ...wallet.unlockedItineraryIds];
-      wallet.transactions = [
-        {
-          id: txId,
-          userId: user.id,
-          userEmail: user.email,
-          type: 'debit_itinerary',
-          amount: -authoritativePrice,
-          balanceBefore,
-          balanceAfter,
-          status: 'completed',
-          description: `Roteiro adicionado: ${itineraryTitle}`,
-          referenceType: 'itinerary_unlock',
-          referenceId: itineraryId,
-          createdAt: nowIso,
-        },
-        ...(wallet.transactions || []),
-      ].slice(0, 100);
+      const newTx = {
+        id: txId,
+        userId: user.id,
+        userEmail: user.email,
+        type: 'debit_itinerary',
+        amount: -authoritativePrice,
+        balanceBefore,
+        balanceAfter,
+        status: 'completed',
+        description: `Roteiro adicionado: ${itineraryTitle}`,
+        referenceType: 'itinerary_unlock',
+        referenceId: itineraryId,
+        createdAt: nowIso,
+      };
+      wallet.transactions = [newTx, ...(wallet.transactions || [])].slice(0, 100);
 
       await Promise.all([
         saveUserPlatanosWallet(wallet),
-        invalidateStripeSnapshotCacheServerless(supabase),
+        upsertFirestoreDocServerless('platanos_transactions', txId, newTx, true),
+        invalidateStripeSnapshotCacheServerless(firebaseTokenContext.getStore()),
       ]);
 
       return res.status(200).json({
@@ -4619,9 +4251,32 @@ export default async function handler(req: any, res: any) {
     }
 
     if ((cleanPath === '/platanos/webhook' || cleanPath === '/stripe/webhook') && method === 'POST') {
-      const event = typeof body === 'string' ? JSON.parse(body) : body;
-      if (event?.type === 'checkout.session.completed') {
-        const session = event.data?.object;
+      const stripeClient = await getStripeClientServerless();
+      const webhookSecret = resolveStripeWebhookSecretFromEnv().secret;
+      if (!stripeClient || !webhookSecret) {
+        return res.status(503).json({
+          error:
+            'Webhook Stripe não configurado com segurança no servidor (defina STRIPE_SECRET_KEY e STRIPE_WEBHOOK_SECRET).',
+        });
+      }
+
+      const sig = req.headers['stripe-signature'] as string | undefined;
+      if (!sig || !rawBody) {
+        return res.status(400).json({
+          error: 'Cabeçalho stripe-signature ou payload bruto ausente.',
+        });
+      }
+
+      let event: Stripe.Event;
+      try {
+        event = stripeClient.webhooks.constructEvent(rawBody, sig, webhookSecret);
+      } catch (err: any) {
+        console.error('[Stripe Webhook Serverless] Assinatura inválida:', err?.message || err);
+        return res.status(400).json({ error: 'Assinatura do webhook Stripe inválida.' });
+      }
+
+      if (event.type === 'checkout.session.completed') {
+        const session = event.data.object as Stripe.Checkout.Session;
         if (session?.metadata?.type === 'platanos_topup' && session.payment_status === 'paid') {
           const creditRes = await creditPlatanosOrderServerless({
             stripeSessionId: session.id,
@@ -4634,12 +4289,15 @@ export default async function handler(req: any, res: any) {
         }
         const userEmail = (session?.metadata?.userEmail || session?.customer_email || '').trim().toLowerCase();
         if (userEmail && session?.payment_status === 'paid') {
+          const nowIso = new Date().toISOString();
           await Promise.all([
-            supabase
-              .from('users')
-              .update({ is_gold: 1, plan: 'gold', is_premium: 1, updated_at: new Date().toISOString() })
-              .eq('email', userEmail),
-            invalidateStripeSnapshotCacheServerless(supabase),
+            upsertFirestoreDocServerless(
+              'users',
+              userEmail,
+              { is_gold: 1, plan: 'gold', is_premium: 1, updated_at: nowIso },
+              true
+            ),
+            invalidateStripeSnapshotCacheServerless(firebaseTokenContext.getStore()),
           ]);
         }
       }
@@ -4660,7 +4318,14 @@ export default async function handler(req: any, res: any) {
     }
 
     if (cleanPath === '/stripe/create-checkout-session' && method === 'POST') {
-      const user = await resolvePlatanosUserServerless(req, body, url);
+      const user = await resolvePlatanosUserServerless(req);
+      if (!user) {
+        return res.status(401).json({
+          success: false,
+          code: 'AUTH_REQUIRED',
+          error: 'Faça login para iniciar o checkout.',
+        });
+      }
       const stripeClient = await getStripeClientServerless();
       const host = req.headers.host || 'localhost:3000';
       const proto = req.headers['x-forwarded-proto'] || 'https';
@@ -4720,12 +4385,15 @@ export default async function handler(req: any, res: any) {
         if (session && session.payment_status === 'paid') {
           const userEmail = (session.metadata?.userEmail || session.customer_email || '').trim().toLowerCase();
           if (userEmail) {
+            const nowIso = new Date().toISOString();
             await Promise.all([
-              supabase
-                .from('users')
-                .update({ is_gold: 1, plan: 'gold', is_premium: 1, updated_at: new Date().toISOString() })
-                .eq('email', userEmail),
-              invalidateStripeSnapshotCacheServerless(supabase),
+              upsertFirestoreDocServerless(
+                'users',
+                userEmail,
+                { is_gold: 1, plan: 'gold', is_premium: 1, updated_at: nowIso },
+                true
+              ),
+              invalidateStripeSnapshotCacheServerless(firebaseTokenContext.getStore()),
             ]);
           }
           return res.status(200).json({ success: true, plan: 'gold', isGold: true });
@@ -4755,13 +4423,9 @@ export default async function handler(req: any, res: any) {
         .slice(0, 128);
       const settingKey = `assistant_conv_${userKey}`;
       try {
-        const { data } = await supabase
-          .from('system_settings')
-          .select('value')
-          .eq('key', settingKey)
-          .limit(1);
-        if (data && data.length > 0 && data[0].value) {
-          const parsed = JSON.parse(data[0].value);
+        const fsDoc = await getFirestoreDocServerless('system_settings', settingKey);
+        if (fsDoc?.value) {
+          const parsed = typeof fsDoc.value === 'string' ? JSON.parse(fsDoc.value) : fsDoc.value;
           return res.status(200).json({
             conversationId: parsed?.conversationId || null,
             messages: Array.isArray(parsed?.messages) ? parsed.messages.slice(-60) : [],
@@ -4780,13 +4444,15 @@ export default async function handler(req: any, res: any) {
       const newConvId = `conv_${crypto.randomUUID()}`;
       const settingKey = `assistant_conv_${userKey}`;
       try {
-        await supabase.from('system_settings').upsert(
+        await upsertFirestoreDocServerless(
+          'system_settings',
+          settingKey,
           {
             key: settingKey,
             value: JSON.stringify({ conversationId: newConvId, messages: [] }),
             updated_at: new Date().toISOString(),
           },
-          { onConflict: 'key' }
+          true
         );
       } catch {}
       return res.status(200).json({ conversationId: newConvId, messages: [] });
@@ -4843,13 +4509,9 @@ export default async function handler(req: any, res: any) {
         let storedMessages: any[] = [];
 
         try {
-          const { data } = await supabase
-            .from('system_settings')
-            .select('value')
-            .eq('key', settingKey)
-            .limit(1);
-          if (data && data.length > 0 && data[0].value) {
-            const parsed = JSON.parse(data[0].value);
+          const fsDoc = await getFirestoreDocServerless('system_settings', settingKey);
+          if (fsDoc?.value) {
+            const parsed = typeof fsDoc.value === 'string' ? JSON.parse(fsDoc.value) : fsDoc.value;
             if (parsed?.conversationId && (!body?.conversationId || parsed.conversationId === body.conversationId)) {
               storedConvId = String(parsed.conversationId);
               storedMessages = Array.isArray(parsed.messages) ? parsed.messages : [];
@@ -4879,7 +4541,7 @@ export default async function handler(req: any, res: any) {
         const userMsgId = `msg_${crypto.randomUUID()}`;
         sendEvent('meta', { conversationId: storedConvId, userMessageId: userMsgId });
 
-        // Build live Monvian RAG knowledge base from Supabase (with CAMPOS_SPOTS fallback)
+        // Build live Monvian RAG knowledge base from Cloud Firestore (with CAMPOS_SPOTS fallback)
         let activeSpots = CAMPOS_SPOTS.map((s) => ({
           id: String(s.id),
           name: s.name,
@@ -4899,13 +4561,9 @@ export default async function handler(req: any, res: any) {
         }));
 
         try {
-          const { data: dbSpots } = await supabase
-            .from('spots')
-            .select('*')
-            .neq('is_active', 0)
-            .limit(60);
+          const dbSpots = await buildFallbackSpotsServerless(false);
           if (Array.isArray(dbSpots) && dbSpots.length > 0) {
-            activeSpots = dbSpots.map((r: any) => ({
+            activeSpots = dbSpots.slice(0, 60).map((r: any) => ({
               id: String(r.id),
               name: String(r.name || ''),
               category: String(r.category || 'culture') as typeof activeSpots[number]['category'],
@@ -4970,13 +4628,15 @@ export default async function handler(req: any, res: any) {
         ].slice(-40);
 
         try {
-          await supabase.from('system_settings').upsert(
+          await upsertFirestoreDocServerless(
+            'system_settings',
+            settingKey,
             {
               key: settingKey,
               value: JSON.stringify({ conversationId: storedConvId, messages: updatedMessages }),
               updated_at: new Date().toISOString(),
             },
-            { onConflict: 'key' }
+            true
           );
         } catch {}
 

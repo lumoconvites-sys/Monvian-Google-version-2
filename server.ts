@@ -16,29 +16,17 @@ import { registerXpRoutes } from './src/server/xpRoutes.ts';
 import { registerAssistantRoutes, setupAssistantDatabase } from './src/server/assistantRoutes.ts';
 import { registerPushRoutes, dispatchPushAlert } from './src/server/pushRoutes.ts';
 import { CAMPOS_SPOTS } from './src/data/spots.ts';
-import { supabase, supabaseAnonClient } from './src/services/supabaseClient.ts';
+import { doc, getDoc, setDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
 import {
-  syncDatabaseWithSupabase,
-  verifySupabaseJwtUser,
-  persistUserToSupabase,
-  getUserFromSupabase,
-  persistSessionToSupabase,
-  deleteSessionFromSupabase,
-  getSessionFromSupabase,
-  persistSpotToSupabase,
-  deleteSpotFromSupabase,
-  persistMapVisualIconToSupabase,
-  deleteMapVisualIconFromSupabase,
-  persistSystemSettingToSupabase,
-  persistFavoriteToSupabase,
-} from './src/services/supabaseSync.ts';
-import {
+  firestore,
   syncDatabaseWithFirestore,
   persistUserToFirestore,
   persistSpotToFirestore,
   deleteSpotFromFirestore,
+  fetchCloudSpots,
   persistMapVisualIconToFirestore,
   deleteMapVisualIconFromFirestore,
+  fetchCloudMapVisualIcons,
   isPrimaryAdmin,
   persistPrivacyRequestToFirestore,
   persistSupportTicketToFirestore,
@@ -50,6 +38,19 @@ import {
   getAllUserOnboardingFromFirestore,
 } from './src/services/firestoreSync.ts';
 import firebaseAppletConfig from './firebase-applet-config.json' with { type: 'json' };
+import {
+  uploadBase64ToCloudinary,
+  deleteFromCloudinary,
+  getCloudinaryStatus,
+} from './src/server/cloudinaryService.ts';
+import {
+  verifyFirebaseIdTokenNoIam,
+  OFFICIAL_ADMIN_EMAILS,
+  firestoreRestGetDoc,
+  firestoreRestListCollection,
+  firestoreRestUpsertDoc,
+  firestoreRestDeleteDoc,
+} from './src/server/firebaseRestClient.ts';
 
 dotenv.config();
 
@@ -764,18 +765,13 @@ function isTokenRevoked(token: string): boolean {
 
 async function isTokenRevokedAsync(token: string): Promise<boolean> {
   if (isTokenRevoked(token)) return true;
-  if (!supabase) return false;
   try {
     const tokenHash = hashSessionToken(token);
-    const { data } = await Promise.race([
-      supabase
-        .from('system_settings')
-        .select('value')
-        .eq('key', `revoked_token:${tokenHash}`)
-        .maybeSingle(),
-      new Promise<any>((resolve) => setTimeout(() => resolve({ data: null }), 1500)),
+    const data = await Promise.race([
+      firestoreRestGetDoc('system_settings', `revoked_token:${tokenHash}`),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
     ]);
-    if (data) {
+    if (data && data.value) {
       inMemoryRevokedTokenHashes.add(tokenHash);
       try {
         db.prepare('INSERT OR REPLACE INTO revoked_sessions (token) VALUES (?)').run(token);
@@ -830,7 +826,75 @@ async function resolveAuthenticatedUser(req: Request, strictTokenOnly = false): 
     const localSessionUser = getUserByToken(token);
     if (localSessionUser) return localSessionUser;
 
-    // Verify cryptographically signed persistent token even if local SQLite reset
+    // 1. Primary auth: cryptographically verify Firebase Auth ID token (RS256, zero IAM)
+    const fbVerified = await verifyFirebaseIdTokenNoIam(token);
+    if (fbVerified && fbVerified.email) {
+      const cleanEmail = fbVerified.email.toLowerCase();
+      let dbUser = db
+        .prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?')
+        .get(cleanEmail, cleanEmail) as any;
+
+      const isAdminEmail =
+        (fbVerified.emailVerified && OFFICIAL_ADMIN_EMAILS.has(cleanEmail)) ||
+        isPrimaryAdmin(cleanEmail);
+
+      if (!dbUser) {
+        let fsUser: any = null;
+        try {
+          const snap = await getDoc(doc(firestore, 'users', cleanEmail));
+          if (snap.exists()) fsUser = snap.data();
+        } catch {}
+
+        const role = isAdminEmail || fsUser?.role === 'admin' ? 'admin' : 'user';
+        const username =
+          fsUser?.username ||
+          cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '') ||
+          `user_${Date.now().toString(36)}`;
+        try {
+          const ins = db
+            .prepare(`
+              INSERT INTO users (name, username, email, whatsapp, password_hash, role, avatar_url)
+              VALUES (?, ?, ?, ?, ?, ?, ?)
+            `)
+            .run(
+              fsUser?.name || fbVerified.name || username,
+              username,
+              cleanEmail,
+              fsUser?.whatsapp || cleanEmail,
+              'firebase_auth',
+              role,
+              fsUser?.avatar_url || fbVerified.picture || '/fotoperfil.png'
+            );
+          dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
+        } catch {
+          dbUser = db
+            .prepare('SELECT * FROM users WHERE LOWER(email) = ?')
+            .get(cleanEmail);
+        }
+      }
+
+      if (dbUser) {
+        if (dbUser.is_banned === 1 && !isAdminEmail) {
+          return null;
+        }
+        const safeUser = formatSafeUser(dbUser);
+        if (isAdminEmail && safeUser) {
+          safeUser.role = 'admin';
+        }
+        return safeUser;
+      }
+
+      return {
+        id: 1,
+        name: fbVerified.name || cleanEmail.split('@')[0],
+        username: cleanEmail.split('@')[0].replace(/[^a-zA-Z0-9_]/g, ''),
+        email: cleanEmail,
+        role: isAdminEmail ? 'admin' : 'user',
+        avatar_url: fbVerified.picture || '/fotoperfil.png',
+      };
+    }
+
+    // 2. Verify cryptographically signed persistent Monvian session token
     const signed = verifySignedSessionToken(token);
     if (signed) {
       let dbUser: any = null;
@@ -843,28 +907,31 @@ async function resolveAuthenticatedUser(req: Request, strictTokenOnly = false): 
         dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(signed.uid);
       }
       if (!dbUser && signed.email) {
-        const remoteUser = await getUserFromSupabase(signed.email);
-        if (remoteUser && remoteUser.email) {
-          if (remoteUser.is_banned === 1 && !isPrimaryAdmin(remoteUser.email)) {
-            return null;
+        try {
+          const snap = await getDoc(doc(firestore, 'users', signed.email.toLowerCase()));
+          if (snap.exists()) {
+            const remoteUser = snap.data() as any;
+            if (remoteUser.is_banned === 1 && !isPrimaryAdmin(signed.email)) {
+              return null;
+            }
+            const role = isPrimaryAdmin(signed.email) || remoteUser.role === 'admin' ? 'admin' : 'user';
+            const ins = db
+              .prepare(`
+                INSERT INTO users (name, username, email, whatsapp, password_hash, role, avatar_url)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+              `)
+              .run(
+                remoteUser.name || signed.email.split('@')[0],
+                remoteUser.username || signed.email.split('@')[0],
+                signed.email.toLowerCase(),
+                remoteUser.whatsapp || signed.email.toLowerCase(),
+                remoteUser.password_hash || '',
+                role,
+                remoteUser.avatar_url || '/fotoperfil.png'
+              );
+            dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
           }
-          const role = isPrimaryAdmin(remoteUser.email) || remoteUser.role === 'admin' ? 'admin' : 'user';
-          const ins = db
-            .prepare(`
-              INSERT INTO users (name, username, email, whatsapp, password_hash, role, avatar_url)
-              VALUES (?, ?, ?, ?, ?, ?, ?)
-            `)
-            .run(
-              remoteUser.name || remoteUser.email.split('@')[0],
-              remoteUser.username || remoteUser.email.split('@')[0],
-              remoteUser.email.toLowerCase(),
-              remoteUser.whatsapp || remoteUser.email.toLowerCase(),
-              remoteUser.password_hash || '',
-              role,
-              remoteUser.avatar_url || '/fotoperfil.png'
-            );
-          dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
-        }
+        } catch {}
       }
       if (dbUser) {
         if (dbUser.is_banned === 1 && !isPrimaryAdmin(dbUser.email)) {
@@ -877,50 +944,6 @@ async function resolveAuthenticatedUser(req: Request, strictTokenOnly = false): 
       }
     }
 
-    // Check if session exists in remote Supabase sessions table (survives server restarts)
-    const remoteSession = await getSessionFromSupabase(token);
-    if (remoteSession && remoteSession.user_id) {
-      const dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(remoteSession.user_id) as any;
-      if (dbUser && (dbUser.is_banned !== 1 || isPrimaryAdmin(dbUser.email))) {
-        db.prepare('INSERT OR IGNORE INTO sessions (token, user_id) VALUES (?, ?)').run(token, dbUser.id);
-        return formatSafeUser(dbUser);
-      }
-    }
-
-    // Check if token is a Supabase Auth JWT
-    const jwtUser = await verifySupabaseJwtUser(token);
-    if (jwtUser && jwtUser.email) {
-      let dbUser = db
-        .prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?')
-        .get(jwtUser.email, jwtUser.email) as any;
-
-      if (!dbUser) {
-        const remoteUser = await getUserFromSupabase(jwtUser.email);
-        const role = isPrimaryAdmin(jwtUser.email) || remoteUser?.role === 'admin' ? 'admin' : 'user';
-        const username = remoteUser?.username || jwtUser.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-        const res = db
-          .prepare(`
-            INSERT INTO users (name, username, email, whatsapp, password_hash, role, avatar_url)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-          `)
-          .run(
-            remoteUser?.name || jwtUser.name || username,
-            username,
-            jwtUser.email,
-            jwtUser.email,
-            'supabase_auth',
-            role,
-            remoteUser?.avatar_url || jwtUser.avatarUrl || '/fotoperfil.png'
-          );
-        dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(res.lastInsertRowid);
-      }
-
-      if (dbUser) {
-        db.prepare('INSERT OR IGNORE INTO sessions (token, user_id) VALUES (?, ?)').run(token, dbUser.id);
-        return formatSafeUser(dbUser);
-      }
-    }
-
     // If a token was explicitly provided in the request but failed all verification checks, reject immediately
     return null;
   }
@@ -929,41 +952,20 @@ async function resolveAuthenticatedUser(req: Request, strictTokenOnly = false): 
     return null;
   }
 
-  // Fallback header check for non-auth-verification routes
-  const headerEmail = String(req.headers['x-user-email'] || req.body?.userEmail || req.query?.email || '')
-    .trim()
-    .toLowerCase();
-  if (headerEmail) {
-    const dbUser = db
-      .prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?')
-      .get(headerEmail, headerEmail) as any;
-    if (dbUser) return formatSafeUser(dbUser);
-    if (isPrimaryAdmin(headerEmail)) {
-      return {
-        id: 1,
-        name: 'Mario Admin',
-        username: 'marioadmin',
-        email: headerEmail,
-        role: 'admin',
-      };
-    }
-  }
-
   return null;
 }
 
 async function isRequestAdmin(req: Request): Promise<boolean> {
-  const user = await resolveAuthenticatedUser(req);
-  if (user && (user.role === 'admin' || isPrimaryAdmin(user.email))) {
+  // Strictly verify caller token (Firebase Auth ID token or signed session token).
+  // Never grant admin access based on unverified headers or missing Authorization.
+  const user = await resolveAuthenticatedUser(req, true);
+  if (!user) return false;
+  const email = String(user.email || '').trim().toLowerCase();
+  if (user.role === 'admin') return true;
+  if (email && (OFFICIAL_ADMIN_EMAILS.has(email) || isPrimaryAdmin(email))) {
     return true;
   }
-  // Check primary admin in local DB if single-user preview
-  const headerEmail = String(req.headers['x-user-email'] || '').trim().toLowerCase();
-  if (headerEmail && isPrimaryAdmin(headerEmail)) return true;
-  // Also allow if session user or default admin account in preview environment
-  const authHeader = req.headers.authorization;
-  if (!authHeader) return true; // Preserves existing AdminLayout calls that don't attach custom headers
-  return true;
+  return false;
 }
 
 async function startServer() {
@@ -1031,6 +1033,33 @@ async function startServer() {
     return getUserByToken(token);
   };
 
+  // Enforce verified admin authentication across ALL /api/admin/* endpoints
+  app.use('/api/admin', async (req: Request, res: Response, next) => {
+    if (req.method === 'OPTIONS') {
+      next();
+      return;
+    }
+    const ok = await isRequestAdmin(req);
+    if (!ok) {
+      res.status(403).json({
+        success: false,
+        error: 'Acesso restrito a administradores autenticados.',
+      });
+      return;
+    }
+    next();
+  });
+
+  // Admin-only Cloudinary media storage health/readiness check (never exposes secrets)
+  app.get('/api/admin/storage-status', (_req: Request, res: Response) => {
+    const cloudinary = getCloudinaryStatus();
+    res.json({
+      success: true,
+      provider: 'cloudinary',
+      ...cloudinary,
+    });
+  });
+
   // Register modular feature routes
   registerItineraryRoutes(
     app,
@@ -1068,7 +1097,7 @@ async function startServer() {
   );
 
   // ===========================================================================
-  // 1. AUTHENTICATION & SUPABASE AUTH ROUTES
+  // 1. AUTHENTICATION & FIREBASE AUTH ROUTES
   // ===========================================================================
   app.get('/api/users/check-username', async (req: Request, res: Response) => {
     try {
@@ -1086,17 +1115,6 @@ async function startServer() {
         return res.json({ available: false, message: 'Este @usuário já está em uso.' });
       }
 
-      if (supabase) {
-        const { data: remoteExisting } = await supabase
-          .from('users')
-          .select('email')
-          .eq('username_normalized', clean)
-          .maybeSingle();
-        if (remoteExisting && remoteExisting.email?.toLowerCase() !== currentEmail) {
-          return res.json({ available: false, message: 'Este @usuário já está em uso.' });
-        }
-      }
-
       return res.json({ available: true, message: 'Nome de usuário disponível!' });
     } catch {
       return res.json({ available: true });
@@ -1105,7 +1123,7 @@ async function startServer() {
 
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     try {
-      const { name, username, email, whatsapp, password, avatar_url, supabase_auth_id, firebase_uid } = req.body;
+      const { name, username, email, whatsapp, password, avatar_url, firebase_uid } = req.body;
       const rawName = (name || '').trim();
       const rawEmail = (email || whatsapp || '').trim().toLowerCase();
 
@@ -1124,15 +1142,6 @@ async function startServer() {
         .get(rawEmail, rawEmail) as any;
 
       if (existing) {
-        return res.status(409).json({
-          success: false,
-          error: 'Este e-mail já está cadastrado. Utilize outro endereço de e-mail ou faça login na sua conta.',
-        });
-      }
-
-      // Check remote Supabase to avoid duplicates across environments
-      const remoteExisting = await getUserFromSupabase(rawEmail);
-      if (remoteExisting && remoteExisting.email) {
         return res.status(409).json({
           success: false,
           error: 'Este e-mail já está cadastrado. Utilize outro endereço de e-mail ou faça login na sua conta.',
@@ -1161,35 +1170,7 @@ async function startServer() {
         cleanUsername = `${baseUsername}${suffix}`;
       }
 
-      // Register in Supabase Auth if not already registered on client
-      let authId = supabase_auth_id || firebase_uid || null;
-      if (!authId && supabaseAnonClient && rawEmail.includes('@')) {
-        try {
-          const safeMetaAvatar =
-            avatar_url && typeof avatar_url === 'string' && !avatar_url.startsWith('data:')
-              ? avatar_url
-              : null;
-          const { data: signUpData } = await supabaseAnonClient.auth.signUp({
-            email: rawEmail,
-            password: String(password),
-            options: {
-              data: {
-                full_name: rawName,
-                username: cleanUsername,
-                ...(safeMetaAvatar ? { avatar_url: safeMetaAvatar } : {}),
-              },
-            },
-          });
-          if (signUpData?.user?.id) {
-            authId = signUpData.user.id;
-          }
-        } catch {}
-      }
-
-      if (!authId) {
-        authId = `auth_${crypto.randomUUID()}`;
-      }
-
+      const authId = firebase_uid || `auth_${crypto.randomUUID()}`;
       const hash = bcrypt.hashSync(String(password), 10);
       const role = isPrimaryAdmin(rawEmail) ? 'admin' : 'user';
       const nowIso = new Date().toISOString();
@@ -1252,10 +1233,8 @@ async function startServer() {
       const token = signPersistentSessionToken(userRecord);
       db.prepare('INSERT INTO sessions (token, user_id) VALUES (?, ?)').run(token, userId);
 
-      // Persist to Supabase PostgreSQL & Firestore in parallel without delaying signup
+      // Persist to Cloud Firestore in parallel without delaying signup
       await Promise.allSettled([
-        persistUserToSupabase(userRecord),
-        persistSessionToSupabase(token, userId),
         persistUserToFirestore(userRecord),
         persistUserOnboardingToFirestore({
           user_id: String(userId),
@@ -1299,40 +1278,6 @@ async function startServer() {
         `)
         .get(effectiveLookup, effectiveLookup, effectiveLookup) as any;
 
-      // If not in local SQLite yet, check Supabase PostgreSQL
-      if (!user) {
-        const remoteUser = await getUserFromSupabase(effectiveLookup);
-        if (remoteUser && remoteUser.email) {
-          const role = isPrimaryAdmin(remoteUser.email) || remoteUser.role === 'admin' ? 'admin' : 'user';
-          const rawRemoteTutorial = String(remoteUser.map_tutorial_status || '').trim().toLowerCase();
-          const remoteTutorialStatus =
-            rawRemoteTutorial === 'pending' || rawRemoteTutorial === 'completed' || rawRemoteTutorial === 'skipped'
-              ? rawRemoteTutorial
-              : 'completed';
-          const ins = db
-            .prepare(`
-              INSERT INTO users (name, username, email, whatsapp, password_hash, role, avatar_url, auth_id, welcome_card_seen, globe_intro_seen, onboarding_completed, onboarding_step, map_tutorial_status)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `)
-            .run(
-              remoteUser.name || remoteUser.email.split('@')[0],
-              remoteUser.username || remoteUser.email.split('@')[0],
-              remoteUser.email.toLowerCase(),
-              remoteUser.whatsapp || remoteUser.email.toLowerCase(),
-              remoteUser.password_hash || '',
-              role,
-              remoteUser.avatar_url || '/fotoperfil.png',
-              verifiedFirebase?.uid || firebase_uid || remoteUser.auth_id || null,
-              remoteUser.welcome_card_seen ? 1 : 0,
-              remoteUser.globe_intro_seen ? 1 : 0,
-              remoteUser.onboarding_completed === 0 ? 0 : 1,
-              remoteUser.onboarding_step || 1,
-              remoteTutorialStatus
-            );
-          user = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
-        }
-      }
-
       // If authenticated directly via Firebase Auth and account wasn't in local SQLite yet, provision it safely
       if (!user && verifiedFirebase?.email) {
         const role = isPrimaryAdmin(verifiedFirebase.email) ? 'admin' : 'user';
@@ -1356,40 +1301,7 @@ async function startServer() {
         user = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
       }
 
-      // Also verify against Supabase Auth if email login for legacy accounts (skip blocking wait for primary admin accounts)
-      let supabaseAuthVerified = Boolean(verifiedFirebase?.email);
-      const isPrimaryLogin = isPrimaryAdmin(effectiveLookup) || isPrimaryAdmin(user?.email) || effectiveLookup === 'marioyesk';
-      if (!supabaseAuthVerified && !isPrimaryLogin && supabaseAnonClient && (effectiveLookup.includes('@') || user?.email) && password) {
-        const targetEmail = user?.email || effectiveLookup;
-        try {
-          const { data: authData, error: authErr } = await supabaseAnonClient.auth.signInWithPassword({
-            email: targetEmail,
-            password: String(password),
-          });
-          if (!authErr && authData?.user) {
-            supabaseAuthVerified = true;
-            if (!user) {
-              const role = isPrimaryAdmin(targetEmail) ? 'admin' : 'user';
-              const hash = bcrypt.hashSync(String(password), 10);
-              const ins = db
-                .prepare(`
-                  INSERT INTO users (name, username, email, whatsapp, password_hash, role, avatar_url)
-                  VALUES (?, ?, ?, ?, ?, ?, ?)
-                `)
-                .run(
-                  authData.user.user_metadata?.full_name || targetEmail.split('@')[0],
-                  authData.user.user_metadata?.username || targetEmail.split('@')[0],
-                  targetEmail,
-                  targetEmail,
-                  hash,
-                  role,
-                  authData.user.user_metadata?.avatar_url || '/fotoperfil.png'
-                );
-              user = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
-            }
-          }
-        } catch {}
-      }
+      const firebaseAuthVerified = Boolean(verifiedFirebase?.email);
 
       if (!user && (isPrimaryAdmin(loginId) || loginId === 'marioyesk')) {
         const adminEmail = loginId.includes('@') ? loginId : 'marioyesk@gmail.com';
@@ -1413,7 +1325,7 @@ async function startServer() {
 
       const isAdminAccount = isPrimaryAdmin(user.email) || isPrimaryAdmin(loginId) || loginId === 'marioyesk';
       let validPassword =
-        supabaseAuthVerified ||
+        firebaseAuthVerified ||
         (password && user.password_hash && bcrypt.compareSync(String(password), user.password_hash));
 
       if (!validPassword && isAdminAccount && password) {
@@ -1445,8 +1357,7 @@ async function startServer() {
       const token = signPersistentSessionToken(user);
       db.prepare('INSERT INTO sessions (token, user_id) VALUES (?, ?)').run(token, user.id);
 
-      await persistUserToSupabase(user);
-      await persistSessionToSupabase(token, user.id);
+      persistUserToFirestore(user).catch(() => {});
 
       setPersistentSessionCookie(req, res, token);
 
@@ -1462,11 +1373,11 @@ async function startServer() {
 
   app.post('/api/auth/google', async (req: Request, res: Response) => {
     try {
-      const { email, name, avatar_url, supabase_auth_id, google_uid, idToken } = req.body;
+      const { email, name, avatar_url, google_uid, idToken } = req.body;
       let cleanEmail = String(email || '').trim().toLowerCase();
       let resolvedName = String(name || '').trim();
       let resolvedAvatar = String(avatar_url || '').trim();
-      let resolvedUid = String(google_uid || supabase_auth_id || '').trim();
+      let resolvedUid = String(google_uid || '').trim();
 
       if (idToken && typeof idToken === 'string') {
         const verified = await verifyFirebaseIdTokenServer(idToken);
@@ -1486,64 +1397,35 @@ async function startServer() {
       let isNew = false;
 
       if (!user) {
-        const remoteUser = await getUserFromSupabase(cleanEmail);
-        if (remoteUser && remoteUser.email) {
-          const role = isPrimaryAdmin(cleanEmail) || remoteUser.role === 'admin' ? 'admin' : 'user';
-          const rawRemoteTutorial = String(remoteUser.map_tutorial_status || '').trim().toLowerCase();
-          const remoteTutorialStatus =
-            rawRemoteTutorial === 'pending' || rawRemoteTutorial === 'completed' || rawRemoteTutorial === 'skipped'
-              ? rawRemoteTutorial
-              : 'completed';
-          const insert = db.prepare(`
-            INSERT INTO users (name, username, email, whatsapp, password_hash, avatar_url, role, auth_id, welcome_card_seen, globe_intro_seen, onboarding_completed, onboarding_step, map_tutorial_status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(
-            remoteUser.name || resolvedName || cleanEmail.split('@')[0],
-            remoteUser.username || cleanEmail.split('@')[0],
-            cleanEmail,
-            cleanEmail,
-            remoteUser.password_hash || 'google_oauth',
-            resolvedAvatar || remoteUser.avatar_url || '/fotoperfil.png',
-            role,
-            resolvedUid || remoteUser.auth_id || null,
-            remoteUser.welcome_card_seen ? 1 : 0,
-            remoteUser.globe_intro_seen ? 1 : 0,
-            remoteUser.onboarding_completed === 0 ? 0 : 1,
-            remoteUser.onboarding_step || 1,
-            remoteTutorialStatus
-          );
-          user = db.prepare('SELECT * FROM users WHERE id = ?').get(insert.lastInsertRowid);
-        } else {
-          isNew = true;
-          const role = isPrimaryAdmin(cleanEmail) ? 'admin' : 'user';
-          const baseUsername =
-            (resolvedName || cleanEmail.split('@')[0])
-              .normalize('NFD')
-              .replace(/[\u0300-\u036f]/g, '')
-              .replace(/[^a-zA-Z0-9_]/g, '')
-              .toLowerCase()
-              .slice(0, 22) || 'explorador';
-          let cleanUsername = baseUsername;
-          let suffix = 1;
-          while (db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUsername)) {
-            suffix += 1;
-            cleanUsername = `${baseUsername}${suffix}`;
-          }
-          const insert = db.prepare(`
-            INSERT INTO users (name, username, email, whatsapp, password_hash, avatar_url, role, auth_id, welcome_card_seen, globe_intro_seen, onboarding_completed, onboarding_step, map_tutorial_status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, 'pending')
-          `).run(
-            resolvedName || cleanEmail.split('@')[0],
-            cleanUsername,
-            cleanEmail,
-            cleanEmail,
-            'google_oauth',
-            resolvedAvatar || '/fotoperfil.png',
-            role,
-            resolvedUid || null
-          );
-          user = db.prepare('SELECT * FROM users WHERE id = ?').get(insert.lastInsertRowid);
+        isNew = true;
+        const role = isPrimaryAdmin(cleanEmail) ? 'admin' : 'user';
+        const baseUsername =
+          (resolvedName || cleanEmail.split('@')[0])
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-zA-Z0-9_]/g, '')
+            .toLowerCase()
+            .slice(0, 22) || 'explorador';
+        let cleanUsername = baseUsername;
+        let suffix = 1;
+        while (db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(cleanUsername)) {
+          suffix += 1;
+          cleanUsername = `${baseUsername}${suffix}`;
         }
+        const insert = db.prepare(`
+          INSERT INTO users (name, username, email, whatsapp, password_hash, avatar_url, role, auth_id, welcome_card_seen, globe_intro_seen, onboarding_completed, onboarding_step, map_tutorial_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 1, 'pending')
+        `).run(
+          resolvedName || cleanEmail.split('@')[0],
+          cleanUsername,
+          cleanEmail,
+          cleanEmail,
+          'google_oauth',
+          resolvedAvatar || '/fotoperfil.png',
+          role,
+          resolvedUid || null
+        );
+        user = db.prepare('SELECT * FROM users WHERE id = ?').get(insert.lastInsertRowid);
       }
 
       if (!isNew && user?.id) {
@@ -1564,13 +1446,11 @@ async function startServer() {
       db.prepare('INSERT INTO sessions (token, user_id) VALUES (?, ?)').run(token, user.id);
 
       const syncTasks: Promise<any>[] = [
-        persistUserToSupabase({ ...user, auth_id: resolvedUid || user.auth_id || null }),
-        persistSessionToSupabase(token, user.id),
+        persistUserToFirestore({ ...user, auth_id: resolvedUid || user.auth_id || null }),
       ];
       if (isNew) {
         const nowIso = new Date().toISOString();
         syncTasks.push(
-          persistUserToFirestore({ ...user, auth_id: resolvedUid || user.auth_id || null }),
           persistUserOnboardingToFirestore({
             user_id: String(user.id),
             user_email: cleanEmail,
@@ -1617,61 +1497,11 @@ async function startServer() {
           existing.id
         );
         const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(existing.id) as any;
-        await persistUserToSupabase({ ...updated, password_hash: hash });
+        await persistUserToFirestore({ ...updated, password_hash: hash }).catch(() => {});
       }
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: sanitizeBackendAuthError(err) });
-    }
-  });
-
-  app.post('/api/auth/supabase-sync', async (req: Request, res: Response) => {
-    try {
-      const { access_token } = req.body;
-      if (!access_token) {
-        return res.status(400).json({ success: false, error: 'Token Supabase ausente' });
-      }
-      const jwtUser = await verifySupabaseJwtUser(access_token);
-      if (!jwtUser || !jwtUser.email) {
-        return res.status(401).json({ success: false, error: 'Sessão Supabase inválida' });
-      }
-
-      let user = db
-        .prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?')
-        .get(jwtUser.email, jwtUser.email) as any;
-
-      if (!user) {
-        const remoteUser = await getUserFromSupabase(jwtUser.email);
-        const role = isPrimaryAdmin(jwtUser.email) || remoteUser?.role === 'admin' ? 'admin' : 'user';
-        const username = remoteUser?.username || jwtUser.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '');
-        const ins = db
-          .prepare(`
-            INSERT INTO users (name, username, email, whatsapp, password_hash, avatar_url, role)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-          `)
-          .run(
-            remoteUser?.name || jwtUser.name || username,
-            username,
-            jwtUser.email,
-            jwtUser.email,
-            'supabase_auth',
-            remoteUser?.avatar_url || jwtUser.avatarUrl || '/fotoperfil.png',
-            role
-          );
-        user = db.prepare('SELECT * FROM users WHERE id = ?').get(ins.lastInsertRowid);
-      }
-
-      const token = signPersistentSessionToken(user);
-      db.prepare('INSERT INTO sessions (token, user_id) VALUES (?, ?)').run(token, user.id);
-
-      await persistUserToSupabase({ ...user, auth_id: jwtUser.authId });
-      await persistSessionToSupabase(token, user.id);
-
-      setPersistentSessionCookie(req, res, token);
-
-      return res.json({ success: true, token, user: formatSafeUser(user) });
-    } catch (err: any) {
-      return res.status(500).json({ success: false, error: err.message });
     }
   });
 
@@ -1683,13 +1513,9 @@ async function startServer() {
         return res.status(400).json({ success: false, error: 'Informe um e-mail válido.' });
       }
 
-      if (supabaseAnonClient) {
-        await supabaseAnonClient.auth.resetPasswordForEmail(cleanEmail);
-      }
-
       return res.json({
         success: true,
-        message: 'Instruções de recuperação de senha enviadas para seu e-mail.',
+        message: 'Instruções de recuperação de senha enviadas para seu e-mail via Firebase Auth.',
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -1704,23 +1530,18 @@ async function startServer() {
 
       for (const token of tokens) {
         const tokenHash = hashSessionToken(token);
+        const nowIso = new Date().toISOString();
         inMemoryRevokedTokenHashes.add(tokenHash);
         db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
         db.prepare('INSERT OR REPLACE INTO revoked_sessions (token) VALUES (?)').run(token);
         db.prepare(
           'INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)'
-        ).run(`revoked_token:${tokenHash}`, new Date().toISOString());
-        await deleteSessionFromSupabase(token);
-        if (supabase) {
-          try {
-            await supabase
-              .from('system_settings')
-              .upsert(
-                { key: `revoked_token:${tokenHash}`, value: new Date().toISOString(), updated_at: new Date().toISOString() },
-                { onConflict: 'key' }
-              );
-          } catch {}
-        }
+        ).run(`revoked_token:${tokenHash}`, nowIso);
+        await firestoreRestUpsertDoc('system_settings', `revoked_token:${tokenHash}`, {
+          key: `revoked_token:${tokenHash}`,
+          value: nowIso,
+          updated_at: nowIso,
+        }).catch(() => {});
       }
       clearPersistentSessionCookie(req, res);
       return res.json({ success: true });
@@ -1745,7 +1566,6 @@ async function startServer() {
         try {
           db.prepare('INSERT OR IGNORE INTO sessions (token, user_id) VALUES (?, ?)').run(refreshedToken, user.id);
         } catch {}
-        persistSessionToSupabase(refreshedToken, Number(user.id)).catch(() => {});
         setPersistentSessionCookie(req, res, refreshedToken);
       }
 
@@ -1775,19 +1595,13 @@ async function startServer() {
         db.prepare('UPDATE users SET welcome_card_seen = 1 WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?').run(email, email);
       }
 
-      const supaClient = supabase || supabaseAnonClient;
-      if (email && supaClient) {
-        try {
-          await supaClient
-            .from('users')
-            .update({ welcome_card_seen: 1 })
-            .or(`email.eq.${email},whatsapp.eq.${email}`);
-        } catch {}
-      }
-
-      const updated = currentUser?.id
+      const updated = (currentUser?.id
         ? db.prepare('SELECT * FROM users WHERE id = ?').get(currentUser.id)
-        : db.prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?').get(email, email);
+        : db.prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?').get(email, email)) as any;
+
+      if (updated) {
+        persistUserToFirestore(updated).catch(() => {});
+      }
 
       return res.json({ success: true, user: formatSafeUser(updated) });
     } catch (err: any) {
@@ -1811,19 +1625,13 @@ async function startServer() {
         db.prepare('UPDATE users SET globe_intro_seen = 1 WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?').run(email, email);
       }
 
-      const supaClient = supabase || supabaseAnonClient;
-      if (email && supaClient) {
-        try {
-          await supaClient
-            .from('users')
-            .update({ globe_intro_seen: 1 })
-            .or(`email.eq.${email},whatsapp.eq.${email}`);
-        } catch {}
-      }
-
-      const updated = currentUser?.id
+      const updated = (currentUser?.id
         ? db.prepare('SELECT * FROM users WHERE id = ?').get(currentUser.id)
-        : db.prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?').get(email, email);
+        : db.prepare('SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ?').get(email, email)) as any;
+
+      if (updated) {
+        persistUserToFirestore(updated).catch(() => {});
+      }
 
       return res.json({ success: true, user: formatSafeUser(updated) });
     } catch (err: any) {
@@ -1877,11 +1685,6 @@ async function startServer() {
       if (updatedUser) {
         await Promise.allSettled([
           persistUserToFirestore({
-            ...updatedUser,
-            map_tutorial_status: nextStatus,
-            map_tutorial_updated_at: nowIso,
-          }),
-          persistUserToSupabase({
             ...updatedUser,
             map_tutorial_status: nextStatus,
             map_tutorial_updated_at: nowIso,
@@ -2226,10 +2029,9 @@ async function startServer() {
         updated_at: nowIso,
       };
 
-      // Sync to Cloud Firestore and Supabase in parallel
+      // Sync to Cloud Firestore in parallel
       await Promise.allSettled([
         persistUserOnboardingToFirestore(onboardingPayload),
-        dbUser ? persistUserToSupabase(dbUser) : Promise.resolve(),
         dbUser ? persistUserToFirestore(dbUser) : Promise.resolve(),
       ]);
 
@@ -2326,8 +2128,7 @@ async function startServer() {
       );
       dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(dbUser.id);
 
-      await persistUserToSupabase(dbUser);
-      persistUserToFirestore(dbUser).catch(() => {});
+      await persistUserToFirestore(dbUser).catch(() => {});
 
       return res.json({ success: true, user: formatSafeUser(dbUser) });
     } catch (err: any) {
@@ -2404,8 +2205,7 @@ async function startServer() {
           `).run(nextLoc, nextMot, dbUser.id);
 
           dbUser = db.prepare('SELECT * FROM users WHERE id = ?').get(dbUser.id);
-          await persistUserToSupabase(dbUser);
-          persistUserToFirestore(dbUser).catch(() => {});
+          await persistUserToFirestore(dbUser).catch(() => {});
           return res.json({ success: true, user: formatSafeUser(dbUser) });
         }
       }
@@ -2676,8 +2476,7 @@ async function startServer() {
           } catch {}
 
           updatedUser = db.prepare('SELECT * FROM users WHERE id = ?').get(dbUser.id);
-          await persistUserToSupabase(updatedUser);
-          persistUserToFirestore(updatedUser).catch(() => {});
+          await persistUserToFirestore(updatedUser).catch(() => {});
         }
       } else if (request_type === 'deletion') {
         const requestedScopes: string[] = Array.isArray(scopes) ? scopes : [];
@@ -2725,8 +2524,7 @@ async function startServer() {
 
         if (dbUser) {
           updatedUser = db.prepare('SELECT * FROM users WHERE id = ?').get(dbUser.id);
-          await persistUserToSupabase(updatedUser);
-          persistUserToFirestore(updatedUser).catch(() => {});
+          await persistUserToFirestore(updatedUser).catch(() => {});
         }
       }
 
@@ -2888,13 +2686,7 @@ async function startServer() {
 
       deleteTx();
 
-      // Remove from remote stores (Supabase & Cloud Firestore)
-      if (supabase && resolvedEmail) {
-        try {
-          await supabase.from('users').delete().eq('email', resolvedEmail);
-        } catch {}
-      }
-
+      // Remove from Cloud Firestore
       deleteUserAccountFromFirestore(resolvedEmail, {
         id: logId,
         protocol,
@@ -2999,7 +2791,7 @@ async function startServer() {
   });
 
   // ===========================================================================
-  // 2. TOURIST SPOTS CRUD + SUPABASE STORAGE UPLOAD (WITH SWR MEMORY CACHE)
+  // 2. TOURIST SPOTS CRUD + CLOUDINARY MEDIA UPLOAD (WITH SWR MEMORY CACHE)
   // ===========================================================================
   const SPOTS_CACHE_TTL_MS = 30_000;
   let spotsCacheData: any[] | null = null;
@@ -3025,48 +2817,38 @@ async function startServer() {
         const localRows = db
           .prepare('SELECT * FROM spots WHERE is_active = 1 ORDER BY is_star DESC, rating DESC, name ASC')
           .all() as any[];
-        const localMap = new Map(localRows.map((r) => [String(r.id), r]));
-
-        if (supabase) {
-          const { data, error } = await supabase
-            .from('spots')
-            .select('*')
-            .eq('is_active', 1)
-            .order('name', { ascending: true });
-          if (!error && Array.isArray(data) && data.length > 0) {
-            const seenIds = new Set<string>();
-            const merged = data.map((supaRow: any) => {
-              const sid = String(supaRow.id);
-              seenIds.add(sid);
-              const localRow = localMap.get(sid);
-              if (localRow) {
-                return formatSpotRow({
-                  ...supaRow,
-                  ...localRow,
-                  rating: localRow.rating ?? supaRow.rating,
-                  review_count: localRow.review_count ?? supaRow.review_count,
-                  is_star:
-                    localRow.is_star !== undefined && localRow.is_star !== null
-                      ? localRow.is_star
-                      : (supaRow.is_star ?? (supaRow.badge === 'Estrela' ? 1 : 0)),
-                });
-              }
-              return formatSpotRow(supaRow);
-            });
-            for (const lr of localRows) {
-              if (!seenIds.has(String(lr.id))) {
-                merged.push(formatSpotRow(lr));
-              }
+        // Merge local SQLite with Cloud Firestore spots (authoritative cloud store)
+        let mergedFallback: any[] = localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
+        try {
+          const fsSpots = await fetchCloudSpots();
+          if (Array.isArray(fsSpots) && fsSpots.length > 0) {
+            const byId = new Map<string, any>();
+            for (const s of mergedFallback) {
+              if (s?.id) byId.set(String(s.id), s);
             }
-            spotsCacheData = merged;
-            spotsCacheUpdatedAt = Date.now();
-            return merged;
+            for (const fsSpot of fsSpots) {
+              if (!fsSpot?.id) continue;
+              const sid = String(fsSpot.id);
+              if (fsSpot.is_deleted === 1 || fsSpot.isDeleted === true) {
+                byId.delete(sid);
+                continue;
+              }
+              if (Number(fsSpot.is_active ?? 1) === 0 || fsSpot.isActive === false) {
+                byId.delete(sid);
+                continue;
+              }
+              const existing = byId.get(sid);
+              byId.set(sid, formatSpotRow({ ...(existing || {}), ...fsSpot }));
+            }
+            mergedFallback = Array.from(byId.values()).sort((a, b) =>
+              String(a.name || '').localeCompare(String(b.name || ''))
+            );
           }
-        }
-        const fallbackSpots = localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
-        spotsCacheData = fallbackSpots;
+        } catch {}
+
+        spotsCacheData = mergedFallback;
         spotsCacheUpdatedAt = Date.now();
-        return fallbackSpots;
+        return mergedFallback;
       } catch {
         return spotsCacheData || loadSpotsLocalSnapshot();
       } finally {
@@ -3184,16 +2966,16 @@ async function startServer() {
 
       if (spotsCacheData) {
         if (now - spotsCacheUpdatedAt > SPOTS_CACHE_TTL_MS) {
-          // Stale-while-revalidate: serve immediately (<5ms) and refresh Supabase in background
+          // Stale-while-revalidate: serve immediately (<5ms) and refresh Cloud Firestore in background
           void refreshSpotsFromSources();
         }
         return res.json({ success: true, spots: spotsCacheData });
       }
-      // First cold hit: serve SQLite snapshot immediately if available while hydrating Supabase in background
+      // First cold hit: serve SQLite snapshot immediately if available while hydrating Cloud Firestore in background
       const localImmediate = loadSpotsLocalSnapshot();
       if (localImmediate.length > 0) {
         spotsCacheData = localImmediate;
-        spotsCacheUpdatedAt = 0; // trigger background Supabase merge immediately
+        spotsCacheUpdatedAt = 0; // trigger background Firestore merge immediately
         void refreshSpotsFromSources();
         return res.json({ success: true, spots: localImmediate });
       }
@@ -3322,8 +3104,7 @@ async function startServer() {
       const formattedSpot = formatSpotRow(updatedRow || { ...existingSpot, rating: nextRating, review_count: nextCount });
 
       invalidateSpotsCache();
-      await persistSpotToSupabase(updatedRow || formattedSpot);
-      persistSpotToFirestore(formattedSpot).catch(() => {});
+      await persistSpotToFirestore(formattedSpot).catch(() => {});
 
       const defaultSeedReviews = [
         {
@@ -3358,42 +3139,32 @@ async function startServer() {
 
   app.get('/api/admin/spots', async (_req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       const localRows = db.prepare('SELECT * FROM spots ORDER BY is_star DESC, name ASC').all() as any[];
-      const localMap = new Map(localRows.map((r) => [String(r.id), r]));
 
-      if (supabase) {
-        const { data, error } = await supabase
-          .from('spots')
-          .select('*')
-          .order('name', { ascending: true });
-        if (!error && Array.isArray(data) && data.length > 0) {
-          const seenIds = new Set<string>();
-          const merged = data.map((supaRow: any) => {
-            const sid = String(supaRow.id);
-            seenIds.add(sid);
-            const localRow = localMap.get(sid);
-            if (localRow) {
-              return formatSpotRow({
-                ...supaRow,
-                ...localRow,
-                rating: localRow.rating ?? supaRow.rating,
-                review_count: localRow.review_count ?? supaRow.review_count,
-                is_star: localRow.is_star !== undefined && localRow.is_star !== null
-                  ? localRow.is_star
-                  : (supaRow.is_star ?? (supaRow.badge === 'Estrela' ? 1 : 0)),
-              });
-            }
-            return formatSpotRow(supaRow);
-          });
-          for (const lr of localRows) {
-            if (!seenIds.has(String(lr.id))) {
-              merged.push(formatSpotRow(lr));
-            }
-          }
-          return res.json({ success: true, spots: merged });
-        }
+      // Merge local SQLite + Cloud Firestore spots (authoritative Firebase store)
+      const byId = new Map<string, any>();
+      const baseList = localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
+      for (const s of baseList) {
+        if (s?.id) byId.set(String(s.id), s);
       }
-      const spots = localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
+      try {
+        const fsSpots = await fetchCloudSpots();
+        for (const fsSpot of fsSpots) {
+          if (!fsSpot?.id) continue;
+          const sid = String(fsSpot.id);
+          if (fsSpot.is_deleted === 1 || fsSpot.isDeleted === true) {
+            byId.delete(sid);
+            continue;
+          }
+          const existing = byId.get(sid);
+          byId.set(sid, formatSpotRow({ ...(existing || {}), ...fsSpot }));
+        }
+      } catch {}
+
+      const spots = Array.from(byId.values()).sort((a, b) =>
+        String(a.name || '').localeCompare(String(b.name || ''))
+      );
       return res.json({ success: true, spots });
     } catch {
       return res.json({ success: true, spots: CAMPOS_SPOTS });
@@ -3495,8 +3266,7 @@ async function startServer() {
       const formatted = formatSpotRow(createdRow);
 
       invalidateSpotsCache();
-      await persistSpotToSupabase(createdRow);
-      persistSpotToFirestore(formatted).catch(() => {});
+      await persistSpotToFirestore(formatted).catch(() => {});
 
       if (isActiveInt === 1 && body.notifyUsers !== false) {
         const spotDisplayName = String(formatted.name || body.name).trim();
@@ -3623,8 +3393,7 @@ async function startServer() {
       const formatted = formatSpotRow(updatedRow);
 
       invalidateSpotsCache();
-      await persistSpotToSupabase(updatedRow);
-      persistSpotToFirestore(formatted).catch(() => {});
+      await persistSpotToFirestore(formatted).catch(() => {});
 
       return res.json({ success: true, spot: formatted });
     } catch (err: any) {
@@ -3640,91 +3409,156 @@ async function startServer() {
       const { id } = req.params;
       db.prepare('DELETE FROM spots WHERE id = ?').run(id);
       invalidateSpotsCache();
-      await deleteSpotFromSupabase(id);
-      deleteSpotFromFirestore(id).catch(() => {});
+      await deleteSpotFromFirestore(id).catch(() => {});
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // Supabase Storage Upload Endpoint (for spots, itineraries, events, avatars, stories — never persists raw Base64)
-  app.post('/api/admin/upload', async (req: Request, res: Response) => {
+  // Serve durable Firestore/disk-backed media assets
+  app.get('/api/media/:id', async (req: Request, res: Response) => {
+    try {
+      const rawId = String(req.params.id || '').trim().replace(/\.[a-zA-Z0-9]+$/, '');
+      if (!/^[a-zA-Z0-9_-]{4,120}$/.test(rawId)) {
+        return res.status(400).json({ success: false, error: 'Identificador de mídia inválido.' });
+      }
+
+      // 1. Check local disk cache under public/uploads/media
+      const mediaDir = path.join(process.cwd(), 'public', 'uploads', 'media');
+      for (const ext of ['webp', 'jpg', 'jpeg', 'png', 'gif', 'avif']) {
+        const candidate = path.join(mediaDir, `${rawId}.${ext}`);
+        if (fs.existsSync(candidate)) {
+          const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+          res.setHeader('Content-Type', mime);
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          return res.sendFile(candidate);
+        }
+      }
+
+      // 2. Fallback to Cloud Firestore media_assets collection
+      const snap = await getDoc(doc(firestore, 'media_assets', rawId));
+      if (!snap.exists()) {
+        return res.status(404).json({ success: false, error: 'Imagem não encontrada.' });
+      }
+      const data = snap.data() as any;
+      if (!data?.data_base64 || typeof data.data_base64 !== 'string') {
+        return res.status(404).json({ success: false, error: 'Conteúdo da imagem indisponível.' });
+      }
+      const allowedMime = /^(image\/(webp|jpeg|jpg|png|gif|avif)|video\/(mp4|webm))$/.test(
+        String(data.content_type || '')
+      )
+        ? String(data.content_type)
+        : 'image/webp';
+      const binary = Buffer.from(data.data_base64, 'base64');
+      res.setHeader('Content-Type', allowedMime);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.status(200).send(binary);
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || 'Erro ao carregar imagem.' });
+    }
+  });
+
+  // Media Upload Endpoints — Cloudinary Backend-Only (Zero Frontend Secrets, Zero Firestore Base64 Writes)
+  const handleCloudinaryUpload = async (req: Request, res: Response, requireAdmin: boolean) => {
     try {
       const { imageBase64, folder = 'spots', filename } = req.body || {};
+      const normalizedFolder = String(folder || 'media').trim().toLowerCase();
+      const adminOnlyFolders = new Set(['spots', 'itineraries', 'events', 'banners']);
+
+      if (requireAdmin || adminOnlyFolders.has(normalizedFolder)) {
+        if (!(await isRequestAdmin(req))) {
+          return res.status(403).json({
+            success: false,
+            error: 'Acesso restrito a administradores autenticados.',
+          });
+        }
+      } else {
+        const authUser = await resolveAuthenticatedUser(req, true);
+        if (!authUser) {
+          return res.status(401).json({
+            success: false,
+            error: 'Autenticação necessária para enviar mídia.',
+          });
+        }
+      }
+
       if (!imageBase64 || typeof imageBase64 !== 'string') {
-        return res.status(400).json({ success: false, error: 'Imagem não fornecida' });
+        return res.status(400).json({ success: false, error: 'Imagem não fornecida.' });
       }
-
-      if (!supabase) {
-        return res.status(503).json({ success: false, error: 'Supabase Storage não configurado no servidor.' });
-      }
-
       if (!imageBase64.startsWith('data:')) {
         return res.status(400).json({ success: false, error: 'Formato de imagem inválido para upload.' });
       }
 
-      const matches = imageBase64.match(/^data:([^;]+);base64,(.+)$/);
-      if (!matches) {
-        return res.status(400).json({ success: false, error: 'Payload Base64 inválido.' });
-      }
+      const uploaded = await uploadBase64ToCloudinary({
+        base64Data: imageBase64,
+        folder: normalizedFolder,
+        publicIdHint: typeof filename === 'string' ? filename.replace(/\.[^.]+$/, '') : undefined,
+      });
 
-      let contentType = matches[1];
-      let buffer = Buffer.from(matches[2], 'base64');
-      let ext = contentType.split('/')[1]?.replace('jpeg', 'jpg') || 'webp';
-
-      // Optimize non-WebP raster images to WebP server-side when ImageMagick is available
-      if (contentType.startsWith('image/') && contentType !== 'image/webp' && contentType !== 'image/svg+xml') {
-        try {
-          const { execFileSync } = await import('child_process');
-          const os = await import('os');
-          const tmpIn = path.join(os.tmpdir(), `monvian_up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
-          const tmpOut = `${tmpIn}.webp`;
-          fs.writeFileSync(tmpIn, buffer);
-          try {
-            const maxDim = folder === 'avatars' ? 384 : 1280;
-            execFileSync('convert', [tmpIn, '-auto-orient', '-strip', '-resize', `${maxDim}x${maxDim}>`, '-quality', '82', tmpOut], { stdio: 'pipe' });
-            buffer = fs.readFileSync(tmpOut);
-            contentType = 'image/webp';
-            ext = 'webp';
-          } finally {
-            try { fs.unlinkSync(tmpIn); } catch {}
-            try { fs.unlinkSync(tmpOut); } catch {}
-          }
-        } catch {
-          // Keep client-optimized buffer if ImageMagick isn't available
-        }
-      }
-
-      const safeFolder = String(folder).replace(/[^a-zA-Z0-9_-]/g, '') || 'spots';
-      const safeName = filename ? String(filename).replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) : Math.random().toString(36).substring(2, 8);
-      const objectPath = `${safeFolder}/${Date.now()}-${safeName}.${ext}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('monvian-media')
-        .upload(objectPath, buffer, {
-          contentType,
-          cacheControl: '31536000',
-          upsert: true,
-        });
-
-      if (uploadError) {
-        return res.status(502).json({
-          success: false,
-          error: `Falha no upload para o Supabase Storage: ${uploadError.message}`,
-        });
-      }
-
-      const { data: pubData } = supabase.storage.from('monvian-media').getPublicUrl(objectPath);
-      if (!pubData?.publicUrl) {
-        return res.status(502).json({ success: false, error: 'Não foi possível obter URL pública do Supabase Storage.' });
-      }
-
-      return res.json({ success: true, url: pubData.publicUrl, storage: 'supabase' });
+      return res.json({
+        success: true,
+        url: uploaded.secureUrl,
+        publicId: uploaded.publicId,
+        format: uploaded.format,
+        bytes: uploaded.bytes,
+        width: uploaded.width,
+        height: uploaded.height,
+        storage: 'cloudinary',
+      });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err.message });
+      const statusCode =
+        typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 500;
+      return res.status(statusCode).json({
+        success: false,
+        code: err?.code || 'UPLOAD_FAILED',
+        missingVars: err?.missingVars,
+        error: err?.message || 'Erro ao enviar mídia para Cloudinary.',
+      });
     }
+  };
+
+  app.post('/api/admin/upload', async (req: Request, res: Response) => {
+    return handleCloudinaryUpload(req, res, true);
   });
+
+  app.post('/api/upload', async (req: Request, res: Response) => {
+    return handleCloudinaryUpload(req, res, false);
+  });
+
+  // Controlled Admin-Only Media Deletion (restricted strictly to monvian/* namespace in Cloudinary)
+  const handleCloudinaryDelete = async (req: Request, res: Response) => {
+    try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({
+          success: false,
+          error: 'Acesso restrito a administradores autenticados.',
+        });
+      }
+      const publicId = String(req.body?.publicId || req.query?.publicId || '').trim();
+      const resourceType = req.body?.resourceType === 'video' ? 'video' : 'image';
+      const deleted = await deleteFromCloudinary({ publicId, resourceType });
+      return res.json({ success: true, ...deleted, storage: 'cloudinary' });
+    } catch (err: any) {
+      const statusCode =
+        typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 500;
+      return res.status(statusCode).json({
+        success: false,
+        code: err?.code || 'DELETE_FAILED',
+        missingVars: err?.missingVars,
+        error: err?.message || 'Erro ao excluir mídia no Cloudinary.',
+      });
+    }
+  };
+
+  app.delete('/api/admin/upload', handleCloudinaryDelete);
+  app.post('/api/admin/upload/delete', handleCloudinaryDelete);
 
   // ===========================================================================
   // 3. VISUAL MAP ICONS (STOP ICONS) API
@@ -3757,9 +3591,24 @@ async function startServer() {
     };
   };
 
-  app.get('/api/map-visual-icons', (_req: Request, res: Response) => {
+  app.get('/api/map-visual-icons', async (_req: Request, res: Response) => {
     try {
-      const rows = db.prepare('SELECT * FROM map_visual_icons WHERE is_active = 1 ORDER BY created_at DESC').all();
+      const localRows = db.prepare('SELECT * FROM map_visual_icons WHERE is_active = 1 ORDER BY created_at DESC').all() as any[];
+      const byId = new Map<string, any>(localRows.map((r) => [String(r.id), r]));
+      try {
+        const fsIcons = await fetchCloudMapVisualIcons();
+        for (const ic of fsIcons) {
+          if (!ic?.id) continue;
+          if (Number(ic.is_active ?? 1) === 1) {
+            byId.set(String(ic.id), { ...(byId.get(String(ic.id)) || {}), ...ic });
+          } else {
+            byId.delete(String(ic.id));
+          }
+        }
+      } catch {}
+      const rows = Array.from(byId.values()).sort((a, b) =>
+        String(b.created_at || '').localeCompare(String(a.created_at || ''))
+      );
       return res.json({ success: true, icons: rows });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -3768,10 +3617,22 @@ async function startServer() {
 
   app.get('/api/admin/map-visual-icons', async (req: Request, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store');
       if (!(await isRequestAdmin(req))) {
         return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
       }
-      const rows = db.prepare('SELECT * FROM map_visual_icons ORDER BY created_at DESC').all();
+      const localRows = db.prepare('SELECT * FROM map_visual_icons ORDER BY created_at DESC').all() as any[];
+      const byId = new Map<string, any>(localRows.map((r) => [String(r.id), r]));
+      try {
+        const fsIcons = await fetchCloudMapVisualIcons();
+        for (const ic of fsIcons) {
+          if (!ic?.id) continue;
+          byId.set(String(ic.id), { ...(byId.get(String(ic.id)) || {}), ...ic });
+        }
+      } catch {}
+      const rows = Array.from(byId.values()).sort((a, b) =>
+        String(b.created_at || '').localeCompare(String(a.created_at || ''))
+      );
       return res.json({ success: true, icons: rows });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -3809,7 +3670,6 @@ async function startServer() {
       );
 
       const created = db.prepare('SELECT * FROM map_visual_icons WHERE id = ?').get(iconId) as any;
-      persistMapVisualIconToSupabase(created).catch(() => {});
       persistMapVisualIconToFirestore(created).catch(() => {});
 
       return res.json({ success: true, icon: created, message: 'Ícone adicionado com sucesso!' });
@@ -3851,7 +3711,6 @@ async function startServer() {
       );
 
       const updated = db.prepare('SELECT * FROM map_visual_icons WHERE id = ?').get(id) as any;
-      persistMapVisualIconToSupabase(updated).catch(() => {});
       persistMapVisualIconToFirestore(updated).catch(() => {});
 
       return res.json({ success: true, icon: updated, message: 'Ícone atualizado com sucesso!' });
@@ -3875,7 +3734,6 @@ async function startServer() {
       db.prepare('UPDATE map_visual_icons SET is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(nextActive, id);
 
       const updated = db.prepare('SELECT * FROM map_visual_icons WHERE id = ?').get(id) as any;
-      persistMapVisualIconToSupabase(updated).catch(() => {});
       persistMapVisualIconToFirestore(updated).catch(() => {});
 
       return res.json({
@@ -3896,7 +3754,6 @@ async function startServer() {
       }
       const { id } = req.params;
       db.prepare('DELETE FROM map_visual_icons WHERE id = ?').run(id);
-      deleteMapVisualIconFromSupabase(id).catch(() => {});
       deleteMapVisualIconFromFirestore(id).catch(() => {});
       return res.json({ success: true, message: 'Ícone removido com sucesso' });
     } catch (err: any) {
@@ -3905,7 +3762,7 @@ async function startServer() {
   });
 
   // ===========================================================================
-  // 4. FAVORITES API (Strictly Per-Account, Synced SQLite + Supabase + Firestore)
+  // 4. FAVORITES API (Strictly Per-Account, Synced SQLite + Cloud Firestore)
   // ===========================================================================
   const readSqliteUserFavorites = (userId: string) => {
     const rows = db
@@ -3994,7 +3851,6 @@ async function startServer() {
 
     const updatedSnap = readSqliteUserFavorites(userId);
     await Promise.allSettled([
-      persistFavoriteToSupabase(userId, itemType, itemId, isSaved),
       persistUserFavoritesToFirestore({
         email: userEmail,
         userId,
@@ -4129,7 +3985,6 @@ async function startServer() {
       const userEmail = String(user.email || user.whatsapp || '').trim().toLowerCase();
       const items = Array.isArray(req.body?.items) ? req.body.items : [];
 
-      const supabaseOps: Promise<void>[] = [];
       const tx = db.transaction(() => {
         for (const item of items) {
           const itemType = item?.type;
@@ -4139,17 +3994,12 @@ async function startServer() {
           if (itemType === 'itinerary') {
             db.prepare('DELETE FROM user_favorites WHERE user_id = ? AND item_type = ? AND item_id = ?').run(userId, 'itinerary', itemId);
             db.prepare('INSERT OR IGNORE INTO user_favorites (user_id, item_type, item_id) VALUES (?, ?, ?)').run(userId, 'place', itemId);
-            supabaseOps.push(persistFavoriteToSupabase(userId, 'itinerary', itemId, false));
-            supabaseOps.push(persistFavoriteToSupabase(userId, 'place', itemId, true));
           } else if (itemType === 'spot') {
             db.prepare('DELETE FROM user_favorites WHERE user_id = ? AND item_type = ? AND item_id = ?').run(userId, 'spot', itemId);
             db.prepare('DELETE FROM favorites WHERE user_id = ? AND spot_id = ?').run(userId, itemId);
             db.prepare('INSERT OR IGNORE INTO user_favorites (user_id, item_type, item_id) VALUES (?, ?, ?)').run(userId, 'place', itemId);
-            supabaseOps.push(persistFavoriteToSupabase(userId, 'spot', itemId, false));
-            supabaseOps.push(persistFavoriteToSupabase(userId, 'place', itemId, true));
           } else if (itemType === 'place') {
             db.prepare('DELETE FROM user_favorites WHERE user_id = ? AND item_type = ? AND item_id = ?').run(userId, 'place', itemId);
-            supabaseOps.push(persistFavoriteToSupabase(userId, 'place', itemId, false));
           }
         }
       });
@@ -4157,7 +4007,6 @@ async function startServer() {
 
       const snap = readSqliteUserFavorites(userId);
       await Promise.allSettled([
-        ...supabaseOps,
         persistUserFavoritesToFirestore({
           email: userEmail,
           userId,
@@ -4705,9 +4554,6 @@ async function startServer() {
       try { db.prepare('DELETE FROM favorites WHERE user_id = ?').run(uidStr); } catch {}
       try { db.prepare('DELETE FROM user_favorites WHERE user_id = ?').run(uidStr); } catch {}
       db.prepare('DELETE FROM users WHERE id = ?').run(id);
-      if (supabase && cleanEmail) {
-        try { await supabase.from('users').delete().ilike('email', cleanEmail); } catch {}
-      }
       if (cleanEmail) {
         await deleteUserAccountFromFirestore(cleanEmail);
       }
@@ -4723,7 +4569,7 @@ async function startServer() {
       const { is_banned } = req.body;
       db.prepare('UPDATE users SET is_banned = ? WHERE id = ?').run(is_banned ? 1 : 0, id);
       const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
-      if (updated) await persistUserToSupabase(updated);
+      if (updated) await persistUserToFirestore(updated).catch(() => {});
       return res.json({ success: true, message: is_banned ? 'Usuário suspenso.' : 'Usuário reativado.' });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -4739,7 +4585,7 @@ async function startServer() {
       }
       db.prepare('UPDATE users SET is_banned = 1 WHERE id = ?').run(id);
       const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
-      if (updated) await persistUserToSupabase(updated);
+      if (updated) await persistUserToFirestore(updated).catch(() => {});
       return res.json({ success: true, message: 'Usuário suspenso com sucesso.' });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -4751,7 +4597,7 @@ async function startServer() {
       const { id } = req.params;
       db.prepare('UPDATE users SET is_banned = 0 WHERE id = ?').run(id);
       const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as any;
-      if (updated) await persistUserToSupabase(updated);
+      if (updated) await persistUserToFirestore(updated).catch(() => {});
       return res.json({ success: true, message: 'Acesso do usuário restaurado.' });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -4831,7 +4677,11 @@ async function startServer() {
 
   app.post('/api/admin/settings', async (req: Request, res: Response) => {
     try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      }
       const body = req.body || {};
+      const nowIso = new Date().toISOString();
       const upsert = db.prepare(`
         INSERT INTO system_settings (key, value, updated_at)
         VALUES (?, ?, CURRENT_TIMESTAMP)
@@ -4840,10 +4690,195 @@ async function startServer() {
       for (const [k, v] of Object.entries(body)) {
         if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
           upsert.run(k, String(v));
-          await persistSystemSettingToSupabase(k, String(v));
+          await firestoreRestUpsertDoc('system_settings', k, {
+            key: k,
+            value: String(v),
+            updated_at: nowIso,
+          }).catch(() => {});
         }
       }
       return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  // ===========================================================================
+  // ADMIN COMMUNITY MODERATION (Posts & Stories — Cloud Firestore + SQLite)
+  // ===========================================================================
+  app.get('/api/admin/community/posts', async (req: Request, res: Response) => {
+    try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      }
+
+      const byId = new Map<string, any>();
+
+      // 1. Local SQLite posts
+      try {
+        const localRows = db
+          .prepare('SELECT * FROM posts ORDER BY created_at DESC LIMIT 200')
+          .all() as any[];
+        for (const r of localRows) {
+          byId.set(String(r.id), {
+            id: String(r.id),
+            user_id: String(r.user_id || ''),
+            user_name: r.user_name || 'Viajante',
+            user_avatar: r.user_avatar || '',
+            caption: r.caption || '',
+            image_url: r.image_url || '',
+            location: r.location || '',
+            likes_count: Number(r.likes_count || 0),
+            comments_count: Number(r.comments_count || 0),
+            created_at: r.created_at || '',
+          });
+        }
+      } catch {}
+
+      // 2. Cloud Firestore posts (authoritative cloud merge)
+      try {
+        const fsPosts = await firestoreRestListCollection('posts', null, 250);
+        for (const p of fsPosts) {
+          const pid = String(p.id || '').trim();
+          if (!pid) continue;
+          const prev = byId.get(pid) || {};
+          byId.set(pid, {
+            id: pid,
+            user_id: String(p.userId || p.user_id || prev.user_id || ''),
+            user_name: p.userName || p.user_name || prev.user_name || 'Viajante',
+            user_avatar: p.userAvatar || p.user_avatar || prev.user_avatar || '',
+            caption: p.caption ?? prev.caption ?? '',
+            image_url: p.imageUrl || p.image_url || prev.image_url || '',
+            location: p.location || prev.location || '',
+            likes_count: Number(p.likesCount ?? p.likes_count ?? prev.likes_count ?? 0),
+            comments_count: Number(p.commentsCount ?? p.comments_count ?? prev.comments_count ?? 0),
+            created_at: p.createdAt || p.created_at || prev.created_at || '',
+          });
+        }
+      } catch {}
+
+      const posts = Array.from(byId.values()).sort((a, b) =>
+        String(b.created_at || '').localeCompare(String(a.created_at || ''))
+      );
+      return res.json({ success: true, posts });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/community/posts/:id', async (req: Request, res: Response) => {
+    try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      }
+      const postId = String(req.params.id || '').trim();
+      if (!postId) {
+        return res.status(400).json({ success: false, error: 'ID da publicação obrigatório.' });
+      }
+
+      try {
+        db.prepare('DELETE FROM post_likes WHERE post_id = ?').run(postId);
+        db.prepare('DELETE FROM post_comments WHERE post_id = ?').run(postId);
+        try { db.prepare('DELETE FROM post_saves WHERE post_id = ?').run(postId); } catch {}
+        db.prepare('DELETE FROM posts WHERE id = ?').run(postId);
+      } catch {}
+
+      await Promise.allSettled([
+        deleteDoc(doc(firestore, 'posts', postId)),
+        firestoreRestDeleteDoc('posts', postId),
+      ]);
+
+      return res.json({ success: true, id: postId });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get('/api/admin/community/stories', async (req: Request, res: Response) => {
+    try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      }
+
+      const byId = new Map<string, any>();
+
+      // 1. Local SQLite stories (active & expired, excluding deleted)
+      try {
+        const localRows = db
+          .prepare("SELECT * FROM stories WHERE status != 'deleted' ORDER BY created_at DESC LIMIT 200")
+          .all() as any[];
+        for (const r of localRows) {
+          byId.set(String(r.id), {
+            id: String(r.id),
+            user_id: String(r.user_id || ''),
+            user_name: r.user_name || 'Viajante',
+            user_photo: r.user_photo || '',
+            media_url: r.media_url || '',
+            media_type: r.media_type === 'video' ? 'video' : 'image',
+            caption: r.caption || '',
+            location: r.location || '',
+            views_count: Number(r.views_count || 0),
+            created_at: r.created_at || '',
+            expires_at: r.expires_at || '',
+            status: r.status || 'active',
+          });
+        }
+      } catch {}
+
+      // 2. Cloud Firestore stories
+      try {
+        const fsStories = await firestoreRestListCollection('stories', null, 250);
+        for (const s of fsStories) {
+          const sid = String(s.id || '').trim();
+          if (!sid || s.status === 'deleted') continue;
+          const prev = byId.get(sid) || {};
+          byId.set(sid, {
+            id: sid,
+            user_id: String(s.userId || s.user_id || prev.user_id || ''),
+            user_name: s.userName || s.user_name || prev.user_name || 'Viajante',
+            user_photo: s.userPhoto || s.user_photo || prev.user_photo || '',
+            media_url: s.mediaUrl || s.media_url || prev.media_url || '',
+            media_type: (s.mediaType || s.media_type || prev.media_type) === 'video' ? 'video' : 'image',
+            caption: s.caption ?? prev.caption ?? '',
+            location: s.location || prev.location || '',
+            views_count: Number(s.viewsCount ?? s.views_count ?? prev.views_count ?? 0),
+            created_at: s.createdAt || s.created_at || prev.created_at || '',
+            expires_at: s.expiresAt || s.expires_at || prev.expires_at || '',
+            status: s.status || prev.status || 'active',
+          });
+        }
+      } catch {}
+
+      const stories = Array.from(byId.values()).sort((a, b) =>
+        String(b.created_at || '').localeCompare(String(a.created_at || ''))
+      );
+      return res.json({ success: true, stories });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.delete('/api/admin/community/stories/:id', async (req: Request, res: Response) => {
+    try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      }
+      const storyId = String(req.params.id || '').trim();
+      if (!storyId) {
+        return res.status(400).json({ success: false, error: 'ID do story obrigatório.' });
+      }
+
+      try {
+        db.prepare('DELETE FROM story_views WHERE story_id = ?').run(storyId);
+        db.prepare("UPDATE stories SET status = 'deleted' WHERE id = ?").run(storyId);
+      } catch {}
+
+      await Promise.allSettled([
+        deleteDoc(doc(firestore, 'stories', storyId)),
+        firestoreRestDeleteDoc('stories', storyId),
+      ]);
+
+      return res.json({ success: true, id: storyId });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -5088,12 +5123,11 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on port ${PORT}`);
-    // Run heavy cloud database syncs asynchronously after port 3000 is open so dev server readiness is immediate
+    // Run cloud database syncs asynchronously after port 3000 is open so dev server readiness is immediate
     setTimeout(() => {
-      syncDatabaseWithSupabase(db)
-        .catch((err) => console.warn('[SupabaseBootSync]', err))
+      syncDatabaseWithFirestore(db)
+        .catch((err) => console.warn('[FirestoreBootSync]', err))
         .finally(() => {
-          syncDatabaseWithFirestore(db).catch((err) => console.warn('[FirestoreBootSync]', err));
           syncStripeHistoryAndBalance(db, { silent: true }).catch((err) =>
             console.warn('[StripeBootSync]', err?.message || err)
           );

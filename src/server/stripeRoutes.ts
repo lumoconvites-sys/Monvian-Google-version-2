@@ -116,16 +116,18 @@ export function registerStripeRoutes(
     const stripeWebhookSecret = await resolveStripeWebhookSecretAsync(db);
 
     try {
-      if (stripeWebhookSecret) {
-        if (!sig) {
-          res.status(400).send('Webhook Error: Missing stripe-signature header');
-          return;
-        }
-        const verifier = stripeClient || new Stripe('sk_test_webhook_verifier');
-        event = verifier.webhooks.constructEvent(rawBody, sig, stripeWebhookSecret);
-      } else {
-        event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+      if (!stripeWebhookSecret) {
+        res.status(503).json({
+          error: 'Webhook Stripe não configurado (STRIPE_WEBHOOK_SECRET ausente no servidor).',
+        });
+        return;
       }
+      if (!sig || !rawBody) {
+        res.status(400).send('Webhook Error: Missing stripe-signature header');
+        return;
+      }
+      const verifier = stripeClient || new Stripe('sk_test_webhook_verifier');
+      event = verifier.webhooks.constructEvent(rawBody, sig, stripeWebhookSecret);
     } catch (err: any) {
       console.error('[Stripe Webhook] Signature verification failed:', err.message);
       res.status(400).send(`Webhook Error: ${err.message}`);

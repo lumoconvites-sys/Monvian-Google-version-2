@@ -59,14 +59,14 @@ export const AdminSpots: React.FC = () => {
       }
       setIsRefreshing(true);
       setError(null);
-      const spotsData = await fetchSpotsFromSupabase({ throwOnError: true });
+      const spotsData = await fetchSpotsFromSupabase({ throwOnError: true, includeInactive: true });
       setSpots(spotsData);
     } catch (err: any) {
-      console.error('[AdminSpots] Erro ao carregar pontos do Supabase:', err);
+      console.error('[AdminSpots] Erro ao carregar pontos:', err);
       if (spots.length === 0) {
-        setError(err?.message || 'Falha ao conectar com o Supabase PostgreSQL.');
+        setError(err?.message || 'Falha ao conectar com o Firebase Cloud Firestore.');
       } else {
-        showToast('Aviso: Não foi possível atualizar os pontos com o Supabase.');
+        showToast('Aviso: Não foi possível atualizar os pontos agora.');
       }
     } finally {
       setLoading(false);
@@ -76,7 +76,7 @@ export const AdminSpots: React.FC = () => {
 
   useEffect(() => {
     fetchSpots(spots.length > 0);
-    // Realtime subscription to live Supabase updates
+    // Live subscription to Firestore spot updates
     const unsubscribe = subscribeToSpotsChanges(() => {
       fetchSpots(true);
     });
@@ -101,7 +101,7 @@ export const AdminSpots: React.FC = () => {
       showToast(newStatus ? 'Ponto ativado no mapa.' : 'Ponto desativado no mapa.');
     } catch (err: any) {
       console.error(err);
-      showToast('Erro ao atualizar status do ponto no Supabase.');
+      showToast('Erro ao atualizar status do ponto.');
     }
   };
 
@@ -110,11 +110,11 @@ export const AdminSpots: React.FC = () => {
     try {
       await deleteSpotFromSupabase(spot.id);
       setSpots((prev) => prev.filter((s) => s.id !== spot.id));
-      showToast('Ponto turístico excluído com sucesso do Supabase.');
+      showToast('Ponto turístico excluído com sucesso.');
     } catch (err: any) {
       console.error(err);
       fetchSpots();
-      showToast(err?.message || 'Erro ao excluir ponto no Supabase.');
+      showToast(err?.message || 'Erro ao excluir ponto.');
     }
   };
 
@@ -193,7 +193,7 @@ export const AdminSpots: React.FC = () => {
             onClick={() => fetchSpots(false)}
             disabled={isRefreshing}
             className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs sm:text-sm font-bold rounded-xl transition-all cursor-pointer"
-            title="Atualizar lista com Supabase"
+            title="Atualizar lista do Firebase"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-500' : ''}`} />
             <span className="hidden sm:inline">Sincronizar</span>

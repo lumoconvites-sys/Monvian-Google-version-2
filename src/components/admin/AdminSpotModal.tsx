@@ -9,7 +9,7 @@ import {
 } from 'lucide-react';
 import { AdminMapPicker } from './AdminMapPicker';
 import { persistSpotToFirestore } from '../../services/firestoreSync';
-import { uploadMediaToSupabaseStorage } from '../../lib/supabase';
+import { uploadMediaToCloudinary } from '../../services/mediaUpload';
 import { saveSpotToSupabase } from '../../services/supabaseSpots';
 import { CAMPOS_SPOTS } from '../../data/spots';
 
@@ -249,15 +249,15 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
     setErrorMsg('');
 
     try {
-      // Optimize to WebP (max 1280px) and upload automatically to Supabase Storage ('monvian-media/spots')
-      const finalUrl = await uploadMediaToSupabaseStorage(file, 'spots', {
+      // Optimize to WebP (max 1280px) and upload via backend Cloudinary proxy
+      const finalUrl = await uploadMediaToCloudinary(file, 'spots', {
         maxDimension: 1280,
         quality: 0.82,
         filename: file.name,
       });
 
       if (!finalUrl) {
-        setErrorMsg('Não foi possível enviar a imagem para o Supabase Storage. Tente novamente.');
+        setErrorMsg('Não foi possível enviar a imagem selecionada. Tente uma imagem menor ou tente novamente.');
         return;
       }
 
@@ -302,6 +302,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
             ? [formData.image]
             : [];
 
+      const preserveStar = Boolean(spotToEdit?.isStar || spotToEdit?.is_star === 1 || spotToEdit?.badge === 'Estrela');
       const payload = {
         ...formData,
         id: spotId,
@@ -322,22 +323,23 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
         priceRange: (formData.price_range || formData.price).trim(),
         mapsUrl: formData.maps_url,
         isActive: formData.is_active === 1,
-        isStar: false,
-        is_star: 0,
-        badge: spotToEdit?.badge === 'Estrela' ? '' : (spotToEdit?.badge || ''),
-        highlighted: false,
+        isStar: preserveStar,
+        is_star: preserveStar ? 1 : 0,
+        badge: spotToEdit?.badge || '',
+        highlighted: Boolean(spotToEdit?.highlighted || preserveStar),
       };
 
-      // Persist directly and authoritatively to SQLite + Supabase PostgreSQL
+      // Persist authoritatively to Backend API (SQLite + Supabase + Cloud Firestore)
       const savedSpot = await saveSpotToSupabase(payload, Boolean(spotToEdit?.id));
 
-      // Best-effort secondary sync to Firestore if configured
+      // Best-effort secondary sync to Firestore client SDK for instant realtime listeners
       try {
         persistSpotToFirestore({
           ...savedSpot,
           gallery: JSON.stringify(finalGallery),
-          is_star: 0,
-          isStar: false,
+          is_star: preserveStar ? 1 : 0,
+          isStar: preserveStar,
+          is_deleted: 0,
         }).catch(() => {});
       } catch {}
 
@@ -492,11 +494,11 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
               </div>
             </div>
 
-            {/* Image & Supabase Storage Upload */}
+            {/* Image & Cloudinary Upload */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider">
-                  Foto Principal (URL ou Upload Supabase Storage)
+                  Foto Principal (URL ou Upload Cloudinary)
                 </label>
                 <input
                   ref={fileInputRef}
@@ -716,7 +718,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                 {saving ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Salvando no Supabase...
+                    Salvando no Firebase...
                   </>
                 ) : (
                   <>

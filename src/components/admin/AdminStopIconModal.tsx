@@ -279,16 +279,19 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
         ? `/api/admin/map-visual-icons/${encodeURIComponent(iconToEdit!.id)}`
         : '/api/admin/map-visual-icons';
 
+      const { getFreshAdminAuthHeaders } = await import('../../utils/adminAuthHeaders');
+      const freshHeaders = await getFreshAdminAuthHeaders();
       const res = await fetch(url, {
         method: isEdit ? 'PUT' : 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...authHeaders,
+          ...freshHeaders,
         },
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success || !data?.icon) {
         throw new Error(data?.error || 'Não foi possível salvar o ícone.');
       }

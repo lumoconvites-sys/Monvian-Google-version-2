@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { uploadMediaToSupabaseStorage } from '../lib/supabase';
+import { uploadMediaToCloudinary } from '../services/mediaUpload';
 import { Spot, Itinerary } from '../types';
 import {
   X,
@@ -597,7 +597,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
     setIsUploading(true);
     setSaveError('');
     try {
-      const publicUrl = await uploadMediaToSupabaseStorage(file, 'avatars', {
+      const publicUrl = await uploadMediaToCloudinary(file, 'avatars', {
         maxDimension: 384,
         quality: 0.82,
         filename: file.name,

@@ -1,0 +1,120 @@
+{
+  "executedAt": "2026-11-28T14:08:45.227Z",
+  "dryRun": false,
+  "totalMigrated": 80,
+  "totalPreservedExisting": 94,
+  "totalConflicts": 0,
+  "totalSkippedSensitive": 1,
+  "collections": [
+    {
+      "collection": "itineraries",
+      "sqliteTotal": 6,
+      "firestoreExistingBefore": 0,
+      "migratedCount": 6,
+      "preservedExistingCount": 0,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "itinerary_categories",
+      "sqliteTotal": 9,
+      "firestoreExistingBefore": 0,
+      "migratedCount": 9,
+      "preservedExistingCount": 0,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "itinerary_days",
+      "sqliteTotal": 9,
+      "firestoreExistingBefore": 0,
+      "migratedCount": 9,
+      "preservedExistingCount": 0,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "itinerary_steps",
+      "sqliteTotal": 24,
+      "firestoreExistingBefore": 0,
+      "migratedCount": 24,
+      "preservedExistingCount": 0,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "platanos_packages",
+      "sqliteTotal": 5,
+      "firestoreExistingBefore": 0,
+      "migratedCount": 5,
+      "preservedExistingCount": 0,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "services",
+      "sqliteTotal": 4,
+      "firestoreExistingBefore": 0,
+      "migratedCount": 4,
+      "preservedExistingCount": 0,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "post_comments",
+      "sqliteTotal": 21,
+      "firestoreExistingBefore": 6,
+      "migratedCount": 21,
+      "preservedExistingCount": 6,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "system_settings",
+      "sqliteTotal": 17,
+      "firestoreExistingBefore": 15,
+      "migratedCount": 2,
+      "preservedExistingCount": 15,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 1,
+      "conflicts": []
+    },
+    {
+      "collection": "spots",
+      "sqliteTotal": 35,
+      "firestoreExistingBefore": 35,
+      "migratedCount": 0,
+      "preservedExistingCount": 35,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "map_visual_icons",
+      "sqliteTotal": 7,
+      "firestoreExistingBefore": 7,
+      "migratedCount": 0,
+      "preservedExistingCount": 7,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    },
+    {
+      "collection": "users",
+      "sqliteTotal": 8,
+      "firestoreExistingBefore": 31,
+      "migratedCount": 0,
+      "preservedExistingCount": 31,
+      "conflictsCount": 0,
+      "skippedSensitiveCount": 0,
+      "conflicts": []
+    }
+  ]
+}

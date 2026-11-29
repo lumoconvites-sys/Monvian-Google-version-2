@@ -1,0 +1,73 @@
+{
+  "name": "projects/inspired-nirvana-5dtd0/databases/ai-studio-monvian-57f74cb5-b162-47d6-acac-3774c885a8c4/documents/host_profiles/visitante@monvians.app",
+  "fields": {
+    "phone": {
+      "stringValue": "(12) 99733-1101"
+    },
+    "user_email": {
+      "stringValue": "visitante@monvians.app"
+    },
+    "cpf_masked": {
+      "stringValue": "***.602.958-**"
+    },
+    "contact_email": {
+      "stringValue": "dnexos2506@gmail.comm"
+    },
+    "stripe_onboarding_status": {
+      "stringValue": "pending_verification"
+    },
+    "full_name": {
+      "stringValue": "melo mario"
+    },
+    "updated_at": {
+      "stringValue": "2026-10-21T20:25:30.817Z"
+    },
+    "onboarding_completed": {
+      "integerValue": "1"
+    },
+    "complement": {
+      "stringValue": "dois"
+    },
+    "cpf_hash": {
+      "stringValue": "14e2fae641e39c779cef977ccc3fe186d0e0435b3dd482903b1e088d49f372d1"
+    },
+    "current_step": {
+      "integerValue": "3"
+    },
+    "city": {
+      "stringValue": "Campos do Jordão"
+    },
+    "completed_at": {
+      "stringValue": "2026-10-21T20:25:30.816Z"
+    },
+    "cep": {
+      "stringValue": "12470-520"
+    },
+    "neighborhood": {
+      "stringValue": "Branca Nuvens"
+    },
+    "birth_date": {
+      "stringValue": "25/06/1970"
+    },
+    "number": {
+      "stringValue": "1240"
+    },
+    "street": {
+      "stringValue": "Rua Nevoeiro"
+    },
+    "status": {
+      "stringValue": "completed"
+    },
+    "state": {
+      "stringValue": "SP"
+    },
+    "user_id": {
+      "integerValue": "74"
+    },
+    "referral_code": {
+      "stringValue": "visitant74"
+    }
+  },
+  "createTime": "2026-10-17T16:16:00.982665Z",
+  "updateTime": "2026-10-21T20:25:30.885643Z"
+}

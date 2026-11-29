@@ -5,6 +5,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { firestore } from '../services/firestoreSync.ts';
 import { doc, setDoc, deleteDoc, getDoc, updateDoc, increment } from 'firebase/firestore';
+import { uploadBase64ToCloudinary } from './cloudinaryService.ts';
 
 export interface PostEntity {
   id: string;
@@ -1144,41 +1145,47 @@ export function registerSocialRoutes(app: Express, db: SqliteDatabase) {
 
   /**
    * POST /api/posts/upload
-   * Handle image upload (base64 data URL)
+   * Persistent media upload via Cloudinary (zero ephemeral disk writes, zero Base64 DB writes)
    */
-  app.post('/api/posts/upload', (req: Request, res: Response) => {
+  app.post('/api/posts/upload', async (req: Request, res: Response) => {
     try {
-      const { dataUrl } = req.body;
+      const hasSessionHeader =
+        Boolean(req.headers.authorization) ||
+        Boolean((req.headers.cookie || '').includes('monvian_session='));
+      if (!hasSessionHeader) {
+        res.status(401).json({ success: false, error: 'Autenticação necessária para enviar imagem.' });
+        return;
+      }
+
+      const { dataUrl } = req.body || {};
       if (!dataUrl || typeof dataUrl !== 'string') {
         res.status(400).json({ success: false, error: 'Dados da imagem não fornecidos' });
         return;
       }
 
-      // Check format: data:image/jpeg;base64,...
-      const match = dataUrl.match(/^data:image\/([a-zA-Z0-9]+);base64,(.+)$/);
-      if (!match) {
-        res.status(400).json({ success: false, error: 'Formato de imagem inválido' });
-        return;
-      }
+      const uploaded = await uploadBase64ToCloudinary({
+        base64Data: dataUrl,
+        folder: 'posts',
+      });
 
-      const extension = match[1] === 'jpeg' ? 'jpg' : match[1];
-      const base64Data = match[2];
-      const buffer = Buffer.from(base64Data, 'base64');
-
-      const filename = `post-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
-      const uploadsDir = path.resolve(process.cwd(), 'public', 'uploads');
-      if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
-      }
-
-      const filePath = path.join(uploadsDir, filename);
-      fs.writeFileSync(filePath, buffer);
-
-      const publicUrl = `/uploads/${filename}`;
-      res.json({ success: true, imageUrl: publicUrl });
+      res.json({
+        success: true,
+        imageUrl: uploaded.secureUrl,
+        publicId: uploaded.publicId,
+        storage: 'cloudinary',
+      });
     } catch (err: any) {
-      console.error('[SocialRoutes] Error uploading image:', err);
-      res.status(500).json({ success: false, error: 'Erro ao processar imagem' });
+      const statusCode =
+        typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 500;
+      console.error('[SocialRoutes] Error uploading image to Cloudinary:', err?.message || err);
+      res.status(statusCode).json({
+        success: false,
+        code: err?.code || 'UPLOAD_FAILED',
+        missingVars: err?.missingVars,
+        error: err?.message || 'Erro ao enviar imagem para Cloudinary.',
+      });
     }
   });
 

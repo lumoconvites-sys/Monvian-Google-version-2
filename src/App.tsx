@@ -66,7 +66,6 @@ import type { SignupIntroStage } from './components/SignupIntroSequence';
 import { IOSInteractiveBackSystem } from './components/IOSInteractiveBackSystem';
 import { useIOSBackEntry, iosNavigationManager } from './services/iosNavigationManager';
 import { auth, signOut, setCachedAccessToken, waitForFirebaseAuthUser, getFreshFirebaseIdToken } from './lib/firebase';
-import { supabase } from './lib/supabase';
 import {
   savePersistentSession,
   loadPersistentSession,
@@ -807,7 +806,7 @@ export default function App() {
     iosNavigationManager.resetAll();
     window.dispatchEvent(new CustomEvent('monvian:user_logged_out'));
 
-    // 3. Revoke token on backend, sign out Firebase & Supabase, and clear IndexedDB asynchronously
+    // 3. Revoke token on backend, sign out Firebase, and clear IndexedDB asynchronously
     void Promise.allSettled([
       fetch('/api/auth/logout', {
         method: 'POST',
@@ -819,7 +818,6 @@ export default function App() {
         },
         body: JSON.stringify({ token: token || undefined }),
       }),
-      supabase ? supabase.auth.signOut() : Promise.resolve(),
       signOut(auth),
       clearPersistentSession({ preserveManualLogoutFlag: shouldRedirectToLogin }),
     ]);
@@ -941,39 +939,7 @@ export default function App() {
         if (manualLogoutRef.current) return null;
       }
 
-      // 1. Try official Supabase Auth (backed by IndexedDB adapter + automatic refresh_token renewal)
-      if (supabase) {
-        try {
-          const { data: sessionData } = await supabase.auth.getSession();
-          let supaAccessToken = sessionData?.session?.access_token || null;
-
-          if (sessionData?.session?.expires_at && sessionData.session.expires_at * 1000 < Date.now() + 60_000) {
-            try {
-              const { data: refreshed } = await supabase.auth.refreshSession();
-              if (refreshed?.session?.access_token) {
-                supaAccessToken = refreshed.session.access_token;
-              }
-            } catch {}
-          }
-
-          if (supaAccessToken) {
-            const syncRes = await fetch('/api/auth/supabase-sync', {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ access_token: supaAccessToken }),
-            });
-            if (syncRes.ok) {
-              const syncData = await syncRes.json();
-              if (syncData?.success && syncData?.token && syncData?.user) {
-                return { token: syncData.token, user: syncData.user };
-              }
-            }
-          }
-        } catch {}
-      }
-
-      // 2. Try official Firebase Auth IndexedDB persistence (waits cleanly for hydration)
+      // Try official Firebase Auth IndexedDB persistence (waits cleanly for hydration)
       try {
         const fbUser = await waitForFirebaseAuthUser(2500);
         if (fbUser?.email && !manualLogoutRef.current) {
@@ -1110,33 +1076,6 @@ export default function App() {
 
     bootstrapSession();
 
-    // Single coordinated Supabase auth state listener (handles silent refresh updates without duplicate listeners)
-    const supaSub = supabase
-      ? supabase.auth.onAuthStateChange((event: string, session: any) => {
-          if (!isMounted || manualLogoutRef.current) return;
-          if (event === 'TOKEN_REFRESHED' && session?.access_token) {
-            // Backend persistent token remains active; optionally refresh backend mirror silently if token missing
-            loadPersistentSession().then((curr) => {
-              if (!curr?.token && session?.access_token && isMounted && !manualLogoutRef.current) {
-                fetch('/api/auth/supabase-sync', {
-                  method: 'POST',
-                  credentials: 'include',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ access_token: session.access_token }),
-                })
-                  .then((r) => (r.ok ? r.json() : null))
-                  .then((d) => {
-                    if (d?.success && d?.token && d?.user && isMounted && !manualLogoutRef.current) {
-                      applyAuthenticatedUser(d.token, d.user);
-                    }
-                  })
-                  .catch(() => {});
-              }
-            });
-          }
-        })
-      : null;
-
     const handleUserUpdated = (e: any) => {
       if (e?.detail && isMounted && !manualLogoutRef.current) {
         const activeToken = localStorage.getItem('monvian_token');
@@ -1154,7 +1093,6 @@ export default function App() {
 
     return () => {
       isMounted = false;
-      supaSub?.data?.subscription?.unsubscribe?.();
       window.removeEventListener('monvian:user_updated', handleUserUpdated);
     };
   }, [performFullLogout]);

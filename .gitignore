@@ -22,4 +22,8 @@ ios/DerivedData/
 *.xcuserstate
 xcuserdata/
 
-
+# Raw database dumps (keep photo-inventory.json tracked for Cloudinary recovery)
+backups/**/firestore-backup.json
+backups/**/sqlite-backup.json
+backups/**/firestore-snapshot.json
+public/uploads/

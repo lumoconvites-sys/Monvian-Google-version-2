@@ -4,6 +4,7 @@ import {
   doc, 
   setDoc, 
   getDoc, 
+  getDocFromServer,
   getDocs, 
   collection, 
   deleteDoc,
@@ -12,12 +13,77 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
-import { supabase } from '../lib/supabase.ts';
+import { auth } from '../lib/firebase.ts';
 
 // Initialize Firebase singleton for server sync
 const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 const dbId = (firebaseConfig as any).firestoreDatabaseId;
 export const firestore = dbId ? getFirestore(firebaseApp, dbId) : getFirestore(firebaseApp);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const currentUser = typeof window !== 'undefined' ? auth?.currentUser : null;
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: currentUser?.uid ?? null,
+      email: currentUser?.email ?? null,
+      emailVerified: currentUser?.emailVerified ?? null,
+      isAnonymous: currentUser?.isAnonymous ?? null,
+      tenantId: currentUser?.tenantId ?? null,
+      providerInfo:
+        currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  if (typeof window === 'undefined') return;
+  try {
+    await getDocFromServer(doc(firestore, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
 
 let firestoreAvailable: boolean | null = null;
 
@@ -183,41 +249,10 @@ export interface FirestoreEvent {
 export async function persistUserToFirestore(user: FirestoreUser): Promise<void> {
   if (!user.email) return;
   const cleanEmail = user.email.trim().toLowerCase();
-  const isAdmin = ['empresariomario@gmail.com', 'marioempresario@gmail.com', 'marioyesk@gmail.com'].includes(cleanEmail) || user.role === 'admin';
-
-  if (supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(
-          supabase.from('users').upsert(
-            {
-              name: user.name || cleanEmail.split('@')[0],
-              username: user.username || cleanEmail.split('@')[0],
-              username_normalized: (user.username_normalized || user.username || cleanEmail.split('@')[0]).toLowerCase(),
-              bio: user.bio || '',
-              email: cleanEmail,
-              whatsapp: user.whatsapp || cleanEmail,
-              password_hash: user.password_hash || '',
-              role: isAdmin ? 'admin' : 'user',
-              avatar_url: user.avatar_url || '/fotoperfil.png',
-              visits_count: user.visits_count || 1,
-              is_banned: user.is_banned || 0,
-              snow_enabled: user.snow_enabled || 0,
-              theme: user.theme || 'dark',
-              high_contrast: user.high_contrast || 0,
-              onboarding_completed: user.onboarding_completed !== undefined ? user.onboarding_completed : 1,
-              onboarding_step: user.onboarding_step || 1,
-              last_access: user.last_access || new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'email' }
-          )
-        ),
-        2500,
-        null
-      );
-    } catch {}
-  }
+  const isAdmin =
+    ['lumoconvites@gmail.com', 'empresariomario@gmail.com', 'marioempresario@gmail.com', 'marioyesk@gmail.com'].includes(
+      cleanEmail
+    ) || user.role === 'admin';
 
   try {
     const userRef = doc(firestore, 'users', cleanEmail);
@@ -578,28 +613,17 @@ export async function markWelcomeCardSeen(cleanEmail: string, token?: string): P
       );
     } catch {}
   }
-
-  // 3. Update Supabase table
-  if (email && supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(supabase.from('users').update({ welcome_card_seen: 1 }).eq('email', email)),
-        2500,
-        null
-      );
-    } catch {}
-  }
 }
 
 /**
  * Permanently registers that the post-onboarding 3D globe cinematic intro was completed by the authenticated user.
- * Syncs to SQLite server API, Firestore, and Supabase.
+ * Syncs to backend API and Cloud Firestore.
  */
 export async function markGlobeIntroSeen(cleanEmail: string, token?: string): Promise<void> {
   const email = (cleanEmail || '').trim().toLowerCase();
   if (!email && !token) return;
 
-  // 1. Update SQLite via backend endpoint
+  // 1. Update backend endpoint
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     const savedToken = token || localStorage.getItem('monvian_token');
@@ -624,22 +648,11 @@ export async function markGlobeIntroSeen(cleanEmail: string, token?: string): Pr
       );
     } catch {}
   }
-
-  // 3. Update Supabase table
-  if (email && supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(supabase.from('users').update({ globe_intro_seen: 1 }).eq('email', email)),
-        2500,
-        null
-      );
-    } catch {}
-  }
 }
 
 /**
  * Persists the interactive map onboarding tutorial status ('completed' | 'skipped')
- * strictly bound to the authenticated user across SQLite API, Cloud Firestore, and Supabase.
+ * strictly bound to the authenticated user across backend API and Cloud Firestore.
  */
 export async function updateMapTutorialStatusInDb(
   status: 'completed' | 'skipped',
@@ -651,7 +664,7 @@ export async function updateMapTutorialStatusInDb(
   const nowIso = new Date().toISOString();
   let updatedServerUser: any = null;
 
-  // 1. Update authoritative backend SQLite + session-authenticated user record
+  // 1. Update authoritative backend session-authenticated user record
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     const savedToken =
@@ -687,22 +700,6 @@ export async function updateMapTutorialStatusInDb(
             updated_at: nowIso,
           },
           { merge: true }
-        ),
-        2500,
-        null
-      );
-    } catch {}
-  }
-
-  // 3. Best-effort Supabase table update scoped to user email
-  if (email && supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(
-          supabase
-            .from('users')
-            .update({ map_tutorial_status: nextStatus, map_tutorial_updated_at: nowIso })
-            .eq('email', email)
         ),
         2500,
         null
@@ -896,33 +893,19 @@ export async function getUserFromFirestore(email: string): Promise<FirestoreUser
   if (!email) return null;
   const cleanEmail = email.trim().toLowerCase();
 
-  if (supabase) {
-    try {
-      const res: any = await withTimeout(
-        Promise.resolve(
-          supabase
-            .from('users')
-            .select('*')
-            .or(`email.ilike.${cleanEmail},username_normalized.eq.${cleanEmail},whatsapp.ilike.${cleanEmail}`)
-            .limit(1)
-            .maybeSingle()
-        ),
-        2500,
-        null
-      );
-      if (res?.data) {
-        return res.data as FirestoreUser;
-      }
-    } catch {}
-  }
-
+  // Primary: Cloud Firestore
   try {
     const userRef = doc(firestore, 'users', cleanEmail);
     const snap = await withTimeout(getDoc(userRef), 2500, null as any);
     if (snap && snap.exists && snap.exists()) {
       return snap.data() as FirestoreUser;
     }
-  } catch (err: any) {}
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.GET, `users/${cleanEmail}`);
+    }
+  }
+
   return null;
 }
 
@@ -965,86 +948,79 @@ export async function deleteSessionFromFirestore(token: string): Promise<void> {
 
 export async function persistSpotToFirestore(spot: FirestoreSpot | any): Promise<void> {
   if (!spot?.id) return;
-  if (supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(
-          supabase.from('spots').upsert(
-            {
-              id: String(spot.id),
-              name: String(spot.name || ''),
-              short_name: spot.short_name || spot.shortName || spot.name || '',
-              tag_label: spot.tag_label || spot.tagLabel || spot.name || '',
-              category: spot.category || 'attractions',
-              category_label: spot.category_label || spot.categoryLabel || spot.category || 'Atrações',
-              lat: Number(spot.lat ?? -22.7192),
-              lng: Number(spot.lng ?? -45.5673),
-              image: spot.image || '',
-              gallery: typeof spot.gallery === 'string' ? spot.gallery : JSON.stringify(spot.gallery || []),
-              description: spot.description || '',
-              tourist_tip: spot.tourist_tip || spot.touristTip || '',
-              rating: Number(spot.rating ?? 4.8),
-              review_count: Number(spot.review_count ?? spot.reviewCount ?? 100),
-              hours: spot.hours || '',
-              address: spot.address || 'Campos do Jordão, SP',
-              price_range: spot.price_range || spot.priceRange || '$$',
-              maps_url: spot.maps_url || spot.mapsUrl || '',
-              is_active: spot.is_active !== undefined ? Number(spot.is_active) : spot.isActive === false ? 0 : 1,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'id' }
-          )
-        ),
-        3000,
-        null
-      );
-    } catch {}
-  }
   try {
-    const spotRef = doc(firestore, 'spots', spot.id);
-    await withTimeout(setDoc(spotRef, {
-      ...spot,
-      updated_at: new Date().toISOString()
-    }, { merge: true }), 3000, null);
+    const spotRef = doc(firestore, 'spots', String(spot.id));
+    await withTimeout(
+      setDoc(
+        spotRef,
+        {
+          ...spot,
+          id: String(spot.id),
+          updated_at: new Date().toISOString(),
+        },
+        { merge: true }
+      ),
+      3500,
+      null
+    );
   } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, `spots/${spot.id}`);
+    }
     console.warn('[FirestoreSync] Failed to persist spot:', spot.id, err?.message);
   }
 }
 
 export async function deleteSpotFromFirestore(spotId: string): Promise<void> {
   if (!spotId) return;
-  if (supabase) {
-    try {
-      await withTimeout(Promise.resolve(supabase.from('spots').delete().eq('id', spotId)), 3000, null);
-    } catch {}
-  }
   try {
     const spotRef = doc(firestore, 'spots', spotId);
-    await withTimeout(deleteDoc(spotRef), 3000, null);
+    await withTimeout(deleteDoc(spotRef), 3500, null);
   } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.DELETE, `spots/${spotId}`);
+    }
     console.warn('[FirestoreSync] Failed to delete spot from Firestore:', spotId, err?.message);
   }
 }
 
 export async function fetchCloudSpots(): Promise<any[]> {
-  if (supabase) {
-    try {
-      const res: any = await withTimeout(
-        Promise.resolve(supabase.from('spots').select('*').order('name', { ascending: true })),
-        3500,
-        null
-      );
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {}
-  }
+  // Cloud Firestore is the primary source of truth
   try {
     const spotsSnap = await withTimeout(getDocs(collection(firestore, 'spots')), 3500, null as any);
-    if (!spotsSnap || spotsSnap.empty) return [];
-    return spotsSnap.docs.map((d: any) => d.data());
+    if (spotsSnap && !spotsSnap.empty) {
+      return spotsSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+    }
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.LIST, 'spots');
+    }
+  }
+  return [];
+}
+
+export function subscribeToSpotsInFirestore(onUpdate: () => void): () => void {
+  try {
+    let initialized = false;
+    return onSnapshot(
+      collection(firestore, 'spots'),
+      () => {
+        if (!initialized) {
+          initialized = true;
+          return;
+        }
+        onUpdate();
+      },
+      (err) => {
+        if (err?.code === 'permission-denied') {
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'spots');
+          } catch {}
+        }
+      }
+    );
   } catch {
-    return [];
+    return () => {};
   }
 }
 
@@ -1068,27 +1044,6 @@ export async function persistMapVisualIconToFirestore(icon: FirestoreMapVisualIc
     updated_at: nowIso,
   };
 
-  if (supabase) {
-    try {
-      const res: any = await withTimeout(
-        Promise.resolve(
-          supabase.from('map_visual_icons').upsert(normalizedDoc, { onConflict: 'id' })
-        ),
-        3000,
-        null
-      );
-      if (res?.error) {
-        const { name: _omit, ...withoutName } = normalizedDoc;
-        await withTimeout(
-          Promise.resolve(
-            supabase.from('map_visual_icons').upsert(withoutName, { onConflict: 'id' })
-          ),
-          3000,
-          null
-        );
-      }
-    } catch {}
-  }
   try {
     const iconRef = doc(firestore, 'map_visual_icons', normalizedDoc.id);
     await withTimeout(setDoc(iconRef, normalizedDoc, { merge: true }), 3000, null);
@@ -1099,11 +1054,6 @@ export async function persistMapVisualIconToFirestore(icon: FirestoreMapVisualIc
 
 export async function deleteMapVisualIconFromFirestore(iconId: string): Promise<void> {
   if (!iconId) return;
-  if (supabase) {
-    try {
-      await withTimeout(Promise.resolve(supabase.from('map_visual_icons').delete().eq('id', iconId)), 3000, null);
-    } catch {}
-  }
   try {
     const iconRef = doc(firestore, 'map_visual_icons', iconId);
     await withTimeout(deleteDoc(iconRef), 3000, null);
@@ -1121,19 +1071,6 @@ export async function fetchCloudMapVisualIcons(): Promise<FirestoreMapVisualIcon
         .filter((i: any) => i && i.id && Number.isFinite(Number(i.latitude)) && Number.isFinite(Number(i.longitude)));
     }
   } catch {}
-
-  if (supabase) {
-    try {
-      const res: any = await withTimeout(
-        Promise.resolve(supabase.from('map_visual_icons').select('*')),
-        3500,
-        null
-      );
-      if (res?.data && Array.isArray(res.data) && res.data.length > 0) {
-        return res.data;
-      }
-    } catch {}
-  }
   return [];
 }
 
@@ -1175,20 +1112,6 @@ export function subscribeToMapVisualIcons(
 
 export async function persistSystemSettingToFirestore(key: string, value: string): Promise<void> {
   if (!key) return;
-  if (supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(
-          supabase.from('system_settings').upsert(
-            { key, value: String(value), updated_at: new Date().toISOString() },
-            { onConflict: 'key' }
-          )
-        ),
-        2500,
-        null
-      );
-    } catch {}
-  }
   try {
     const settingRef = doc(firestore, 'system_settings', key);
     await withTimeout(setDoc(settingRef, {
@@ -1207,33 +1130,6 @@ export async function persistSystemSettingToFirestore(key: string, value: string
 
 export async function persistEventToFirestore(event: FirestoreEvent): Promise<void> {
   if (!event.id) return;
-  if (supabase) {
-    try {
-      await withTimeout(
-        Promise.resolve(
-          supabase.from('events').upsert(
-            {
-              id: event.id,
-              name: event.name,
-              description: event.description || '',
-              image: event.image || '',
-              category: event.category || 'Música & Cultura',
-              date: event.date || '',
-              time: event.time || '',
-              address: event.address || 'Campos do Jordão, SP',
-              lat: Number(event.lat ?? -22.7192),
-              lng: Number(event.lng ?? -45.5673),
-              status: event.status || 'active',
-              highlighted: event.highlighted ? 1 : 0,
-            },
-            { onConflict: 'id' }
-          )
-        ),
-        2500,
-        null
-      );
-    } catch {}
-  }
   try {
     const eventRef = doc(firestore, 'events', event.id);
     await withTimeout(setDoc(eventRef, {
@@ -1247,11 +1143,6 @@ export async function persistEventToFirestore(event: FirestoreEvent): Promise<vo
 
 export async function deleteEventFromFirestore(eventId: string): Promise<void> {
   if (!eventId) return;
-  if (supabase) {
-    try {
-      await withTimeout(Promise.resolve(supabase.from('events').delete().eq('id', eventId)), 2500, null);
-    } catch {}
-  }
   try {
     const eventRef = doc(firestore, 'events', eventId);
     await withTimeout(deleteDoc(eventRef), 3000, null);
@@ -1262,7 +1153,12 @@ export async function deleteEventFromFirestore(eventId: string): Promise<void> {
 // FULL BIDIRECTIONAL REPLICATION ON SERVER BOOT
 // ----------------------------------------------------
 
-const PRIMARY_ADMIN_EMAILS = ['empresariomario@gmail.com', 'marioempresario@gmail.com', 'marioyesk@gmail.com'];
+const PRIMARY_ADMIN_EMAILS = [
+  'lumoconvites@gmail.com',
+  'empresariomario@gmail.com',
+  'marioempresario@gmail.com',
+  'marioyesk@gmail.com',
+];
 
 export function isPrimaryAdmin(email?: string | null): boolean {
   if (!email) return false;
@@ -2230,7 +2126,120 @@ export async function deleteUserItineraryFromFirestore(itineraryId: string): Pro
   if (!itineraryId) return;
   try {
     await withTimeout(deleteDoc(doc(firestore, 'user_itineraries', String(itineraryId))), 2500, null);
-  } catch {}
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.DELETE, `user_itineraries/${itineraryId}`);
+    }
+  }
 }
+
+// ----------------------------------------------------
+// CURATED ITINERARIES & CATEGORIES (FIRESTORE PRIMARY)
+// ----------------------------------------------------
+
+export async function fetchItineraryCategoriesFromFirestore(): Promise<any[]> {
+  try {
+    const snap = await withTimeout(getDocs(collection(firestore, 'itinerary_categories')), 3500, null as any);
+    if (!snap || snap.empty) return [];
+    return snap.docs
+      .map((d: any) => ({ id: d.id, ...d.data() }))
+      .sort((a: any, b: any) => Number(a.sort_order ?? a.sortOrder ?? 0) - Number(b.sort_order ?? b.sortOrder ?? 0));
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.LIST, 'itinerary_categories');
+    }
+    return [];
+  }
+}
+
+export async function fetchCuratedItinerariesFromFirestore(): Promise<{
+  itineraries: any[];
+  days: any[];
+  steps: any[];
+  spots: any[];
+}> {
+  try {
+    const [itinsSnap, daysSnap, stepsSnap, spotsSnap] = await Promise.all([
+      withTimeout(getDocs(collection(firestore, 'itineraries')), 4000, null as any),
+      withTimeout(getDocs(collection(firestore, 'itinerary_days')), 4000, null as any),
+      withTimeout(getDocs(collection(firestore, 'itinerary_steps')), 4000, null as any),
+      withTimeout(getDocs(collection(firestore, 'spots')), 4000, null as any),
+    ]);
+    return {
+      itineraries: itinsSnap && !itinsSnap.empty ? itinsSnap.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [],
+      days: daysSnap && !daysSnap.empty ? daysSnap.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [],
+      steps: stepsSnap && !stepsSnap.empty ? stepsSnap.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [],
+      spots: spotsSnap && !spotsSnap.empty ? spotsSnap.docs.map((d: any) => ({ id: d.id, ...d.data() })) : [],
+    };
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.LIST, 'itineraries');
+    }
+    return { itineraries: [], days: [], steps: [], spots: [] };
+  }
+}
+
+export async function persistCuratedItineraryToFirestore(
+  itineraryRow: Record<string, any>,
+  daysRows: Record<string, any>[],
+  stepsRows: Record<string, any>[]
+): Promise<void> {
+  const itinId = String(itineraryRow.id || '').trim();
+  if (!itinId) return;
+  try {
+    await setDoc(doc(firestore, 'itineraries', itinId), { ...itineraryRow, id: itinId }, { merge: true });
+    for (const dayRow of daysRows) {
+      if (!dayRow?.id) continue;
+      await setDoc(doc(firestore, 'itinerary_days', String(dayRow.id)), dayRow, { merge: true });
+    }
+    for (const stepRow of stepsRows) {
+      if (!stepRow?.id) continue;
+      await setDoc(doc(firestore, 'itinerary_steps', String(stepRow.id)), stepRow, { merge: true });
+    }
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.WRITE, `itineraries/${itinId}`);
+    }
+    throw err;
+  }
+}
+
+export async function deleteCuratedItineraryFromFirestore(itineraryId: string): Promise<void> {
+  if (!itineraryId) return;
+  try {
+    await deleteDoc(doc(firestore, 'itineraries', itineraryId));
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      handleFirestoreError(err, OperationType.DELETE, `itineraries/${itineraryId}`);
+    }
+    throw err;
+  }
+}
+
+export function subscribeToItinerariesInFirestore(onUpdate: () => void): () => void {
+  try {
+    let initialized = false;
+    return onSnapshot(
+      collection(firestore, 'itineraries'),
+      () => {
+        if (!initialized) {
+          initialized = true;
+          return;
+        }
+        onUpdate();
+      },
+      (err) => {
+        if (err?.code === 'permission-denied') {
+          try {
+            handleFirestoreError(err, OperationType.LIST, 'itineraries');
+          } catch {}
+        }
+      }
+    );
+  } catch {
+    return () => {};
+  }
+}
+
 
 

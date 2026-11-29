@@ -27,6 +27,7 @@ import {
 import { IOSSwitch } from '../IOSSwitch';
 import { AdminStopIconModal, LucideSymbolGlyph } from './AdminStopIconModal';
 import { ADMIN_CARD_STYLE, ADMIN_MOTION_EASE } from './adminTheme';
+import { getFreshAdminAuthHeaders } from '../../utils/adminAuthHeaders';
 
 interface AdminStopIconsProps {
   currentUser?: any;
@@ -95,8 +96,12 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
       if (!background) setLoading(true);
       setIsRefreshing(true);
       try {
+        const freshHeaders = await getFreshAdminAuthHeaders(currentUser);
         const [apiRes, cloudRes] = await Promise.allSettled([
-          fetch('/api/admin/map-visual-icons', { headers: authHeaders }).then(async (res) => {
+          fetch(`/api/admin/map-visual-icons?_t=${Date.now()}`, {
+            cache: 'no-store',
+            headers: { ...authHeaders, ...freshHeaders },
+          }).then(async (res) => {
             const data = await res.json();
             if (res.ok && data?.success && Array.isArray(data.icons)) {
               return data.icons as MapVisualIcon[];
@@ -123,7 +128,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
         setIsRefreshing(false);
       }
     },
-    [authHeaders, mergeStopIconLists]
+    [authHeaders, currentUser, mergeStopIconLists]
   );
 
   useEffect(() => {
@@ -193,11 +198,12 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
     );
 
     try {
+      const freshHeaders = await getFreshAdminAuthHeaders(currentUser);
       const res = await fetch(
         `/api/admin/map-visual-icons/${encodeURIComponent(item.id)}/toggle-active`,
         {
           method: 'PATCH',
-          headers: authHeaders,
+          headers: { ...authHeaders, ...freshHeaders },
         }
       );
       const data = await res.json();
@@ -233,11 +239,12 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
     );
 
     try {
+      const freshHeaders = await getFreshAdminAuthHeaders(currentUser);
       const res = await fetch(
         `/api/admin/map-visual-icons/${encodeURIComponent(item.id)}`,
         {
           method: 'DELETE',
-          headers: authHeaders,
+          headers: { ...authHeaders, ...freshHeaders },
         }
       );
       const data = await res.json();

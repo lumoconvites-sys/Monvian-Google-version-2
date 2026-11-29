@@ -15,6 +15,7 @@ import {
   ChevronDown,
   LogOut,
   User as UserIcon,
+  ShieldCheck,
 } from 'lucide-react';
 import { useIOSBackEntry } from '../../services/iosNavigationManager';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
@@ -43,6 +44,9 @@ const AdminPlatanos = lazyWithRetry(() =>
 const AdminStopIcons = lazyWithRetry(() =>
   import('./AdminStopIcons').then((m) => ({ default: m.AdminStopIcons }))
 );
+const AdminModeration = lazyWithRetry(() =>
+  import('./AdminModeration').then((m) => ({ default: m.AdminModeration }))
+);
 import {
   ADMIN_COLORS,
   ADMIN_MOTION_EASE,
@@ -70,6 +74,7 @@ const NAV_ITEMS: NavItemDef[] = [
   { id: 'platanos', label: 'Plátanos & Stripe', icon: Leaf },
   { id: 'services', label: 'Locais e Serviços', icon: Store },
   { id: 'users', label: 'Usuários & Comunidade', icon: Users },
+  { id: 'moderation', label: 'Moderação (Posts & Stories)', icon: ShieldCheck },
   { id: 'settings', label: 'Configurações', icon: Settings },
 ];
 
@@ -575,6 +580,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                   {activeTab === 'platanos' && <AdminPlatanos currentUser={currentUser} />}
                   {activeTab === 'services' && <AdminServices />}
                   {activeTab === 'users' && <AdminUsers />}
+                  {activeTab === 'moderation' && <AdminModeration />}
                   {activeTab === 'settings' && <AdminSettings />}
                 </motion.div>
               </AnimatePresence>

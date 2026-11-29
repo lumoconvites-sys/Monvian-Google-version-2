@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion, useDragControls } from 'motion/react';
-import { uploadMediaToSupabaseStorage } from '../../lib/supabase';
+import { uploadMediaToCloudinary } from '../../services/mediaUpload';
 import {
   X,
   Plus,
@@ -332,7 +332,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
     }
   };
 
-  // Automated WebP optimization + upload to Supabase Storage ('monvian-media/itineraries')
+  // Automated WebP optimization + upload via backend Cloudinary proxy
   const handleCoverFileUpload = async (file: File) => {
     if (!file.type.startsWith('image/')) {
       setCoverUploadError('Por favor, selecione um arquivo de imagem válido (JPG, PNG, WEBP).');
@@ -341,13 +341,13 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
     setIsUploadingCover(true);
     setCoverUploadError('');
     try {
-      const publicUrl = await uploadMediaToSupabaseStorage(file, 'itineraries', {
+      const publicUrl = await uploadMediaToCloudinary(file, 'itineraries', {
         maxDimension: 1280,
         quality: 0.82,
         filename: file.name,
       });
       if (!publicUrl) {
-        throw new Error('Não foi possível enviar a imagem para o Supabase Storage. Tente novamente.');
+        throw new Error('Não foi possível enviar a imagem para o Cloudinary. Tente novamente.');
       }
       setCoverImage(publicUrl);
     } catch (err: any) {
@@ -363,13 +363,13 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
 
     const target = { ...uploadingStepIdx };
     try {
-      const publicUrl = await uploadMediaToSupabaseStorage(file, 'itineraries', {
+      const publicUrl = await uploadMediaToCloudinary(file, 'itineraries', {
         maxDimension: 1280,
         quality: 0.82,
         filename: file.name,
       });
       if (!publicUrl) {
-        setCoverUploadError('Não foi possível enviar a imagem da etapa para o Supabase Storage.');
+        setCoverUploadError('Não foi possível enviar a imagem da etapa para o Cloudinary.');
         return;
       }
       updateStepField(target.dayIdx, target.stepIdx, 'customImage', publicUrl);
@@ -565,7 +565,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
         id: itineraryToEdit?.id,
       };
 
-      // 1. Persist directly and authoritatively to Supabase PostgreSQL (Single Source of Truth)
+      // 1. Persist directly and authoritatively to Cloud Firestore
       await saveItineraryToSupabase(fullPayload, Boolean(itineraryToEdit?.id));
 
       try {
@@ -579,8 +579,8 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
       onSaved();
       onClose();
     } catch (err: any) {
-      console.error('Error saving itinerary to Supabase:', err);
-      setErrorMsg(err.message || 'Erro ao salvar roteiro no Supabase.');
+      console.error('Error saving itinerary to Firebase:', err);
+      setErrorMsg(err.message || 'Erro ao salvar roteiro no Firebase.');
     } finally {
       setIsSubmitting(false);
     }

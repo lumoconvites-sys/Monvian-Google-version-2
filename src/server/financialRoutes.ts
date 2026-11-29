@@ -6,10 +6,6 @@ import crypto from 'crypto';
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { firestore } from '../services/firestoreSync.ts';
 import {
-  persistPurchaseToSupabase,
-  persistUserToSupabase,
-} from '../services/supabaseSync.ts';
-import {
   createStripeClientSafe,
   isValidStripeSecretKey,
   resolveStripeSecretKeyFromEnv,

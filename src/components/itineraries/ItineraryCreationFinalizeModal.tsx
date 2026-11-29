@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { ChevronLeft, Loader2, Upload } from 'lucide-react';
 import { Itinerary, Spot } from '../../types';
-import { uploadMediaToSupabaseStorage } from '../../lib/supabase';
+import { uploadMediaToCloudinary } from '../../services/mediaUpload';
 import {
   buildItineraryFromOrderedSpots,
   getOrCreateItinerarySessionId,
@@ -230,7 +230,7 @@ export const ItineraryCreationFinalizeModal: React.FC<ItineraryCreationFinalizeM
         setCoverImage(localPreview);
       }
 
-      const uploadedUrl = await uploadMediaToSupabaseStorage(file, 'itineraries', {
+      const uploadedUrl = await uploadMediaToCloudinary(file, 'itineraries', {
         maxDimension: 1280,
         quality: 0.85,
         filename: file.name,

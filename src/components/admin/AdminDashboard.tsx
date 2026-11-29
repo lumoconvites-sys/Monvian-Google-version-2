@@ -17,7 +17,6 @@ import {
   AlertCircle,
   Map as MapIcon,
 } from 'lucide-react';
-import { supabase } from '../../lib/supabase';
 
 export type DashboardPeriodKey =
   | '7d'
@@ -1054,29 +1053,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Optional Supabase Realtime subscription for multi-instance sync
+  // Refresh metrics cleanly when returning focus to the tab (Firebase + SSE architecture, zero Supabase Realtime)
   useEffect(() => {
-    if (!supabase) return;
-    const channel = supabase
-      .channel('monvian-financial-dashboard')
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'platanos_stripe_orders' },
-        () => {
-          fetchDashboardMetrics({ silent: true });
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'platanos_itinerary_unlocks' },
-        () => {
-          fetchDashboardMetrics({ silent: true });
-        }
-      )
-      .subscribe();
-
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        fetchDashboardMetrics({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      supabase.removeChannel(channel);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

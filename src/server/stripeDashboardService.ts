@@ -1,7 +1,6 @@
 import Stripe from 'stripe';
 import type Database from 'better-sqlite3';
 import type express from 'express';
-import { supabase } from '../services/supabaseClient.ts';
 import {
   createStripeClientSafe,
   isLiveStripeKey,
@@ -133,25 +132,6 @@ export async function resolveStripeSecretKeyAsync(db: Database.Database): Promis
     }
   } catch {}
 
-  if (supabase) {
-    try {
-      const { data } = await Promise.race([
-        supabase.from('system_settings').select('value').eq('key', 'stripe_secret_key').maybeSingle(),
-        new Promise<any>((resolve) => setTimeout(() => resolve({ data: null }), 2500)),
-      ]);
-      const remoteKey = sanitizeStripeCredential(typeof data?.value === 'string' ? data.value : '');
-      if (isValidStripeSecretKey(remoteKey)) {
-        try {
-          db.prepare(
-            `INSERT INTO system_settings (key, value, updated_at) VALUES ('stripe_secret_key', ?, CURRENT_TIMESTAMP)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
-          ).run(remoteKey);
-        } catch {}
-        return remoteKey;
-      }
-    } catch {}
-  }
-
   return '';
 }
 
@@ -168,25 +148,6 @@ export async function resolveStripeWebhookSecretAsync(db: Database.Database): Pr
       return localSecret;
     }
   } catch {}
-
-  if (supabase) {
-    try {
-      const { data } = await Promise.race([
-        supabase.from('system_settings').select('value').eq('key', 'stripe_webhook_secret').maybeSingle(),
-        new Promise<any>((resolve) => setTimeout(() => resolve({ data: null }), 2500)),
-      ]);
-      const remoteSecret = sanitizeStripeCredential(typeof data?.value === 'string' ? data.value : '');
-      if (isValidStripeWebhookSecret(remoteSecret)) {
-        try {
-          db.prepare(
-            `INSERT INTO system_settings (key, value, updated_at) VALUES ('stripe_webhook_secret', ?, CURRENT_TIMESTAMP)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
-          ).run(remoteSecret);
-        } catch {}
-        return remoteSecret;
-      }
-    } catch {}
-  }
 
   return '';
 }
