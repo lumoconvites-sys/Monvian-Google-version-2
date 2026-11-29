@@ -518,16 +518,10 @@ export default function App() {
   const [showFirstSignupWelcome, setShowFirstSignupWelcome] = useState<boolean>(
     initialPostInstallDecision.showFirstSignupWelcome
   );
-  const [isGlobeIntroPending, setIsGlobeIntroPending] = useState<boolean>(
-    initialPostInstallDecision.isGlobeIntroPending
-  );
-  const [isGlobeIntroPlaying, setIsGlobeIntroPlaying] = useState<boolean>(
-    initialPostInstallDecision.isGlobeIntroPlaying
-  );
-  const globeIntroSourceRef = useRef<'app-open' | 'post-signup'>(
-    initialPostInstallDecision.globeIntroSource
-  );
-  const hasStartedAppOpenGlobeRef = useRef<boolean>(initialPostInstallDecision.isGlobeIntroPlaying);
+  const [isGlobeIntroPending, setIsGlobeIntroPending] = useState<boolean>(false);
+  const [isGlobeIntroPlaying, setIsGlobeIntroPlaying] = useState<boolean>(false);
+  const globeIntroSourceRef = useRef<'app-open' | 'post-signup'>('app-open');
+  const hasStartedAppOpenGlobeRef = useRef<boolean>(true);
   const [isMapTutorialOpen, setIsMapTutorialOpen] = useState<boolean>(false);
   const [isMapTutorialMounted, setIsMapTutorialMounted] = useState<boolean>(false);
   const [verifiedTutorialUserKey, setVerifiedTutorialUserKey] = useState<string | null>(null);
@@ -801,7 +795,7 @@ export default function App() {
     setUser(null);
     setIsAuthChecking(false);
     setIsAuthenticated(false);
-    setActiveTab('explorar');
+    setActiveTab('salvos');
     setTabHistory([]);
     iosNavigationManager.resetAll();
     window.dispatchEvent(new CustomEvent('monvian:user_logged_out'));
@@ -898,22 +892,9 @@ export default function App() {
           });
 
           setShowFirstSignupWelcome(postInstallDecision.showFirstSignupWelcome);
-          if (postInstallDecision.showFirstSignupWelcome || postInstallDecision.isGlobeIntroPending) {
-            globeIntroSourceRef.current = postInstallDecision.globeIntroSource;
-            setIsGlobeIntroPending(postInstallDecision.isGlobeIntroPending);
-            setIsGlobeIntroPlaying(false);
-          } else if (postInstallDecision.isGlobeIntroPlaying) {
-            if (!hasStartedAppOpenGlobeRef.current || postInstallDecision.globeIntroSource === 'post-signup') {
-              hasStartedAppOpenGlobeRef.current = true;
-              globeIntroSourceRef.current = postInstallDecision.globeIntroSource;
-              setIsGlobeIntroPending(false);
-              setIsGlobeIntroPlaying(true);
-            }
-          } else {
-            globeIntroSourceRef.current = postInstallDecision.globeIntroSource;
-            setIsGlobeIntroPending(false);
-            setIsGlobeIntroPlaying(false);
-          }
+          globeIntroSourceRef.current = 'app-open';
+          setIsGlobeIntroPending(false);
+          setIsGlobeIntroPlaying(false);
         } catch {}
       }
       if (!isMounted || myEpoch !== authEpochRef.current) return;
@@ -1485,7 +1466,7 @@ export default function App() {
     wasAdminOpenRef.current = isAdminOpen;
   }, [isAdminOpen, fetchSpots]);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>('explorar');
+  const [activeTab, setActiveTab] = useState<TabType>('salvos');
   const [tabHistory, setTabHistory] = useState<TabType[]>([]);
 
   // Spot card dynamic layout behavior
@@ -2511,8 +2492,6 @@ export default function App() {
       setAirbnbCardTab('explorar');
     } else if (activeTab === 'roteiros' && !isPresentationCardSeen('roteiros')) {
       setAirbnbCardTab('roteiros');
-    } else if (activeTab === 'salvos' && !isPresentationCardSeen('salvos')) {
-      setAirbnbCardTab('salvos');
     } else {
       setAirbnbCardTab(null);
     }
@@ -2561,95 +2540,39 @@ export default function App() {
       }
     } catch {}
 
-    const shouldPlayGlobeFlight = Boolean(isGlobeIntroPending);
+    try {
+      if (cleanEmail) {
+        localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
+        localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
+      }
+    } catch {}
 
-    if (shouldPlayGlobeFlight) {
+    setIsGlobeIntroPending(false);
+    setIsGlobeIntroPlaying(false);
+    setExplorarEntranceTick((prev) => prev + 1);
+    setUser((prev: any) => {
+      if (!prev) return prev;
+      const updated = { ...prev, welcome_card_seen: 1, globe_intro_seen: 1 };
       try {
-        if (cleanEmail) {
-          localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
-          localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
-        }
+        localStorage.setItem('monvian_user', JSON.stringify(updated));
       } catch {}
-
-      setUser((prev: any) => {
-        if (!prev) return prev;
-        const updated = { ...prev, welcome_card_seen: 1, globe_intro_seen: 1 };
-        try {
-          localStorage.setItem('monvian_user', JSON.stringify(updated));
-        } catch {}
-        if (token) {
-          savePersistentSession(token, updated).catch(() => {});
-        }
-        return updated;
-      });
-
-      if (cleanEmail || token) {
-        markWelcomeCardSeen(cleanEmail, token).catch(() => {});
-        markGlobeIntroSeen(cleanEmail, token).catch(() => {});
+      if (token) {
+        savePersistentSession(token, updated).catch(() => {});
       }
+      return updated;
+    });
 
-      if (String(user?.map_tutorial_status || '').trim().toLowerCase() === 'pending') {
-        void loadMapOnboardingTutorial();
-      }
-      globeIntroSourceRef.current = 'post-signup';
-      hasStartedAppOpenGlobeRef.current = true;
-      setIsDiscoveryPanelClosed(true);
-      setIsGlobeIntroPending(false);
-      setIsGlobeIntroPlaying(true);
-    } else {
-      setExplorarEntranceTick((prev) => prev + 1);
-      setUser((prev: any) => {
-        if (!prev) return prev;
-        const updated = { ...prev, welcome_card_seen: 1 };
-        try {
-          localStorage.setItem('monvian_user', JSON.stringify(updated));
-        } catch {}
-        if (token) {
-          savePersistentSession(token, updated).catch(() => {});
-        }
-        return updated;
-      });
-
-      if (cleanEmail || token) {
-        markWelcomeCardSeen(cleanEmail, token).catch(() => {});
-      }
-
-      setZoomToUserTrigger((prev) => prev + 1);
+    if (cleanEmail || token) {
+      markWelcomeCardSeen(cleanEmail, token).catch(() => {});
+      markGlobeIntroSeen(cleanEmail, token).catch(() => {});
     }
-  }, [user, isGlobeIntroPending]);
+  }, [user]);
 
   const handleGlobeIntroComplete = useCallback(() => {
     setIsGlobeIntroPlaying(false);
     setIsGlobeIntroPending(false);
     setExplorarEntranceTick((prev) => prev + 1);
-    const isPostSignup = globeIntroSourceRef.current === 'post-signup';
-    const isTutorialPending =
-      String(user?.map_tutorial_status || '').trim().toLowerCase() === 'pending';
-    if (isPostSignup && !isTutorialPending) {
-      hasTriggeredMainAppConfettiRef.current = true;
-      setArrivalConfettiTrigger((prev) => prev + 1);
-    }
-  }, [user?.map_tutorial_status]);
-
-  const handleSkipGlobeIntro = useCallback(() => {
-    triggerHapticFeedback(12);
-    try {
-      const hidePreloader = (window as unknown as { __monvianHidePreloaderImmediately?: () => void })
-        .__monvianHidePreloaderImmediately;
-      if (typeof hidePreloader === 'function') {
-        hidePreloader();
-      } else {
-        const preloader = document.getElementById('monvian-app-preloader');
-        if (preloader) {
-          preloader.style.display = 'none';
-          preloader.style.opacity = '0';
-          preloader.style.pointerEvents = 'none';
-        }
-      }
-    } catch {}
-    mapRef.current?.skipGlobeIntro();
-    handleGlobeIntroComplete();
-  }, [handleGlobeIntroComplete]);
+  }, []);
 
   const handleTutorialStepChange = useCallback((stepId: string | null) => {
     setTutorialActiveStepId(stepId);
@@ -2767,21 +2690,9 @@ export default function App() {
     });
 
     if (decision.showFirstSignupWelcome && !showFirstSignupWelcome) {
-      globeIntroSourceRef.current = 'post-signup';
-      setIsGlobeIntroPending(true);
+      setIsGlobeIntroPending(false);
       setIsGlobeIntroPlaying(false);
       setShowFirstSignupWelcome(true);
-    } else if (
-      !decision.showFirstSignupWelcome &&
-      decision.globeIntroSource === 'post-signup' &&
-      decision.isGlobeIntroPlaying &&
-      !isGlobeIntroPlaying &&
-      !hasStartedAppOpenGlobeRef.current
-    ) {
-      globeIntroSourceRef.current = 'post-signup';
-      hasStartedAppOpenGlobeRef.current = true;
-      setIsGlobeIntroPending(false);
-      setIsGlobeIntroPlaying(true);
     }
   }, [
     isAuthChecking,
@@ -3329,7 +3240,7 @@ export default function App() {
       : 'anon';
 
   // Hybrid tab retention: keep lightweight Saved & Profile tabs warm in cache after first visit
-  const [hasVisitedSaved, setHasVisitedSaved] = useState(false);
+  const [hasVisitedSaved, setHasVisitedSaved] = useState(true);
   const [hasVisitedProfile, setHasVisitedProfile] = useState(false);
   const isSavedTabActive = activeTab === 'salvos' || activeTab === ('chat' as any);
   const isProfileTabActive = activeTab === 'perfil';
@@ -3343,7 +3254,7 @@ export default function App() {
   }, [isProfileTabActive, hasVisitedProfile]);
 
   useEffect(() => {
-    setHasVisitedSaved(false);
+    setHasVisitedSaved(true);
     setHasVisitedProfile(false);
   }, [accountSessionKey]);
 
@@ -4095,7 +4006,7 @@ export default function App() {
               setIsMapTutorialOpen(false);
               setVerifiedTutorialUserKey(nextDbKey || null);
               setUser(normalizedUser);
-              setActiveTab('explorar');
+              setActiveTab('salvos');
               setExplorarEntranceTick((prev) => prev + 1);
               setIsOnboardingItinerarySelection(false);
               setSignupIntroStage('idle');
@@ -4116,16 +4027,16 @@ export default function App() {
                     localStorage.setItem(`monvian_smart_onboarding_pending_${cleanEmail}`, '1');
                     localStorage.setItem(`monvian_first_welcome_pending_${cleanEmail}`, '1');
                     localStorage.removeItem(`monvian_first_welcome_seen_${cleanEmail}`);
-                    localStorage.removeItem(`monvian_globe_intro_seen_${cleanEmail}`);
-                    localStorage.setItem(`monvian_globe_intro_pending_${cleanEmail}`, '1');
+                    localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
+                    localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
                   }
                 } catch {}
                 void startPreloadResources(true);
                 setShowOnboardingQuestions(true);
                 setShowFirstSignupWelcome(false);
-                globeIntroSourceRef.current = 'post-signup';
-                hasStartedAppOpenGlobeRef.current = false;
-                setIsGlobeIntroPending(true);
+                globeIntroSourceRef.current = 'app-open';
+                hasStartedAppOpenGlobeRef.current = true;
+                setIsGlobeIntroPending(false);
                 setIsGlobeIntroPlaying(false);
               } else {
                 try {
@@ -4176,10 +4087,10 @@ export default function App() {
                 }
 
                 setShowFirstSignupWelcome(postInstallDecision.showFirstSignupWelcome);
-                globeIntroSourceRef.current = postInstallDecision.globeIntroSource;
-                hasStartedAppOpenGlobeRef.current = postInstallDecision.isGlobeIntroPlaying;
-                setIsGlobeIntroPending(postInstallDecision.isGlobeIntroPending);
-                setIsGlobeIntroPlaying(postInstallDecision.isGlobeIntroPlaying);
+                globeIntroSourceRef.current = 'app-open';
+                hasStartedAppOpenGlobeRef.current = true;
+                setIsGlobeIntroPending(false);
+                setIsGlobeIntroPlaying(false);
               }
 
               if (isNewAccount) {
@@ -4852,119 +4763,100 @@ export default function App() {
         </AnimatePresence>
       </Suspense>
 
-      {/* 7. Search & Discovery Drawer (Smooth iOS page transition) */}
-      <AnimatePresence>
-        {activeTab === 'buscar' && (
-          <motion.div
-            key="search-tab-page-transition"
-            initial={{ opacity: 0, y: 18, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.99 }}
-            transition={IOS_PAGE_TRANSITION}
-            className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden will-change-[transform,opacity]"
-            style={{
-              top: 0,
-              bottom: 0,
-              left: 0,
-              right: 0,
-              width: '100%',
-              height: 'var(--app-height, 100dvh)',
-              minHeight: 'var(--app-height, 100dvh)',
-              maxHeight: 'var(--app-height, 100dvh)',
-              contain: 'layout paint size',
-            }}
-          >
-            <Suspense fallback={null}>
-              <SearchFilterDrawer
-                key={`search-filter-drawer-${accountSessionKey}`}
-                isOpen={true}
-                onClose={handleCloseToExplore}
-                spots={spots}
-                theme={theme}
-                onSelectSpot={handleSelectSpotAndReturnExplore}
-              />
-            </Suspense>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* 7. Search & Discovery Drawer (Instant tab switch — no page transition animation) */}
+      {activeTab === 'buscar' && (
+        <div
+          key="search-tab-page-transition"
+          className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
+          style={{
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            width: '100%',
+            height: 'var(--app-height, 100dvh)',
+            minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
+          }}
+        >
+          <Suspense fallback={null}>
+            <SearchFilterDrawer
+              key={`search-filter-drawer-${accountSessionKey}`}
+              isOpen={true}
+              onClose={handleCloseToExplore}
+              spots={spots}
+              theme={theme}
+              onSelectSpot={handleSelectSpotAndReturnExplore}
+            />
+          </Suspense>
+        </div>
+      )}
 
-      {/* 8.5. Itineraries Store & Discovery (Smooth iOS page entry & exit) */}
-      <AnimatePresence>
-        {activeTab === 'roteiros' && (
-          <motion.div
-            key="itineraries-view-reveal-wrapper"
-            initial={{ opacity: 0, y: 20, scale: 0.99 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.99 }}
-            transition={IOS_PAGE_TRANSITION}
-            className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden will-change-[transform,opacity]"
-            style={{
-              top: 0,
-              bottom: 0,
-              left: 0,
-              right: 0,
-              width: '100%',
-              height: 'var(--app-height, 100dvh)',
-              minHeight: 'var(--app-height, 100dvh)',
-              maxHeight: 'var(--app-height, 100dvh)',
-              contain: 'layout paint size',
-            }}
-          >
-            <Suspense fallback={null}>
-              <ItinerariesView
-                key={`itineraries-view-${accountSessionKey}`}
-                isOpen={true}
-                onClose={handleCloseToExplore}
-                theme={theme}
-                spots={spots}
-                activeItinerary={activeItinerary}
-                isOnboardingSelection={isOnboardingItinerarySelection}
-                isOnboardingRevealReady={isOnboardingRevealReady}
-                onOpenItineraryOnMap={handleOpenItineraryOnMap}
-                onStartManualSelectionOnMap={handleStartFreshSelectionFromPlay}
-                onCompleteOnboardingSelection={(selectedItins, chosenInvestment) => {
-                  setIsOnboardingItinerarySelection(false);
-                  try {
-                    writeScopedJSON(
-                      'monvian_selected_onboarding_itineraries',
-                      selectedItins.map((i) => i.id),
-                      user
-                    );
-                    writeScopedString('monvian_trip_budget', chosenInvestment, user);
-                    if (selectedItins.length > 0) {
-                      const normalized = normalizeItineraryLivreFlags(selectedItins[0]);
-                      saveActiveItineraryToStorage(normalized, user);
-                      setActiveItinerary(normalized);
-                      setActiveItineraryDayIndex(0);
-                      setActiveItineraryStepId(normalized.days?.[0]?.steps?.[0]?.id || null);
-                      setIsItineraryDrawerExpanded((normalized.days?.[0]?.steps?.length ?? 0) > 1);
-                      setMapWorkflowMode('ITINERARY');
-                    }
-                  } catch {}
-                  setActiveTab('explorar');
-                  setIsUserLocationSpotlightActive(false);
-                }}
-              />
-            </Suspense>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* 8.5. Itineraries Store & Discovery (Instant tab switch — no page transition animation) */}
+      {activeTab === 'roteiros' && (
+        <div
+          key="itineraries-view-reveal-wrapper"
+          className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
+          style={{
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            width: '100%',
+            height: 'var(--app-height, 100dvh)',
+            minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
+          }}
+        >
+          <Suspense fallback={null}>
+            <ItinerariesView
+              key={`itineraries-view-${accountSessionKey}`}
+              isOpen={true}
+              onClose={handleCloseToExplore}
+              theme={theme}
+              spots={spots}
+              activeItinerary={activeItinerary}
+              isOnboardingSelection={isOnboardingItinerarySelection}
+              isOnboardingRevealReady={isOnboardingRevealReady}
+              onOpenItineraryOnMap={handleOpenItineraryOnMap}
+              onStartManualSelectionOnMap={handleStartFreshSelectionFromPlay}
+              onCompleteOnboardingSelection={(selectedItins, chosenInvestment) => {
+                setIsOnboardingItinerarySelection(false);
+                try {
+                  writeScopedJSON(
+                    'monvian_selected_onboarding_itineraries',
+                    selectedItins.map((i) => i.id),
+                    user
+                  );
+                  writeScopedString('monvian_trip_budget', chosenInvestment, user);
+                  if (selectedItins.length > 0) {
+                    const normalized = normalizeItineraryLivreFlags(selectedItins[0]);
+                    saveActiveItineraryToStorage(normalized, user);
+                    setActiveItinerary(normalized);
+                    setActiveItineraryDayIndex(0);
+                    setActiveItineraryStepId(normalized.days?.[0]?.steps?.[0]?.id || null);
+                    setIsItineraryDrawerExpanded((normalized.days?.[0]?.steps?.length ?? 0) > 1);
+                    setMapWorkflowMode('ITINERARY');
+                  }
+                } catch {}
+                setActiveTab('explorar');
+                setIsUserLocationSpotlightActive(false);
+              }}
+            />
+          </Suspense>
+        </div>
+      )}
 
-      {/* 9. Saved / Favorites Wishlists (Hybrid Tab Retention + GPU iOS transition) */}
+      {/* 9. Saved / Plan Trip (Hybrid Tab Retention — entrance animates only on initial app entry, instant on tab switches) */}
       {(hasVisitedSaved || isSavedTabActive) && (
-        <motion.div
+        <div
           aria-hidden={!isSavedTabActive}
-          initial={{ opacity: 0, y: 18 }}
-          animate={
-            isSavedTabActive
-              ? { opacity: 1, y: 0 }
-              : { opacity: 0, y: 14 }
-          }
-          transition={IOS_PAGE_TRANSITION}
           className={
             isSavedTabActive
-              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto will-change-[transform,opacity]'
-              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none'
+              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
+              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
           style={{
             top: 0,
@@ -5009,24 +4901,17 @@ export default function App() {
               }}
             />
           </Suspense>
-        </motion.div>
+        </div>
       )}
 
-      {/* 10. Profile & Favorites (Hybrid Tab Retention + GPU iOS transition — Zero layout shuffling) */}
+      {/* 10. Profile & Favorites (Hybrid Tab Retention — instant on tab switches) */}
       {(hasVisitedProfile || isProfileTabActive) && (
-        <motion.div
+        <div
           aria-hidden={!isProfileTabActive}
-          initial={{ opacity: 0, y: 18 }}
-          animate={
-            isProfileTabActive
-              ? { opacity: 1, y: 0 }
-              : { opacity: 0, y: 14 }
-          }
-          transition={IOS_PAGE_TRANSITION}
           className={
             isProfileTabActive
-              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto will-change-[transform,opacity]'
-              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none'
+              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
+              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
           style={{
             top: 0,
@@ -5095,7 +4980,7 @@ export default function App() {
               onSelectItineraryById={handleOpenItineraryById}
             />
           </Suspense>
-        </motion.div>
+        </div>
       )}
 
       {/* Foreground FCM Push Notification Banner (New Spots & Itinerary Updates) */}
@@ -5683,69 +5568,6 @@ export default function App() {
         </motion.div>
       )}
     </AnimatePresence>
-
-    {/* Uninterruptible Touch & Click Shield while Globe Flight Animation is running + Skip Intro CTA */}
-    {isGlobeIntroPlaying && (
-      <div
-        className="fixed inset-0 z-[245] pointer-events-auto touch-none select-none bg-transparent"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onTouchStart={(e) => {
-          e.stopPropagation();
-        }}
-        onTouchMove={(e) => {
-          e.stopPropagation();
-        }}
-        onWheel={(e) => {
-          e.stopPropagation();
-        }}
-      >
-        <div
-          className="w-full flex justify-end"
-          style={{
-            paddingTop: 'max(calc(env(safe-area-inset-top, 0px) + 16px), 28px)',
-            paddingRight: 'max(16px, calc(env(safe-area-inset-right, 0px) + 16px))',
-            paddingLeft: 'max(16px, calc(env(safe-area-inset-left, 0px) + 16px))',
-          }}
-        >
-          <motion.button
-            id="btn-skip-globe-intro"
-            type="button"
-            initial={{ opacity: 0, y: -6, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            whileTap={{ scale: 0.94, transition: { type: 'spring', stiffness: 500, damping: 16 } }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-            }}
-            onTouchStart={(e) => {
-              e.stopPropagation();
-            }}
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              handleSkipGlobeIntro();
-            }}
-            className="relative h-[40px] px-4 rounded-full flex items-center justify-center gap-1.5 text-[13.5px] font-semibold tracking-[-0.012em] text-[#FFFFFF] cursor-pointer overflow-hidden transition-colors duration-200 hover:bg-[#242426] active:bg-[#2C2C2E]"
-            style={{
-              background: '#171717',
-              border: '1px solid rgba(255, 255, 255, 0.14)',
-              boxShadow: '0 8px 24px -4px rgba(0, 0, 0, 0.65)',
-            }}
-            aria-label={tr('Pular introdução')}
-          >
-            <span className="relative z-10">{tr('Pular introdução')}</span>
-            <ChevronRight className="relative z-10 w-4 h-4 text-[#858585] -mr-0.5 shrink-0" strokeWidth={2.25} />
-          </motion.button>
-        </div>
-      </div>
-    )}
 
     {/* 4-Step Complementary Registration Flow followed by Original Welcome Screen */}
     <Suspense fallback={null}>

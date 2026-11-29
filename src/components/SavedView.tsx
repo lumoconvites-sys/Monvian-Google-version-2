@@ -158,15 +158,6 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
   const prefersReducedMotion = Boolean(useReducedMotion());
   const { tr } = useLanguage();
   const isViewActive = Boolean(isOpen && isActive);
-  const [visitTick, setVisitTick] = useState(0);
-  const prevIsViewActiveRef = useRef(isViewActive);
-
-  useEffect(() => {
-    if (isViewActive && !prevIsViewActiveRef.current) {
-      setVisitTick((t) => t + 1);
-    }
-    prevIsViewActiveRef.current = isViewActive;
-  }, [isViewActive]);
 
   const {
     savedItineraries,
@@ -394,7 +385,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                =============================================================== */}
             <div
               id="saved-overview-layer"
-              key={`plan-trip-overview-${visitTick}`}
+              key="plan-trip-overview"
               className={`w-full h-full overflow-y-auto overscroll-y-contain flex flex-col ${
                 isDark ? 'bg-black' : 'bg-[#FFFFFF]'
               }`}
@@ -726,7 +717,7 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                     >
                       <div className="max-w-2xl mx-auto w-full">
                         <MyItinerariesView
-                          key={`plan-my-itineraries-${visitTick}`}
+                          key="plan-my-itineraries"
                           user={user}
                           spots={spots}
                           isDark={isDark}
@@ -891,13 +882,10 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                                   const isSelected = selectedForRemoval.has(itinerary.id);
                                   return (
                                     <motion.div
-                                      key={`${itinerary.id}-${visitTick}`}
-                                      initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                                      key={itinerary.id}
+                                      initial={false}
                                       animate={{ opacity: 1, y: 0 }}
-                                      transition={{
-                                        duration: 0.22,
-                                        delay: Math.min(idx * 0.03, 0.2),
-                                      }}
+                                      transition={{ duration: 0 }}
                                       onClick={() => {
                                         if (isEditing) {
                                           handleToggleSelect(itinerary.id);
@@ -955,13 +943,10 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                                   const isSelected = selectedForRemoval.has(spot.id);
                                   return (
                                     <motion.div
-                                      key={`${spot.id}-${visitTick}`}
-                                      initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                                      key={spot.id}
+                                      initial={false}
                                       animate={{ opacity: 1, y: 0 }}
-                                      transition={{
-                                        duration: 0.22,
-                                        delay: Math.min(idx * 0.03, 0.2),
-                                      }}
+                                      transition={{ duration: 0 }}
                                       onClick={() => {
                                         if (isEditing) {
                                           handleToggleSelect(spot.id);

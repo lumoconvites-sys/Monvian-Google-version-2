@@ -267,21 +267,13 @@ export function resolvePostInstallExperienceState(
       (input.localWelcomePending || isTutorialPendingInDb || Boolean(input.isNewAccount))
   );
 
-  const needsPostSignupGlobe = Boolean(
-    input.needsSmartOnboarding ||
-      needsWelcomeCard ||
-      (!input.globeIntroSeenInDb &&
-        !input.localGlobeSeen &&
-        (input.localGlobePending || isTutorialPendingInDb || Boolean(input.isNewAccount)))
-  );
-
   // While user is still on iOS Safari outside standalone mode, defer ALL post-install animations/tutorials
   if (input.requiresIOSPwaInstall) {
     return {
       showFirstSignupWelcome: false,
-      isGlobeIntroPending: needsPostSignupGlobe,
+      isGlobeIntroPending: false,
       isGlobeIntroPlaying: false,
-      globeIntroSource: needsPostSignupGlobe ? 'post-signup' : 'app-open',
+      globeIntroSource: 'app-open',
     };
   }
 
@@ -289,37 +281,27 @@ export function resolvePostInstallExperienceState(
   if (input.needsSmartOnboarding) {
     return {
       showFirstSignupWelcome: false,
-      isGlobeIntroPending: true,
+      isGlobeIntroPending: false,
       isGlobeIntroPlaying: false,
       globeIntroSource: 'post-signup',
     };
   }
 
-  // Installed PWA / Desktop: show Welcome Screen first, holding the 3D globe flight until user taps "Começar"
+  // Installed PWA / Desktop: show Welcome Screen first without 3D globe flight
   if (needsWelcomeCard) {
     return {
       showFirstSignupWelcome: true,
-      isGlobeIntroPending: true,
+      isGlobeIntroPending: false,
       isGlobeIntroPlaying: false,
       globeIntroSource: 'post-signup',
     };
   }
 
-  // Welcome card already dismissed, but post-signup globe flight is still pending
-  if (needsPostSignupGlobe) {
-    return {
-      showFirstSignupWelcome: false,
-      isGlobeIntroPending: false,
-      isGlobeIntroPlaying: true,
-      globeIntroSource: 'post-signup',
-    };
-  }
-
-  // Returning user who already finished welcome, post-signup globe intro, and tutorial
+  // Post-signup or returning user: enter app directly without cinematic 3D globe flight
   return {
     showFirstSignupWelcome: false,
     isGlobeIntroPending: false,
-    isGlobeIntroPlaying: true,
+    isGlobeIntroPlaying: false,
     globeIntroSource: 'app-open',
   };
 }

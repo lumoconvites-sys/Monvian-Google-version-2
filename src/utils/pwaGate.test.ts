@@ -196,7 +196,7 @@ test('allows unauthenticated auth screen, password resets, and non-iOS desktop s
   );
 });
 
-test('defers Welcome Screen and 3D Globe animation while user is still on iPhone Safari before installing PWA', () => {
+test('defers Welcome Screen while user is still on iPhone Safari before installing PWA and never triggers 3D Globe animation', () => {
   const decision = resolvePostInstallExperienceState({
     isAuthenticated: true,
     requiresIOSPwaInstall: true,
@@ -212,13 +212,13 @@ test('defers Welcome Screen and 3D Globe animation while user is still on iPhone
 
   assert.deepEqual(decision, {
     showFirstSignupWelcome: false,
-    isGlobeIntroPending: true,
+    isGlobeIntroPending: false,
     isGlobeIntroPlaying: false,
-    globeIntroSource: 'post-signup',
+    globeIntroSource: 'app-open',
   });
 });
 
-test('launches Welcome Screen + holds post-signup 3D Globe animation when user opens installed iPhone PWA with empty isolated localStorage', () => {
+test('launches Welcome Screen without 3D Globe animation when user opens installed iPhone PWA with empty isolated localStorage', () => {
   const decision = resolvePostInstallExperienceState({
     isAuthenticated: true,
     requiresIOSPwaInstall: false,
@@ -234,13 +234,13 @@ test('launches Welcome Screen + holds post-signup 3D Globe animation when user o
 
   assert.deepEqual(decision, {
     showFirstSignupWelcome: true,
-    isGlobeIntroPending: true,
+    isGlobeIntroPending: false,
     isGlobeIntroPlaying: false,
     globeIntroSource: 'post-signup',
   });
 });
 
-test('launches post-signup 3D Globe animation directly if welcome card was already seen but globe/tutorial are still pending', () => {
+test('enters directly without 3D Globe animation when welcome card was already seen', () => {
   const decision = resolvePostInstallExperienceState({
     isAuthenticated: true,
     requiresIOSPwaInstall: false,
@@ -257,12 +257,12 @@ test('launches post-signup 3D Globe animation directly if welcome card was alrea
   assert.deepEqual(decision, {
     showFirstSignupWelcome: false,
     isGlobeIntroPending: false,
-    isGlobeIntroPlaying: true,
-    globeIntroSource: 'post-signup',
+    isGlobeIntroPlaying: false,
+    globeIntroSource: 'app-open',
   });
 });
 
-test('does NOT replay Welcome Screen or post-signup tutorial for returning users who already completed them', () => {
+test('does NOT replay Welcome Screen or 3D Globe animation for returning users who already completed them', () => {
   const decision = resolvePostInstallExperienceState({
     isAuthenticated: true,
     requiresIOSPwaInstall: false,
@@ -279,7 +279,7 @@ test('does NOT replay Welcome Screen or post-signup tutorial for returning users
   assert.deepEqual(decision, {
     showFirstSignupWelcome: false,
     isGlobeIntroPending: false,
-    isGlobeIntroPlaying: true,
+    isGlobeIntroPlaying: false,
     globeIntroSource: 'app-open',
   });
 });

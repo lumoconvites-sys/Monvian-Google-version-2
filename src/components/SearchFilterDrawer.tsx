@@ -111,7 +111,7 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
   onSelectSpot,
   theme = 'dark',
 }) => {
-  const shouldAnimateEntrance = true;
+  const shouldAnimateEntrance = false;
   const [searchQuery, setSearchQuery] = useState(() => readUserSearchQuery());
   const [selectedCategory, setSelectedCategory] = useState<CategoryConfig | null>(() => {
     const savedId = readUserSearchCategoryFilter();
@@ -319,9 +319,9 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
           ) : null}
 
           <motion.h1
-            initial={{ opacity: 0, scale: 0.88, y: 12 }}
+            initial={false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }}
+            transition={{ duration: 0 }}
             className={`text-2xl sm:text-[28px] font-bold tracking-tight ${
               isDark ? 'text-white' : 'text-zinc-950'
             }`}
@@ -336,9 +336,9 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
         {/* Barra de busca exibida apenas na tela inicial de categorias ou busca por texto */}
         {!selectedCategory && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.88, y: 12 }}
+            initial={false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.05 }}
+            transition={{ duration: 0 }}
             className="mt-1 mb-4"
           >
             <div

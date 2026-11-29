@@ -191,14 +191,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
     }
   };
 
-  const [profileEntranceTick, setProfileEntranceTick] = useState(0);
-  const wasViewActiveRef = useRef(isViewActive);
-
   useEffect(() => {
-    if (isViewActive && !wasViewActiveRef.current) {
-      setProfileEntranceTick((t) => t + 1);
-    }
-    wasViewActiveRef.current = isViewActive;
     if (isViewActive && scrollContainerRef.current && activeSubView === 'main') {
       scrollContainerRef.current.scrollTop = 0;
     }
@@ -746,14 +739,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
   };
 
   return (
-    <AnimatePresence>
+    <AnimatePresence initial={false}>
       {isOpen && (
       <motion.div
         id="profile-fullscreen-overlay"
-        initial={{ opacity: 0 }}
+        initial={false}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0 }}
         onClick={onClose}
         className="fixed inset-0 z-45 flex flex-col justify-end md:justify-center md:items-center md:p-6 select-none overflow-hidden transition-colors duration-200 md:bg-black/50"
         style={{
@@ -763,10 +756,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
       >
         <motion.div
           id="profile-modal-panel"
-          initial={{ opacity: 0, y: 8 }}
+          initial={false}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 6 }}
-          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0 }}
           onClick={(e) => e.stopPropagation()}
           className={`relative w-full h-full md:h-[88vh] md:max-w-2xl rounded-none md:rounded-[30px] overflow-hidden flex flex-col justify-between shadow-2xl transition-colors duration-200 md:border ios-pushed-page ${
             isDark
@@ -873,10 +866,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
             className="flex-1 flex flex-col w-full"
           >
           {activeSubView === 'main' && (
-            <div key={`profile-main-${profileEntranceTick}`} className="space-y-4 pt-1 pb-6">
+            <div key="profile-main" className="space-y-4 pt-1 pb-6">
               {/* 1. Main Profile Card */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                initial={false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }}
                 whileTap={{ scale: 0.985 }}
@@ -931,7 +924,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
               {/* 1.5. Barra de Progresso Monvian XP por Exploração */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                initial={false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.06 }}
               >
@@ -943,7 +936,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Conexões */}
                 <motion.button
                   type="button"
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.1 }}
                   whileTap={{ scale: 0.97 }}
@@ -978,7 +971,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Plátanos & Carteira */}
                 <motion.button
                   type="button"
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.14 }}
                   whileTap={{ scale: 0.97 }}
@@ -1019,7 +1012,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {isUserAdmin && (
                   <motion.button
                     type="button"
-                    initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                    initial={false}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.17 }}
                     whileTap={{ scale: 0.985 }}
@@ -1045,7 +1038,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Configurações da Conta -> opens 'permissoes' */}
                 <motion.button
                   type="button"
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.2 : 0.17 }}
                   whileTap={{ scale: 0.985 }}
@@ -1067,7 +1060,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
                 <motion.button
                   type="button"
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.23 : 0.2 }}
                   whileTap={{ scale: 0.985 }}
@@ -1089,7 +1082,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Sair da conta */}
                 <motion.button
                   type="button"
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.26 : 0.23 }}
                   whileTap={{ scale: 0.985 }}
@@ -1116,7 +1109,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
           {/* ============================================================ */}
           {activeSubView === 'meus-roteiros' && (
             <MyItinerariesView
-              key={`my-itineraries-${profileEntranceTick}`}
+              key="my-itineraries"
               user={user}
               spots={spots}
               isDark={isDark}
@@ -1147,7 +1140,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
             <div className="space-y-5 pt-2 pb-8">
               {/* GROUP 0: APARÊNCIA & MODO ESCURO */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                initial={false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.01 }}
               >
@@ -1183,7 +1176,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
               {/* GROUP 1: PREFERÊNCIAS DE MAPA */}
               {onChangeZoomDuration && (
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.025 }}
                 >
@@ -1267,7 +1260,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
               {/* GROUP 1.5: IDIOMA */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                initial={false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.045 }}
               >
@@ -1320,7 +1313,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
               {/* GROUP 1.8: NOTIFICAÇÕES PUSH (FCM) */}
               {pushPreferences && onTogglePushMaster && (
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.055 }}
                 >
@@ -1415,7 +1408,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
               {/* GROUP 2: PERMISSÕES & SENSORES */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                initial={false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.065 }}
               >
@@ -1473,7 +1466,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
               {/* GROUP 3: CONTA & DADOS */}
               <motion.div
-                initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                initial={false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.11 }}
               >
@@ -1572,7 +1565,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
             <div className="flex-1 flex flex-col justify-center my-auto w-full max-w-md mx-auto py-4">
               <form onSubmit={handleSaveProfile} className="space-y-4 w-full">
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }}
                   className={`p-5 rounded-[26px] border space-y-4 ${
@@ -1586,7 +1579,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                         isDark ? 'bg-zinc-800 border-zinc-700' : 'bg-zinc-100 border-white'
                       }`}>
                         <motion.img
-                          initial={{ opacity: 0, scale: 0.88, y: 10 }}
+                          initial={false}
                           animate={{ opacity: 1, scale: 1, y: 0 }}
                           transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.05 }}
                           src={tempAvatar || userAvatar}
@@ -1714,7 +1707,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 </motion.div>
 
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.88, y: 12 }}
+                  initial={false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.065 }}
                   className="flex items-center gap-3 pt-1"
@@ -1962,7 +1955,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
             <div className={`pt-2 ${favoriteSpots.length === 0 ? 'flex-1 flex flex-col justify-center min-h-[50vh]' : 'space-y-3'}`}>
               {favoriteSpots.length === 0 ? (
                 <motion.div
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={false}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                   className="flex-1 flex flex-col items-center justify-center text-center py-16 text-zinc-500 transform-gpu"
@@ -1977,7 +1970,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 favoriteSpots.map((spot, idx) => (
                   <motion.div
                     key={spot.id}
-                    initial={{ opacity: 0, y: 6 }}
+                    initial={false}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1], delay: Math.min(idx * 0.02, 0.18) }}
                     onClick={() => {
@@ -2027,7 +2020,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
           {/* ============================================================ */}
           {activeSubView === 'logout-confirm' && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.88, y: 12 }}
+              initial={false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={{ type: 'spring', stiffness: 380, damping: 22 }}
               className="flex-1 flex flex-col items-center justify-center text-center my-auto w-full max-w-sm mx-auto py-8"
