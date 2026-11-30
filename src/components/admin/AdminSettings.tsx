@@ -10,8 +10,12 @@ import {
   MapPin,
   Route,
   Loader2,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { getAuthHeaders } from '../../hooks/usePlatanos';
+import { IOSSwitch } from '../IOSSwitch';
+import { useAdminTheme } from './adminTheme';
 
 interface PushStats {
   totalSubscribers: number;
@@ -32,6 +36,7 @@ interface RecentPushAlert {
 }
 
 export const AdminSettings: React.FC = () => {
+  const { isDark, setAdminTheme, toggleAdminTheme } = useAdminTheme();
   const [settings, setSettings] = useState<Record<string, string>>({
     community_url: '',
     instagram_url: '',
@@ -214,78 +219,161 @@ export const AdminSettings: React.FC = () => {
       {/* Header */}
       <div>
         <div className="flex items-center gap-3">
-          <span className="w-2.5 h-2.5 rounded-full bg-black shrink-0" />
-          <h1 className="text-[28px] sm:text-[34px] font-bold text-black tracking-[-0.03em] leading-tight">
+          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${isDark ? 'bg-white' : 'bg-black'}`} />
+          <h1
+            className={`text-[28px] sm:text-[34px] font-bold tracking-[-0.03em] leading-tight ${
+              isDark ? 'text-white' : 'text-black'
+            }`}
+          >
             Configurações
           </h1>
         </div>
-        <p className="text-sm text-[#858585] mt-1 sm:pl-[22px]">
-          Gerencie os canais oficiais, parâmetros do mapa e notificações Push via Firebase Cloud Messaging.
+        <p className={`text-sm mt-1 sm:pl-[22px] ${isDark ? 'text-zinc-400' : 'text-[#858585]'}`}>
+          Gerencie a aparência do painel, canais oficiais, parâmetros do mapa e notificações Push.
         </p>
       </div>
+
+      {/* Admin Appearance (Modo Escuro #000000) Card */}
+      <section
+        className={`rounded-3xl p-6 sm:p-8 border shadow-xs space-y-5 ${
+          isDark
+            ? 'bg-[#111114] border-white/[0.09]'
+            : 'bg-white border-zinc-200/90'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
+                isDark ? 'bg-[#1668FF]/18 text-[#60A5FA]' : 'bg-[#F2F2F2] text-black'
+              }`}
+            >
+              {isDark ? <Moon className="w-4.5 h-4.5 stroke-[2]" /> : <Sun className="w-4.5 h-4.5 stroke-[2]" />}
+            </div>
+            <div className="min-w-0">
+              <h2 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-black'}`}>
+                Modo Escuro da Área ADM
+              </h2>
+              <p className={`text-xs mt-0.5 ${isDark ? 'text-zinc-400' : 'text-[#858585]'}`}>
+                Fundo preto puro (#000000) com alto contraste em todo o painel administrativo.
+              </p>
+            </div>
+          </div>
+          <div className="shrink-0">
+            <IOSSwitch checked={isDark} onChange={toggleAdminTheme} />
+          </div>
+        </div>
+
+        <div className={`grid grid-cols-2 gap-2 p-1 rounded-2xl ${isDark ? 'bg-[#09090B] border border-white/[0.06]' : 'bg-[#F2F2F2]'}`}>
+          <button
+            type="button"
+            onClick={() => setAdminTheme('light')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              !isDark
+                ? 'bg-black text-white shadow-xs'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5" />
+            <span>Modo Claro</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminTheme('dark')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+              isDark
+                ? 'bg-white text-black shadow-xs'
+                : 'text-zinc-600 hover:text-black'
+            }`}
+          >
+            <Moon className="w-3.5 h-3.5" />
+            <span>Modo Escuro (#000000)</span>
+          </button>
+        </div>
+      </section>
 
       {/* Push Notifications (Firebase Cloud Messaging) Card */}
       <form
         onSubmit={handleSendPush}
-        className="bg-white rounded-3xl p-6 sm:p-8 border border-zinc-200/90 shadow-xs space-y-5"
+        className={`rounded-3xl p-6 sm:p-8 border shadow-xs space-y-5 ${
+          isDark ? 'bg-[#111114] border-white/[0.09]' : 'bg-white border-zinc-200/90'
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-2xl bg-[#F2F2F2] text-black flex items-center justify-center">
+            <div
+              className={`w-9 h-9 rounded-2xl flex items-center justify-center ${
+                isDark ? 'bg-white/[0.08] text-white' : 'bg-[#F2F2F2] text-black'
+              }`}
+            >
               <Bell className="w-4 h-4 stroke-[2]" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-black tracking-tight">
+              <h2 className={`text-sm font-bold tracking-tight ${isDark ? 'text-white' : 'text-black'}`}>
                 Notificações Push (Firebase Cloud Messaging)
               </h2>
-              <p className="text-xs text-[#858585]">
+              <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-[#858585]'}`}>
                 Disparo automático ao criar locais ou atualizar roteiros, além de envio manual abaixo.
               </p>
             </div>
           </div>
 
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#F2F2F2] text-black border border-black/10">
+          <span
+            className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${
+              isDark
+                ? 'bg-white/[0.07] text-zinc-200 border-white/[0.10]'
+                : 'bg-[#F2F2F2] text-black border-black/10'
+            }`}
+          >
             {fcmConfigured ? 'FCM HTTP v1 + Tempo Real' : 'Tempo Real + Web Push'}
           </span>
         </div>
 
         {pushStats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="rounded-2xl bg-[#F7F7F7] border border-black/[0.06] p-3">
-              <p className="text-[11px] text-[#858585] font-medium">Inscritos ativos</p>
-              <p className="text-lg font-bold text-black tabular-nums mt-0.5">
-                {pushStats.activeSubscribers}
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#F7F7F7] border border-black/[0.06] p-3">
-              <p className="text-[11px] text-[#858585] font-medium">Novos locais</p>
-              <p className="text-lg font-bold text-black tabular-nums mt-0.5">
-                {pushStats.newSpotsSubscribers}
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#F7F7F7] border border-black/[0.06] p-3">
-              <p className="text-[11px] text-[#858585] font-medium">Roteiros</p>
-              <p className="text-lg font-bold text-black tabular-nums mt-0.5">
-                {pushStats.itinerarySubscribers}
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#F7F7F7] border border-black/[0.06] p-3">
-              <p className="text-[11px] text-[#858585] font-medium">Tokens FCM</p>
-              <p className="text-lg font-bold text-black tabular-nums mt-0.5">
-                {pushStats.fcmDevices}
-              </p>
-            </div>
+            {[
+              { label: 'Inscritos ativos', val: pushStats.activeSubscribers },
+              { label: 'Novos locais', val: pushStats.newSpotsSubscribers },
+              { label: 'Roteiros', val: pushStats.itinerarySubscribers },
+              { label: 'Tokens FCM', val: pushStats.fcmDevices },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className={`rounded-2xl border p-3 ${
+                  isDark
+                    ? 'bg-[#18181D] border-white/[0.07]'
+                    : 'bg-[#F7F7F7] border-black/[0.06]'
+                }`}
+              >
+                <p className={`text-[11px] font-medium ${isDark ? 'text-zinc-400' : 'text-[#858585]'}`}>
+                  {stat.label}
+                </p>
+                <p className={`text-lg font-bold tabular-nums mt-0.5 ${isDark ? 'text-white' : 'text-black'}`}>
+                  {stat.val}
+                </p>
+              </div>
+            ))}
           </div>
         )}
 
         {pushError && (
-          <div className="p-3.5 rounded-2xl bg-zinc-100 border border-zinc-300 text-zinc-900 text-xs flex items-center gap-2">
+          <div
+            className={`p-3.5 rounded-2xl border text-xs flex items-center gap-2 ${
+              isDark
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                : 'bg-zinc-100 border-zinc-300 text-zinc-900'
+            }`}
+          >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{pushError}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#F2F2F2]">
+        <div
+          className={`grid grid-cols-2 gap-2 p-1 rounded-2xl ${
+            isDark ? 'bg-[#09090B] border border-white/[0.06]' : 'bg-[#F2F2F2]'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
@@ -294,8 +382,12 @@ export const AdminSettings: React.FC = () => {
             }}
             className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               pushType === 'new_spot'
-                ? 'bg-black text-white shadow-xs'
-                : 'text-zinc-600 hover:text-black'
+                ? isDark
+                  ? 'bg-white text-black shadow-xs'
+                  : 'bg-black text-white shadow-xs'
+                : isDark
+                  ? 'text-zinc-400 hover:text-white'
+                  : 'text-zinc-600 hover:text-black'
             }`}
           >
             <MapPin className="w-3.5 h-3.5" />
@@ -309,8 +401,12 @@ export const AdminSettings: React.FC = () => {
             }}
             className={`py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               pushType === 'itinerary_update'
-                ? 'bg-black text-white shadow-xs'
-                : 'text-zinc-600 hover:text-black'
+                ? isDark
+                  ? 'bg-white text-black shadow-xs'
+                  : 'bg-black text-white shadow-xs'
+                : isDark
+                  ? 'text-zinc-400 hover:text-white'
+                  : 'text-zinc-600 hover:text-black'
             }`}
           >
             <Route className="w-3.5 h-3.5" />
@@ -320,7 +416,7 @@ export const AdminSettings: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <div className="space-y-1.5">
-            <label className="text-[11px] font-bold text-zinc-700">
+            <label className={`text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
               {pushType === 'new_spot' ? 'Vincular ponto turístico (opcional)' : 'Vincular roteiro (opcional)'}
             </label>
             <select
@@ -340,7 +436,11 @@ export const AdminSettings: React.FC = () => {
                   }
                 }
               }}
-              className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs text-zinc-900 focus:outline-none focus:border-black"
+              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${
+                isDark
+                  ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                  : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black'
+              }`}
             >
               <option value="">Sem vínculo direto</option>
               {pushType === 'new_spot'
@@ -358,7 +458,9 @@ export const AdminSettings: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-[11px] font-bold text-zinc-700">Título da notificação</label>
+            <label className={`text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+              Título da notificação
+            </label>
             <input
               type="text"
               maxLength={110}
@@ -369,20 +471,30 @@ export const AdminSettings: React.FC = () => {
                   ? 'Ex: Novo mirante em Campos do Jordão'
                   : 'Ex: Roteiro Romântico atualizado'
               }
-              className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs text-zinc-900 focus:outline-none focus:border-black focus:bg-white"
+              className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none ${
+                isDark
+                  ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                  : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black focus:bg-white'
+              }`}
             />
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-[11px] font-bold text-zinc-700">Mensagem</label>
+          <label className={`text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+            Mensagem
+          </label>
           <textarea
             rows={2}
             maxLength={240}
             value={pushBody}
             onChange={(e) => setPushBody(e.target.value)}
             placeholder="Escreva uma mensagem clara e objetiva para os viajantes..."
-            className="w-full px-3.5 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-xs text-zinc-900 focus:outline-none focus:border-black focus:bg-white resize-none"
+            className={`w-full px-3.5 py-2.5 border rounded-xl text-xs focus:outline-none resize-none ${
+              isDark
+                ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black focus:bg-white'
+            }`}
           />
         </div>
 
@@ -390,7 +502,11 @@ export const AdminSettings: React.FC = () => {
           <button
             type="submit"
             disabled={sendingPush}
-            className="px-5 py-2.5 bg-black hover:bg-[#171717] active:scale-95 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60"
+            className={`px-5 py-2.5 active:scale-95 text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60 ${
+              isDark
+                ? 'bg-white text-black hover:bg-zinc-200'
+                : 'bg-black hover:bg-[#171717] text-white'
+            }`}
           >
             {sendingPush ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             <span>{sendingPush ? 'Enviando...' : 'Enviar Notificação Push'}</span>
@@ -398,7 +514,7 @@ export const AdminSettings: React.FC = () => {
         </div>
 
         {recentPushAlerts.length > 0 && (
-          <div className="pt-4 border-t border-zinc-100 space-y-2">
+          <div className={`pt-4 border-t space-y-2 ${isDark ? 'border-white/[0.08]' : 'border-zinc-100'}`}>
             <p className="text-[11px] font-bold text-zinc-500 uppercase tracking-wider">
               Últimos alertas enviados
             </p>
@@ -406,13 +522,21 @@ export const AdminSettings: React.FC = () => {
               {recentPushAlerts.slice(0, 4).map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-[#F7F7F7] border border-black/[0.05]"
+                  className={`flex items-center justify-between gap-3 px-3 py-2 rounded-xl border ${
+                    isDark
+                      ? 'bg-[#18181D] border-white/[0.06]'
+                      : 'bg-[#F7F7F7] border-black/[0.05]'
+                  }`}
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-black truncate">{item.title}</p>
-                    <p className="text-[11px] text-[#858585] truncate">{item.body}</p>
+                    <p className={`text-xs font-semibold truncate ${isDark ? 'text-white' : 'text-black'}`}>
+                      {item.title}
+                    </p>
+                    <p className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-[#858585]'}`}>
+                      {item.body}
+                    </p>
                   </div>
-                  <span className="text-[10.5px] font-medium text-[#858585] shrink-0">
+                  <span className={`text-[10.5px] font-medium shrink-0 ${isDark ? 'text-zinc-400' : 'text-[#858585]'}`}>
                     {item.type === 'itinerary_update' ? 'Roteiro' : 'Local'}
                   </span>
                 </div>
@@ -423,9 +547,20 @@ export const AdminSettings: React.FC = () => {
       </form>
 
       {/* General Settings Form Card */}
-      <form onSubmit={handleSave} className="bg-white rounded-3xl p-6 sm:p-8 border border-zinc-200/90 shadow-xs space-y-6">
+      <form
+        onSubmit={handleSave}
+        className={`rounded-3xl p-6 sm:p-8 border shadow-xs space-y-6 ${
+          isDark ? 'bg-[#111114] border-white/[0.09]' : 'bg-white border-zinc-200/90'
+        }`}
+      >
         {errorMsg && (
-          <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <div
+            className={`p-4 rounded-2xl border text-xs flex items-center gap-2 ${
+              isDark
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+          >
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
             <span>{errorMsg}</span>
           </div>
@@ -433,8 +568,12 @@ export const AdminSettings: React.FC = () => {
 
         {/* Setting: Phone */}
         <div className="space-y-2">
-          <label className="text-xs font-black text-zinc-800 flex items-center gap-2">
-            <Phone className="w-4 h-4 text-black" />
+          <label
+            className={`text-xs font-black flex items-center gap-2 ${
+              isDark ? 'text-zinc-200' : 'text-zinc-800'
+            }`}
+          >
+            <Phone className={`w-4 h-4 ${isDark ? 'text-white' : 'text-black'}`} />
             Telefone / WhatsApp de Suporte
           </label>
           <input
@@ -442,78 +581,78 @@ export const AdminSettings: React.FC = () => {
             value={settings.support_phone || ''}
             onChange={(e) => setSettings({ ...settings, support_phone: e.target.value })}
             placeholder="+55 12 99123-4567"
-            className="w-full px-4 py-2.5 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 focus:outline-none focus:border-black focus:bg-white transition-all"
+            className={`w-full px-4 py-2.5 border rounded-xl text-sm focus:outline-none transition-all ${
+              isDark
+                ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black focus:bg-white'
+            }`}
           />
         </div>
 
-        {/* Setting 4: Map & Camera Configurations (Persistência Duradoura) */}
-        <div className="space-y-4 pt-6 border-t border-zinc-100">
-          <div className="flex items-center justify-between">
+        {/* Setting 4: Map & Camera Configurations */}
+        <div className={`space-y-4 pt-6 border-t ${isDark ? 'border-white/[0.08]' : 'border-zinc-100'}`}>
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-black" />
-              <h3 className="text-xs font-black text-zinc-900 uppercase tracking-wider">
+              <ShieldCheck className={`w-4 h-4 ${isDark ? 'text-white' : 'text-black'}`} />
+              <h3
+                className={`text-xs font-black uppercase tracking-wider ${
+                  isDark ? 'text-white' : 'text-zinc-900'
+                }`}
+              >
                 Configurações & Câmera do Mapa (Persistência na Nuvem)
               </h3>
             </div>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F2F2F2] text-black border border-black/10">
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                isDark
+                  ? 'bg-white/[0.07] text-zinc-200 border-white/[0.10]'
+                  : 'bg-[#F2F2F2] text-black border-black/10'
+              }`}
+            >
               Cloud Firestore Ativo
             </span>
           </div>
-          <p className="text-[11px] text-zinc-500">
+          <p className={`text-[11px] ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
             Todas as posições, ângulos de câmera, estilo padrão e tokens são sincronizados e preservados entre builds e publicações.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-700">Latitude Central Padrão</label>
-              <input
-                type="text"
-                value={settings.map_center_lat || '-22.7290'}
-                onChange={(e) => setSettings({ ...settings, map_center_lat: e.target.value })}
-                placeholder="-22.7290"
-                className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:border-black"
-              />
-            </div>
+            {[
+              { label: 'Latitude Central Padrão', key: 'map_center_lat', fallback: '-22.7290', placeholder: '-22.7290' },
+              { label: 'Longitude Central Padrão', key: 'map_center_lng', fallback: '-45.5830', placeholder: '-45.5830' },
+              { label: 'Zoom Inicial Padrão', key: 'map_zoom', fallback: '11.75', placeholder: '11.75' },
+              { label: 'Inclinação da Câmera (Pitch / 3D)', key: 'map_pitch', fallback: '52', placeholder: '52' },
+            ].map((field) => (
+              <div key={field.key} className="space-y-1.5">
+                <label className={`text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                  {field.label}
+                </label>
+                <input
+                  type="text"
+                  value={settings[field.key] || field.fallback}
+                  onChange={(e) => setSettings({ ...settings, [field.key]: e.target.value })}
+                  placeholder={field.placeholder}
+                  className={`w-full px-3.5 py-2 border rounded-xl text-xs font-mono focus:outline-none ${
+                    isDark
+                      ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                      : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black'
+                  }`}
+                />
+              </div>
+            ))}
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-700">Longitude Central Padrão</label>
-              <input
-                type="text"
-                value={settings.map_center_lng || '-45.5830'}
-                onChange={(e) => setSettings({ ...settings, map_center_lng: e.target.value })}
-                placeholder="-45.5830"
-                className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:border-black"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-700">Zoom Inicial Padrão</label>
-              <input
-                type="text"
-                value={settings.map_zoom || '11.75'}
-                onChange={(e) => setSettings({ ...settings, map_zoom: e.target.value })}
-                placeholder="11.75"
-                className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:border-black"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-700">Inclinação da Câmera (Pitch / 3D)</label>
-              <input
-                type="text"
-                value={settings.map_pitch || '52'}
-                onChange={(e) => setSettings({ ...settings, map_pitch: e.target.value })}
-                placeholder="52"
-                className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:border-black"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-700">Modo de Estilo Padrão</label>
+              <label className={`text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                Modo de Estilo Padrão
+              </label>
               <select
                 value={settings.map_default_mode || 'explorar'}
                 onChange={(e) => setSettings({ ...settings, map_default_mode: e.target.value })}
-                className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs text-zinc-900 focus:outline-none focus:border-black font-medium"
+                className={`w-full px-3.5 py-2 border rounded-xl text-xs focus:outline-none font-medium ${
+                  isDark
+                    ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black'
+                }`}
               >
                 <option value="explorar">Explorar (Apple Maps Minimalista Escuro/Claro)</option>
                 <option value="satelite">Satélite HD (Esri / Imagem Orbital)</option>
@@ -523,24 +662,34 @@ export const AdminSettings: React.FC = () => {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-[11px] font-bold text-zinc-700">Mapbox Access Token (Opcional)</label>
+              <label className={`text-[11px] font-bold ${isDark ? 'text-zinc-300' : 'text-zinc-700'}`}>
+                Mapbox Access Token (Opcional)
+              </label>
               <input
                 type="password"
                 value={settings.mapbox_access_token || ''}
                 onChange={(e) => setSettings({ ...settings, mapbox_access_token: e.target.value })}
                 placeholder="pk.eyJ1..."
-                className="w-full px-3.5 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-mono text-zinc-900 focus:outline-none focus:border-black"
+                className={`w-full px-3.5 py-2 border rounded-xl text-xs font-mono focus:outline-none ${
+                  isDark
+                    ? 'bg-[#18181D] border-white/[0.10] text-white focus:border-[#3B82F6]'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-900 focus:border-black'
+                }`}
               />
             </div>
           </div>
         </div>
 
         {/* Submit */}
-        <div className="pt-6 border-t border-zinc-100 flex items-center justify-end">
+        <div className={`pt-6 border-t flex items-center justify-end ${isDark ? 'border-white/[0.08]' : 'border-zinc-100'}`}>
           <button
             type="submit"
             disabled={saving || loading}
-            className="px-6 py-2.5 bg-black hover:bg-[#171717] active:scale-95 text-white text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60"
+            className={`px-6 py-2.5 active:scale-95 text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-2 disabled:opacity-60 ${
+              isDark
+                ? 'bg-white text-black hover:bg-zinc-200'
+                : 'bg-black hover:bg-[#171717] text-white'
+            }`}
           >
             <Save className="w-4 h-4" />
             <span>{saving ? 'Salvando...' : 'Salvar Configurações'}</span>

@@ -862,12 +862,9 @@ export const MapComponent = memo(
     const centerOnUserLocation = useCallback(
       (activateSensors: boolean = true, toggleCompassMode: boolean = false, targetZoom: number = 15.6) => {
         if (activateSensors) {
-          // Request GPS synchronously inside user gesture tick so iOS Safari never drops transient activation
-          if (gpsNavigationManager.getState().status !== 'granted') {
-            gpsNavigationManager.requestPermissionAndStartFromGesture();
-          } else {
-            gpsNavigationManager.refreshPositionNow();
-          }
+          // Request GPS synchronously inside user gesture tick via centralized permission gate
+          // (silent when granted, single prompt when 'prompt', friendly guidance when 'denied')
+          gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: true });
           deviceHeadingManager.requestPermission().catch(() => {});
           deviceHeadingManager.start();
         }
@@ -1913,9 +1910,7 @@ export const MapComponent = memo(
 
     // Real-Time GPS Location Subscription + Camera Accompaniment
     useEffect(() => {
-      if (!activeTabRef.current || activeTabRef.current === 'explorar') {
-        gpsNavigationManager.start();
-      }
+      // Passive subscription: App.tsx activates location only when Explorar map is active
       let lastMarkerLng = -999;
       let lastMarkerLat = -999;
       let lastFollowedLng = -999;

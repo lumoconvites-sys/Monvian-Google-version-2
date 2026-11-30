@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant admin-dark (&:where(.admin-dark, .admin-dark *));
 @custom-variant md (@media (min-width: 768px) and (min-height: 540px));
 @custom-variant lg (@media (min-width: 1024px) and (min-height: 540px));
 
@@ -181,6 +182,22 @@
   .dark .title-heading,
   .dark .heading-title {
     color: #FFFFFF;
+  }
+
+  .admin-dark {
+    background-color: #000000;
+    color-scheme: dark;
+  }
+  .admin-light {
+    color-scheme: light;
+  }
+  .admin-light h1,
+  .admin-light h2,
+  .admin-light h3,
+  .admin-light h4,
+  .admin-light h5,
+  .admin-light h6 {
+    color: inherit;
   }
 
   /* Descrições secundárias: #A1A1AA em modo escuro */

@@ -35,6 +35,7 @@ export interface SystemThemeParams {
   isDetailOpen?: boolean;
   isWeatherModalOpen?: boolean;
   isAdminOpen?: boolean;
+  isAdminDark?: boolean;
   isCategoryCardOpen?: boolean;
   isSearchOpen?: boolean;
 }
@@ -48,8 +49,13 @@ export function computeAdaptiveThemeColor(params: SystemThemeParams): string {
     isDetailOpen,
     isWeatherModalOpen,
     isAdminOpen,
+    isAdminDark,
     isCategoryCardOpen,
   } = params;
+
+  if (isAdminOpen) {
+    return isAdminDark ? '#000000' : '#ffffff';
+  }
 
   if (theme === 'dark') {
     return '#000000';
@@ -57,10 +63,6 @@ export function computeAdaptiveThemeColor(params: SystemThemeParams): string {
 
   // Splash or Auth Screen in Light Mode
   if (isAuthenticated === null || isAuthenticated === false) {
-    return '#ffffff';
-  }
-
-  if (isAdminOpen) {
     return '#ffffff';
   }
 

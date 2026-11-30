@@ -24,6 +24,7 @@ import { Itinerary, ItineraryCategory, ItineraryStatus } from '../../types';
 import { PlatanoLeafIcon } from '../platanos/PlatanoLeafIcon';
 import { AdminItineraryModal } from './AdminItineraryModal';
 import { AdminItineraryCategoryModal } from './AdminItineraryCategoryModal';
+import { useAdminTheme } from './adminTheme';
 import {
   fetchItinerariesFromSupabase,
   fetchItineraryCategoriesFromSupabase,
@@ -41,6 +42,9 @@ const PILL_SHADOW =
   '0 3px 10px -3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.03)';
 
 export const AdminItineraries: React.FC = () => {
+  const { isDark } = useAdminTheme();
+  const cardShadow = isDark ? 'none' : CARD_SHADOW;
+  const pillShadow = isDark ? 'none' : PILL_SHADOW;
   const prefersReducedMotion = useReducedMotion() ?? false;
   const [activeAdminTab, setActiveAdminTab] = useState<'itineraries' | 'categories' | 'featured'>(
     'itineraries'
@@ -356,10 +360,10 @@ export const AdminItineraries: React.FC = () => {
       {/* Clean Minimal Header & Primary Action */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3.5 pt-0.5">
         <div className="max-w-xl">
-          <h1 className="text-[30px] sm:text-[34px] font-bold text-[#181C23] tracking-[-0.035em] leading-[1.08]">
+          <h1 className="text-[30px] sm:text-[34px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.035em] leading-[1.08]">
             Loja de Roteiros
           </h1>
-          <p className="text-[14px] sm:text-[15px] font-normal text-[#6B7280] leading-[1.4] mt-1.5">
+          <p className="text-[14px] sm:text-[15px] font-normal text-[#6B7280] admin-dark:text-zinc-400 leading-[1.4] mt-1.5">
             Gerencie roteiros turísticos, acessos, paradas e destaques da loja.
           </p>
         </div>
@@ -370,10 +374,10 @@ export const AdminItineraries: React.FC = () => {
             onClick={() => fetchData(true)}
             disabled={refreshing}
             aria-label="Atualizar lista de roteiros"
-            className="h-[42px] w-[42px] sm:w-auto sm:px-4 rounded-full bg-white border border-black/[0.06] text-[13px] font-semibold text-[#181C23] inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.97] transition-all disabled:opacity-60"
-            style={{ boxShadow: PILL_SHADOW }}
+            className="h-[42px] w-[42px] sm:w-auto sm:px-4 rounded-full bg-white border border-black/[0.06] text-[13px] font-semibold text-[#181C23] admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:hover:bg-[#18181D] inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.97] transition-all disabled:opacity-60"
+            style={{ boxShadow: pillShadow }}
           >
-            <RefreshCw className={`w-4 h-4 text-[#374151] ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-[#374151] admin-dark:text-zinc-300 ${refreshing ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">
               {refreshing ? 'Atualizando...' : 'Atualizar'}
             </span>
@@ -383,7 +387,7 @@ export const AdminItineraries: React.FC = () => {
             <button
               type="button"
               onClick={handleOpenCreateCategory}
-              className="h-[42px] px-4 sm:px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] active:scale-[0.98] text-white font-semibold text-[13px] inline-flex items-center justify-center gap-1.5 shadow-[0_6px_18px_-4px_rgba(17,19,24,0.32)] transition-all cursor-pointer"
+              className="h-[42px] px-4 sm:px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] active:scale-[0.98] text-white font-semibold text-[13px] inline-flex items-center justify-center gap-1.5 shadow-[0_6px_18px_-4px_rgba(17,19,24,0.32)] admin-dark:shadow-[0_6px_18px_-4px_rgba(22,104,255,0.45)] transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.4]" />
               <span>Criar Categoria</span>
@@ -392,7 +396,7 @@ export const AdminItineraries: React.FC = () => {
             <button
               type="button"
               onClick={handleOpenCreateItinerary}
-              className="h-[42px] px-4 sm:px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] active:scale-[0.98] text-white font-semibold text-[13px] inline-flex items-center justify-center gap-1.5 shadow-[0_6px_18px_-4px_rgba(17,19,24,0.32)] transition-all cursor-pointer"
+              className="h-[42px] px-4 sm:px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] active:scale-[0.98] text-white font-semibold text-[13px] inline-flex items-center justify-center gap-1.5 shadow-[0_6px_18px_-4px_rgba(17,19,24,0.32)] admin-dark:shadow-[0_6px_18px_-4px_rgba(22,104,255,0.45)] transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.4]" />
               <span>Criar Roteiro</span>
@@ -404,68 +408,68 @@ export const AdminItineraries: React.FC = () => {
       {/* Compact KPI Metrics Row (2x2 mobile, 4 cols desktop) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div
-          className="rounded-[22px] bg-white border border-black/[0.04] p-3.5 flex items-center gap-3"
-          style={{ boxShadow: CARD_SHADOW }}
+          className="rounded-[22px] bg-white border border-black/[0.04] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] p-3.5 flex items-center gap-3"
+          style={{ boxShadow: cardShadow }}
         >
-          <div className="w-10 h-10 rounded-full bg-[#E7F6EC] text-[#15803D] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-full bg-[#E7F6EC] text-[#15803D] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-400 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-[18px] h-[18px] stroke-[2]" />
           </div>
           <div className="min-w-0">
-            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] tracking-[-0.03em] leading-none tabular-nums">
+            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.03em] leading-none tabular-nums">
               {loading ? '—' : publishedItineraries}
             </span>
-            <span className="block text-[12px] text-[#6B7280] font-medium mt-1 truncate">
+            <span className="block text-[12px] text-[#6B7280] admin-dark:text-zinc-400 font-medium mt-1 truncate">
               Publicados
             </span>
           </div>
         </div>
 
         <div
-          className="rounded-[22px] bg-white border border-black/[0.04] p-3.5 flex items-center gap-3"
-          style={{ boxShadow: CARD_SHADOW }}
+          className="rounded-[22px] bg-white border border-black/[0.04] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] p-3.5 flex items-center gap-3"
+          style={{ boxShadow: cardShadow }}
         >
-          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#374151] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#374151] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 flex items-center justify-center shrink-0">
             <Clock className="w-[18px] h-[18px] stroke-[2]" />
           </div>
           <div className="min-w-0">
-            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] tracking-[-0.03em] leading-none tabular-nums">
+            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.03em] leading-none tabular-nums">
               {loading ? '—' : draftItineraries}
             </span>
-            <span className="block text-[12px] text-[#6B7280] font-medium mt-1 truncate">
+            <span className="block text-[12px] text-[#6B7280] admin-dark:text-zinc-400 font-medium mt-1 truncate">
               Rascunhos / Ocultos
             </span>
           </div>
         </div>
 
         <div
-          className="rounded-[22px] bg-white border border-black/[0.04] p-3.5 flex items-center gap-3"
-          style={{ boxShadow: CARD_SHADOW }}
+          className="rounded-[22px] bg-white border border-black/[0.04] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] p-3.5 flex items-center gap-3"
+          style={{ boxShadow: cardShadow }}
         >
-          <div className="w-10 h-10 rounded-full bg-[#EFF4FF] text-[#2563EB] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-full bg-[#EFF4FF] text-[#2563EB] admin-dark:bg-[#1668FF]/18 admin-dark:text-[#60A5FA] flex items-center justify-center shrink-0">
             <Sparkles className="w-[18px] h-[18px] stroke-[2]" />
           </div>
           <div className="min-w-0">
-            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] tracking-[-0.03em] leading-none tabular-nums">
+            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.03em] leading-none tabular-nums">
               {loading ? '—' : featuredCount}
             </span>
-            <span className="block text-[12px] text-[#6B7280] font-medium mt-1 truncate">
+            <span className="block text-[12px] text-[#6B7280] admin-dark:text-zinc-400 font-medium mt-1 truncate">
               Em destaque
             </span>
           </div>
         </div>
 
         <div
-          className="rounded-[22px] bg-white border border-black/[0.04] p-3.5 flex items-center gap-3"
-          style={{ boxShadow: CARD_SHADOW }}
+          className="rounded-[22px] bg-white border border-black/[0.04] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] p-3.5 flex items-center gap-3"
+          style={{ boxShadow: cardShadow }}
         >
-          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#374151] flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#374151] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 flex items-center justify-center shrink-0">
             <Tag className="w-[18px] h-[18px] stroke-[2]" />
           </div>
           <div className="min-w-0">
-            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] tracking-[-0.03em] leading-none tabular-nums">
+            <span className="block text-[21px] sm:text-[23px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.03em] leading-none tabular-nums">
               {loading ? '—' : activeCategoriesCount}
             </span>
-            <span className="block text-[12px] text-[#6B7280] font-medium mt-1 truncate">
+            <span className="block text-[12px] text-[#6B7280] admin-dark:text-zinc-400 font-medium mt-1 truncate">
               Categorias ativas
             </span>
           </div>
@@ -473,7 +477,7 @@ export const AdminItineraries: React.FC = () => {
       </div>
 
       {/* Horizontal Section Tabs (Matching AdminItineraryModal style) */}
-      <div className="border-b border-black/[0.06]">
+      <div className="border-b border-black/[0.06] admin-dark:border-white/[0.09]">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {sectionTabs.map((tab) => {
             const isSelected = activeAdminTab === tab.id;
@@ -483,16 +487,18 @@ export const AdminItineraries: React.FC = () => {
                 type="button"
                 onClick={() => setActiveAdminTab(tab.id)}
                 className={`relative px-3.5 py-3 text-[13.5px] font-semibold transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 whitespace-nowrap ${
-                  isSelected ? 'text-[#111827]' : 'text-[#858585] hover:text-[#374151]'
+                  isSelected
+                    ? 'text-[#111827] admin-dark:text-white'
+                    : 'text-[#858585] hover:text-[#374151] admin-dark:text-zinc-500 admin-dark:hover:text-zinc-200'
                 }`}
               >
-                <span className={isSelected ? 'text-[#2563EB]' : 'text-[#9CA3AF]'}>{tab.icon}</span>
+                <span className={isSelected ? 'text-[#2563EB] admin-dark:text-[#60A5FA]' : 'text-[#9CA3AF] admin-dark:text-zinc-500'}>{tab.icon}</span>
                 <span>{tab.label}</span>
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold leading-none tabular-nums ${
                     isSelected
-                      ? 'bg-[#2563EB]/12 text-[#2563EB]'
-                      : 'bg-[#ECEEF2] text-[#4B5563]'
+                      ? 'bg-[#2563EB]/12 text-[#2563EB] admin-dark:bg-[#1668FF]/20 admin-dark:text-[#60A5FA]'
+                      : 'bg-[#ECEEF2] text-[#4B5563] admin-dark:bg-[#18181D] admin-dark:text-zinc-400'
                   }`}
                 >
                   {tab.count}
@@ -501,7 +507,7 @@ export const AdminItineraries: React.FC = () => {
                   <motion.span
                     layoutId="admin-itineraries-section-tab-line"
                     transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                    className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-[#2563EB]"
+                    className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-[#2563EB] admin-dark:bg-[#1668FF]"
                   />
                 )}
               </button>
@@ -520,21 +526,21 @@ export const AdminItineraries: React.FC = () => {
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               {/* Pill Search Input */}
               <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[#9CA3AF] pointer-events-none" />
+                <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-[#9CA3AF] admin-dark:text-zinc-500 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Buscar roteiro por nome, preço ou categoria..."
-                  className="w-full h-[44px] pl-10 pr-9 bg-white border border-black/[0.06] rounded-full text-[13.5px] text-[#111827] font-medium placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/12 transition-all"
-                  style={{ boxShadow: PILL_SHADOW }}
+                  className="w-full h-[44px] pl-10 pr-9 bg-white border border-black/[0.06] rounded-full text-[13.5px] text-[#111827] font-medium placeholder:text-[#9CA3AF] admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/12 transition-all"
+                  style={{ boxShadow: pillShadow }}
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
                     aria-label="Limpar pesquisa"
-                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#F2F3F5] text-[#4B5563] flex items-center justify-center cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#F2F3F5] text-[#4B5563] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -557,10 +563,10 @@ export const AdminItineraries: React.FC = () => {
                       onClick={() => setStatusFilter(s.value)}
                       className={`h-[36px] px-3.5 rounded-full text-[12.5px] font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 active:scale-[0.97] border ${
                         isSelected
-                          ? 'bg-[#111318] text-white border-[#111318]'
-                          : 'bg-white text-[#4B5563] border-black/[0.06] hover:border-black/[0.14]'
+                          ? 'bg-[#111318] text-white border-[#111318] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF]'
+                          : 'bg-white text-[#4B5563] border-black/[0.06] hover:border-black/[0.14] admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:hover:bg-[#18181D]'
                       }`}
-                      style={isSelected ? undefined : { boxShadow: PILL_SHADOW }}
+                      style={isSelected ? undefined : { boxShadow: pillShadow }}
                     >
                       {s.label}
                     </button>
@@ -571,7 +577,7 @@ export const AdminItineraries: React.FC = () => {
 
             {/* Compact Duration Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="text-[12px] text-[#858585] font-medium mr-1 shrink-0">
+              <span className="text-[12px] text-[#858585] admin-dark:text-zinc-500 font-medium mr-1 shrink-0">
                 Duração:
               </span>
               {[
@@ -588,8 +594,8 @@ export const AdminItineraries: React.FC = () => {
                     onClick={() => setDaysFilter(item.value)}
                     className={`h-[30px] px-3 rounded-full text-[12px] font-semibold whitespace-nowrap transition-all cursor-pointer shrink-0 border ${
                       isSelected
-                        ? 'bg-[#2563EB]/10 text-[#1D4ED8] border-[#2563EB]'
-                        : 'bg-white text-[#4B5563] border-black/[0.06] hover:border-black/[0.14]'
+                        ? 'bg-[#2563EB]/10 text-[#1D4ED8] border-[#2563EB] admin-dark:bg-[#1668FF]/20 admin-dark:text-[#60A5FA] admin-dark:border-[#1668FF]'
+                        : 'bg-white text-[#4B5563] border-black/[0.06] hover:border-black/[0.14] admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:hover:bg-[#18181D]'
                     }`}
                   >
                     {item.label}
@@ -602,27 +608,27 @@ export const AdminItineraries: React.FC = () => {
           {/* Itinerary Cards Grid */}
           {loading ? (
             <div className="py-16 text-center flex flex-col items-center gap-2.5">
-              <RefreshCw className="w-6 h-6 text-[#2563EB] animate-spin" />
-              <p className="text-[13px] text-[#6B7280] font-medium">Carregando roteiros...</p>
+              <RefreshCw className="w-6 h-6 text-[#2563EB] admin-dark:text-[#60A5FA] animate-spin" />
+              <p className="text-[13px] text-[#6B7280] admin-dark:text-zinc-400 font-medium">Carregando roteiros...</p>
             </div>
           ) : filteredItineraries.length === 0 ? (
             <div
-              className="py-14 px-6 text-center rounded-[26px] bg-white border border-dashed border-[#D8DCE3] flex flex-col items-center gap-2.5"
-              style={{ boxShadow: CARD_SHADOW }}
+              className="py-14 px-6 text-center rounded-[26px] bg-white admin-dark:bg-[#111114] border border-dashed border-[#D8DCE3] admin-dark:border-white/[0.14] flex flex-col items-center gap-2.5"
+              style={{ boxShadow: cardShadow }}
             >
-              <span className="w-12 h-12 rounded-full bg-[#F2F3F5] text-[#6B7280] flex items-center justify-center">
+              <span className="w-12 h-12 rounded-full bg-[#F2F3F5] text-[#6B7280] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 flex items-center justify-center">
                 <Compass className="w-6 h-6 stroke-[1.8]" />
               </span>
-              <h3 className="text-[15.5px] font-bold text-[#111827]">
+              <h3 className="text-[15.5px] font-bold text-[#111827] admin-dark:text-white">
                 Nenhum roteiro encontrado
               </h3>
-              <p className="text-[13px] text-[#6B7280] max-w-sm">
+              <p className="text-[13px] text-[#6B7280] admin-dark:text-zinc-400 max-w-sm">
                 Crie um novo roteiro ou ajuste os filtros para visualizar a loja.
               </p>
               <button
                 type="button"
                 onClick={handleOpenCreateItinerary}
-                className="mt-2 h-[42px] px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all"
+                className="mt-2 h-[42px] px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all"
               >
                 <Plus className="w-4 h-4 stroke-[2.4]" />
                 <span>Criar Roteiro</span>
@@ -642,14 +648,14 @@ export const AdminItineraries: React.FC = () => {
                 return (
                   <div
                     key={it.id}
-                    className="rounded-[24px] bg-white border border-black/[0.05] overflow-hidden flex flex-col justify-between transition-all hover:shadow-[0_12px_30px_-8px_rgba(15,23,42,0.10)]"
-                    style={{ boxShadow: CARD_SHADOW }}
+                    className="rounded-[24px] bg-white admin-dark:bg-[#111114] border border-black/[0.05] admin-dark:border-white/[0.09] admin-dark:hover:border-white/[0.16] overflow-hidden flex flex-col justify-between transition-all hover:shadow-[0_12px_30px_-8px_rgba(15,23,42,0.10)] admin-dark:hover:shadow-none"
+                    style={{ boxShadow: cardShadow }}
                   >
                     <div>
                       {/* Clean Cover Photo Header */}
                       <div
                         onClick={() => handleOpenEditItinerary(it)}
-                        className="relative aspect-[16/10] w-full bg-[#F2F3F5] overflow-hidden cursor-pointer group"
+                        className="relative aspect-[16/10] w-full bg-[#F2F3F5] admin-dark:bg-[#18181D] overflow-hidden cursor-pointer group"
                       >
                         <img
                           src={it.coverImage}
@@ -724,17 +730,17 @@ export const AdminItineraries: React.FC = () => {
                         <div className="flex items-start justify-between gap-2">
                           <h3
                             onClick={() => handleOpenEditItinerary(it)}
-                            className="text-[15.5px] font-bold text-[#111827] tracking-[-0.015em] leading-snug line-clamp-1 cursor-pointer hover:text-[#2563EB] transition-colors"
+                            className="text-[15.5px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.015em] leading-snug line-clamp-1 cursor-pointer hover:text-[#2563EB] admin-dark:hover:text-[#60A5FA] transition-colors"
                           >
                             {it.title}
                           </h3>
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0 ${
                               itStatus === 'published'
-                                ? 'bg-[#E7F6EC] text-[#15803D]'
+                                ? 'bg-[#E7F6EC] text-[#15803D] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300'
                                 : itStatus === 'draft'
-                                  ? 'bg-[#FEF3C7] text-[#92400E]'
-                                  : 'bg-[#F2F3F5] text-[#4B5563]'
+                                  ? 'bg-[#FEF3C7] text-[#92400E] admin-dark:bg-amber-500/15 admin-dark:text-amber-300'
+                                  : 'bg-[#F2F3F5] text-[#4B5563] admin-dark:bg-[#18181D] admin-dark:text-zinc-400'
                             }`}
                           >
                             <span
@@ -754,7 +760,7 @@ export const AdminItineraries: React.FC = () => {
                           </span>
                         </div>
 
-                        <p className="text-[12.5px] text-[#6B7280] line-clamp-2 leading-relaxed">
+                        <p className="text-[12.5px] text-[#6B7280] admin-dark:text-zinc-400 line-clamp-2 leading-relaxed">
                           {it.description || 'Roteiro turístico exclusivo em Campos do Jordão.'}
                         </p>
 
@@ -766,13 +772,13 @@ export const AdminItineraries: React.FC = () => {
                               {sectionLabels.slice(0, 3).map((label, idx) => (
                                 <span
                                   key={idx}
-                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F2F3F5] text-[#374151]"
+                                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F2F3F5] text-[#374151] admin-dark:bg-[#18181D] admin-dark:text-zinc-300"
                                 >
                                   {label}
                                 </span>
                               ))}
                               {sectionLabels.length > 3 && (
-                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F2F3F5] text-[#6B7280]">
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F2F3F5] text-[#6B7280] admin-dark:bg-[#18181D] admin-dark:text-zinc-400">
                                   +{sectionLabels.length - 3}
                                 </span>
                               )}
@@ -783,14 +789,14 @@ export const AdminItineraries: React.FC = () => {
                     </div>
 
                     {/* Clean Compact Actions Footer */}
-                    <div className="px-4 py-3 border-t border-[#F2F3F5] flex items-center justify-between gap-2">
+                    <div className="px-4 py-3 border-t border-[#F2F3F5] admin-dark:border-white/[0.08] flex items-center justify-between gap-2">
                       <select
                         value={itStatus}
                         onChange={(e) =>
                           handleQuickStatusChange(it.id, e.target.value as ItineraryStatus)
                         }
                         aria-label={`Status do roteiro ${it.title}`}
-                        className="h-8 px-3 rounded-full bg-[#F5F6F8] hover:bg-[#ECEEF2] text-[#111827] text-[12px] font-semibold border border-black/[0.04] outline-none cursor-pointer transition-colors"
+                        className="h-8 px-3 rounded-full bg-[#F5F6F8] hover:bg-[#ECEEF2] text-[#111827] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-white admin-dark:border-white/[0.10] text-[12px] font-semibold border border-black/[0.04] outline-none cursor-pointer transition-colors"
                       >
                         <option value="published">Publicado</option>
                         <option value="draft">Rascunho</option>
@@ -801,7 +807,7 @@ export const AdminItineraries: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleDuplicate(it.id, it.title)}
-                          className="w-8 h-8 rounded-full bg-[#F5F6F8] hover:bg-[#EAECEF] text-[#4B5563] hover:text-[#111827] flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-full bg-[#F5F6F8] hover:bg-[#EAECEF] text-[#4B5563] hover:text-[#111827] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 admin-dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                           title="Duplicar roteiro"
                         >
                           <Copy className="w-3.5 h-3.5" />
@@ -809,7 +815,7 @@ export const AdminItineraries: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleOpenEditItinerary(it)}
-                          className="h-8 px-3 rounded-full bg-[#F5F6F8] hover:bg-[#EAECEF] text-[#111827] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                          className="h-8 px-3 rounded-full bg-[#F5F6F8] hover:bg-[#EAECEF] text-[#111827] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           title="Editar roteiro"
                         >
                           <Edit className="w-3.5 h-3.5" />
@@ -820,7 +826,7 @@ export const AdminItineraries: React.FC = () => {
                           onClick={() =>
                             setPendingDelete({ type: 'itinerary', id: it.id, title: it.title })
                           }
-                          className="w-8 h-8 rounded-full bg-[#FCECEC] hover:bg-[#FADADA] text-[#B91C1C] flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-8 h-8 rounded-full bg-[#FCECEC] hover:bg-[#FADADA] text-[#B91C1C] admin-dark:bg-rose-500/15 admin-dark:hover:bg-rose-500/25 admin-dark:text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
                           title="Excluir roteiro"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -841,13 +847,13 @@ export const AdminItineraries: React.FC = () => {
       {activeAdminTab === 'categories' && (
         <div className="space-y-3.5">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] text-[#6B7280] font-medium">
+            <p className="text-[13px] text-[#6B7280] admin-dark:text-zinc-400 font-medium">
               Filtros exibidos horizontalmente na Loja de Roteiros.
             </p>
             <button
               type="button"
               onClick={handleOpenCreateCategory}
-              className="h-9 px-4 rounded-full bg-[#111318] hover:bg-[#1F232B] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
+              className="h-9 px-4 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.4]" />
               <span>Nova Categoria</span>
@@ -855,33 +861,33 @@ export const AdminItineraries: React.FC = () => {
           </div>
 
           <div
-            className="rounded-[24px] bg-white border border-black/[0.05] overflow-hidden divide-y divide-[#F0F1F4]"
-            style={{ boxShadow: CARD_SHADOW }}
+            className="rounded-[24px] bg-white admin-dark:bg-[#111114] border border-black/[0.05] admin-dark:border-white/[0.09] overflow-hidden divide-y divide-[#F0F1F4] admin-dark:divide-white/[0.07]"
+            style={{ boxShadow: cardShadow }}
           >
             {categories.length === 0 ? (
-              <div className="py-12 text-center text-[13px] text-[#6B7280]">
+              <div className="py-12 text-center text-[13px] text-[#6B7280] admin-dark:text-zinc-400">
                 Nenhuma categoria cadastrada.
               </div>
             ) : (
               categories.map((cat) => (
                 <div
                   key={cat.id}
-                  className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAFAFB] transition-colors"
+                  className="px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAFAFB] admin-dark:hover:bg-[#18181D]/60 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#F2F3F5] text-[#111827] flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-[#F2F3F5] text-[#111827] admin-dark:bg-[#18181D] admin-dark:text-zinc-200 flex items-center justify-center shrink-0">
                       <Tag className="w-4 h-4 stroke-[2]" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-[14.5px] font-bold text-[#111827] truncate">
+                        <span className="text-[14.5px] font-bold text-[#111827] admin-dark:text-white truncate">
                           {cat.name}
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold ${
                             cat.isActive
-                              ? 'bg-[#E7F6EC] text-[#15803D]'
-                              : 'bg-[#F2F3F5] text-[#6B7280]'
+                              ? 'bg-[#E7F6EC] text-[#15803D] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300'
+                              : 'bg-[#F2F3F5] text-[#6B7280] admin-dark:bg-[#18181D] admin-dark:text-zinc-400'
                           }`}
                         >
                           <span
@@ -893,7 +899,7 @@ export const AdminItineraries: React.FC = () => {
                         </span>
                       </div>
                       {cat.description && (
-                        <p className="text-[12px] text-[#6B7280] mt-0.5 truncate">
+                        <p className="text-[12px] text-[#6B7280] admin-dark:text-zinc-400 mt-0.5 truncate">
                           {cat.description}
                         </p>
                       )}
@@ -906,8 +912,8 @@ export const AdminItineraries: React.FC = () => {
                       onClick={() => handleToggleCategoryActive(cat)}
                       className={`h-8 px-3 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
                         cat.isActive
-                          ? 'bg-[#F2F3F5] text-[#4B5563] hover:bg-[#E5E7EB]'
-                          : 'bg-[#E7F6EC] text-[#15803D] hover:bg-[#D5EEDF]'
+                          ? 'bg-[#F2F3F5] text-[#4B5563] hover:bg-[#E5E7EB] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 admin-dark:hover:bg-[#23232A]'
+                          : 'bg-[#E7F6EC] text-[#15803D] hover:bg-[#D5EEDF] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300 admin-dark:hover:bg-emerald-500/25'
                       }`}
                     >
                       {cat.isActive ? 'Desativar' : 'Ativar'}
@@ -915,7 +921,7 @@ export const AdminItineraries: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleOpenEditCategory(cat)}
-                      className="w-8 h-8 rounded-full bg-[#F5F6F8] hover:bg-[#EAECEF] text-[#4B5563] hover:text-[#111827] flex items-center justify-center cursor-pointer transition-colors"
+                      className="w-8 h-8 rounded-full bg-[#F5F6F8] hover:bg-[#EAECEF] text-[#4B5563] hover:text-[#111827] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 admin-dark:hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                       title="Editar categoria"
                     >
                       <Edit className="w-3.5 h-3.5" />
@@ -925,7 +931,7 @@ export const AdminItineraries: React.FC = () => {
                       onClick={() =>
                         setPendingDelete({ type: 'category', id: cat.id, title: cat.name })
                       }
-                      className="w-8 h-8 rounded-full bg-[#FCECEC] hover:bg-[#FADADA] text-[#B91C1C] flex items-center justify-center cursor-pointer transition-colors"
+                      className="w-8 h-8 rounded-full bg-[#FCECEC] hover:bg-[#FADADA] text-[#B91C1C] admin-dark:bg-rose-500/15 admin-dark:hover:bg-rose-500/25 admin-dark:text-rose-400 flex items-center justify-center cursor-pointer transition-colors"
                       title="Excluir categoria"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -943,7 +949,7 @@ export const AdminItineraries: React.FC = () => {
          ==================================================================== */}
       {activeAdminTab === 'featured' && (
         <div className="space-y-3.5">
-          <p className="text-[13px] text-[#6B7280] font-medium">
+          <p className="text-[13px] text-[#6B7280] admin-dark:text-zinc-400 font-medium">
             Ative os roteiros que aparecem no topo da loja em &quot;Roteiros em destaque&quot;.
           </p>
 
@@ -960,23 +966,23 @@ export const AdminItineraries: React.FC = () => {
                   key={it.id}
                   className={`p-3 rounded-[20px] border transition-all flex items-center justify-between gap-3 ${
                     isFeat
-                      ? 'bg-white border-[#2563EB]/45 ring-1 ring-[#2563EB]/12'
-                      : 'bg-white border-black/[0.05] opacity-80'
+                      ? 'bg-white border-[#2563EB]/45 ring-1 ring-[#2563EB]/12 admin-dark:bg-[#111114] admin-dark:border-[#1668FF]/55 admin-dark:ring-[#1668FF]/20'
+                      : 'bg-white border-black/[0.05] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] opacity-80'
                   }`}
-                  style={{ boxShadow: CARD_SHADOW }}
+                  style={{ boxShadow: cardShadow }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <img
                       src={it.coverImage}
                       alt={it.title}
                       loading="lazy"
-                      className="w-12 h-12 rounded-[14px] object-cover shrink-0 bg-[#F2F3F5] border border-black/[0.04]"
+                      className="w-12 h-12 rounded-[14px] object-cover shrink-0 bg-[#F2F3F5] admin-dark:bg-[#18181D] border border-black/[0.04] admin-dark:border-white/[0.08]"
                     />
                     <div className="min-w-0">
-                      <h4 className="text-[13.5px] font-bold text-[#111827] truncate">
+                      <h4 className="text-[13.5px] font-bold text-[#111827] admin-dark:text-white truncate">
                         {it.title}
                       </h4>
-                      <p className="text-[11.5px] text-[#6B7280] font-medium mt-0.5 tabular-nums">
+                      <p className="text-[11.5px] text-[#6B7280] admin-dark:text-zinc-400 font-medium mt-0.5 tabular-nums">
                         {it.daysCount} {it.daysCount === 1 ? 'dia' : 'dias'} · {placesCount}{' '}
                         {placesCount === 1 ? 'parada' : 'paradas'}
                       </p>
@@ -990,7 +996,7 @@ export const AdminItineraries: React.FC = () => {
                     onClick={() => handleToggleFeatured(it.id)}
                     aria-label={isFeat ? 'Remover destaque' : 'Destacar roteiro'}
                     className={`w-[46px] h-[27px] rounded-full transition-colors duration-200 relative shrink-0 cursor-pointer ${
-                      isFeat ? 'bg-[#22C55E]' : 'bg-[#E2E5EA]'
+                      isFeat ? 'bg-[#22C55E]' : 'bg-[#E2E5EA] admin-dark:bg-[#27272E]'
                     }`}
                   >
                     <span
@@ -1027,26 +1033,26 @@ export const AdminItineraries: React.FC = () => {
         pendingDelete &&
         createPortal(
           <div
-            className="fixed inset-0 z-[9995] flex items-center justify-center p-4 bg-black/45 backdrop-blur-[6px]"
+            className={`${isDark ? 'admin-dark' : 'admin-light'} fixed inset-0 z-[9995] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[6px]`}
             onClick={() => {
               if (!isDeleting) setPendingDelete(null);
             }}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm bg-white rounded-[28px] p-6 shadow-2xl border border-black/[0.06]"
+              className="w-full max-w-sm bg-white admin-dark:bg-[#111114] rounded-[28px] p-6 shadow-2xl border border-black/[0.06] admin-dark:border-white/[0.10]"
             >
-              <div className="w-11 h-11 rounded-full bg-[#FCECEC] text-[#B91C1C] flex items-center justify-center mb-4">
+              <div className="w-11 h-11 rounded-full bg-[#FCECEC] text-[#B91C1C] admin-dark:bg-rose-500/15 admin-dark:text-rose-400 flex items-center justify-center mb-4">
                 <Trash2 className="w-5 h-5 stroke-[2]" />
               </div>
 
-              <h3 className="text-[18px] font-bold text-[#111827] tracking-[-0.02em]">
+              <h3 className="text-[18px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.02em]">
                 {pendingDelete.type === 'itinerary' ? 'Excluir Roteiro' : 'Excluir Categoria'}
               </h3>
 
-              <p className="text-[13px] text-[#6B7280] mt-2 leading-relaxed">
+              <p className="text-[13px] text-[#6B7280] admin-dark:text-zinc-400 mt-2 leading-relaxed">
                 Tem certeza que deseja excluir permanentemente{' '}
-                <span className="font-semibold text-[#111827]">&quot;{pendingDelete.title}&quot;</span>?
+                <span className="font-semibold text-[#111827] admin-dark:text-white">&quot;{pendingDelete.title}&quot;</span>?
                 Esta ação não pode ser desfeita.
               </p>
 
@@ -1055,7 +1061,7 @@ export const AdminItineraries: React.FC = () => {
                   type="button"
                   disabled={isDeleting}
                   onClick={() => setPendingDelete(null)}
-                  className="h-[46px] px-4 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] text-[13.5px] font-semibold text-[#111827] transition-colors cursor-pointer disabled:opacity-50"
+                  className="h-[46px] px-4 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] text-[13.5px] font-semibold text-[#111827] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-white transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancelar
                 </button>

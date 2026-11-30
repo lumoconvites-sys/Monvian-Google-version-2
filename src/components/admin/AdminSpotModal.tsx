@@ -355,31 +355,31 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-3 sm:p-5 overflow-y-auto">
-        <div className="bg-white border border-zinc-200 rounded-3xl max-w-2xl w-full text-zinc-900 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 admin-dark:bg-black/80 backdrop-blur-[2px] p-3 sm:p-5 overflow-y-auto">
+        <div className="bg-white admin-dark:bg-[#111114] border border-zinc-200 admin-dark:border-white/[0.10] rounded-3xl max-w-2xl w-full text-zinc-900 admin-dark:text-white shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
           {/* Header */}
-          <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between bg-zinc-50 shrink-0">
+          <div className="px-6 py-4 border-b border-zinc-200 admin-dark:border-white/[0.08] flex items-center justify-between bg-zinc-50 admin-dark:bg-[#16161B] shrink-0">
             <div>
-              <h3 className="text-lg font-black tracking-tight text-zinc-900">
+              <h3 className="text-lg font-black tracking-tight text-zinc-900 admin-dark:text-white">
                 {spotToEdit ? `Editar: ${spotToEdit.name}` : 'Novo Ponto Turístico'}
               </h3>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-zinc-500 admin-dark:text-zinc-400">
                 Sincronizado em tempo real com o Mapa Interativo
               </p>
             </div>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900 admin-dark:bg-white/[0.06] admin-dark:hover:bg-white/[0.12] admin-dark:text-zinc-400 admin-dark:hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Form Body */}
-          <form onSubmit={handleSave} className="p-6 overflow-y-auto space-y-5 flex-1 bg-white">
+          <form onSubmit={handleSave} className="p-6 overflow-y-auto space-y-5 flex-1 bg-white admin-dark:bg-[#111114]">
             {errorMsg && (
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 admin-dark:bg-rose-500/15 admin-dark:border-rose-500/30 admin-dark:text-rose-300 text-xs font-bold">
                 {errorMsg}
               </div>
             )}
@@ -387,7 +387,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider">
+                  <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider">
                     Nome do Ponto Turístico / Estabelecimento *
                   </label>
                   {!spotToEdit && (
@@ -418,12 +418,12 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   placeholder="Ex: Parque Amantikir"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Nome Curto (Pino do Mapa)
                 </label>
                 <input
@@ -433,21 +433,21 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   onChange={(e) =>
                     setFormData({ ...formData, short_name: e.target.value, tag_label: e.target.value })
                   }
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Categoria *
                 </label>
                 <select
                   value={formData.category}
                   onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 >
                   {CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-white text-zinc-900">
+                    <option key={c.id} value={c.id} className="bg-white text-zinc-900 admin-dark:bg-[#18181D] admin-dark:text-white">
                       {c.label}
                     </option>
                   ))}
@@ -456,39 +456,39 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
             </div>
 
             {/* Coordinates + Interactive Map Picker */}
-            <div className="p-4 rounded-2xl bg-zinc-50 border border-zinc-200 space-y-3">
+            <div className="p-4 rounded-2xl bg-zinc-50 admin-dark:bg-[#16161B] border border-zinc-200 admin-dark:border-white/[0.08] space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-700 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-blue-600" />
+                <span className="text-xs font-bold text-zinc-700 admin-dark:text-zinc-300 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-blue-600 admin-dark:text-[#60A5FA]" />
                   Coordenadas GPS no Mapa de Campos do Jordão
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsMapPickerOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 text-xs font-bold transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 admin-dark:bg-[#1668FF]/18 admin-dark:hover:bg-[#1668FF]/28 admin-dark:text-[#60A5FA] admin-dark:border-[#1668FF]/35 text-xs font-bold transition-colors cursor-pointer"
                 >
                   Selecionar no Mapa
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-zinc-500 font-bold mb-1">Latitude</label>
+                  <label className="block text-[11px] text-zinc-500 admin-dark:text-zinc-400 font-bold mb-1">Latitude</label>
                   <input
                     type="number"
                     step="any"
                     value={formData.lat}
                     onChange={(e) => setFormData({ ...formData, lat: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono text-zinc-900 focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-white admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-lg text-xs font-mono text-zinc-900 admin-dark:text-white focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-500 font-bold mb-1">Longitude</label>
+                  <label className="block text-[11px] text-zinc-500 admin-dark:text-zinc-400 font-bold mb-1">Longitude</label>
                   <input
                     type="number"
                     step="any"
                     value={formData.lng}
                     onChange={(e) => setFormData({ ...formData, lng: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono text-zinc-900 focus:outline-none focus:border-blue-500"
+                    className="w-full px-3 py-2 bg-white admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-lg text-xs font-mono text-zinc-900 admin-dark:text-white focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
@@ -497,7 +497,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
             {/* Image & Cloudinary Upload */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider">
                   Foto Principal (URL ou Upload Cloudinary)
                 </label>
                 <input
@@ -511,7 +511,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   type="button"
                   disabled={uploadingImage}
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 admin-dark:bg-emerald-500/15 admin-dark:hover:bg-emerald-500/25 admin-dark:text-emerald-300 admin-dark:border-emerald-500/30 text-xs font-bold transition-colors cursor-pointer"
                 >
                   {uploadingImage ? (
                     <>
@@ -533,13 +533,13 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   placeholder="https://... ou envie do dispositivo"
                   value={formData.image}
                   onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                  className="flex-1 px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="flex-1 px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
                 {formData.image && (
                   <img
                     src={formData.image}
                     alt="Preview"
-                    className="w-12 h-12 rounded-xl object-cover border border-zinc-200 shrink-0"
+                    className="w-12 h-12 rounded-xl object-cover border border-zinc-200 admin-dark:border-white/[0.12] shrink-0"
                   />
                 )}
               </div>
@@ -547,7 +547,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
 
             {/* Description & Tourist Tip */}
             <div>
-              <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                 Descrição do Local
               </label>
               <textarea
@@ -555,13 +555,13 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                 placeholder="Descreva a experiência e os diferenciais do local..."
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500 resize-none"
+                className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500 resize-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+              <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-500 admin-dark:text-amber-400" />
                 Dica de Ouro para o Turista
               </label>
               <input
@@ -569,14 +569,14 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                 placeholder="Ex: Chegue antes das 16h30 para ver o pôr do sol no mirante."
                 value={formData.tourist_tip}
                 onChange={(e) => setFormData({ ...formData, tourist_tip: e.target.value })}
-                className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
               />
             </div>
 
             {/* Address, Hours, Rating & Price */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Endereço
                 </label>
                 <input
@@ -584,12 +584,12 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   placeholder="Ex: Av. Macedo Soares, 123 - Capivari"
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Horário de Funcionamento
                 </label>
                 <input
@@ -597,12 +597,12 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   placeholder="Ex: 09h às 17h · Todos os dias"
                   value={formData.hours}
                   onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Valor da Entrada / Preço
                 </label>
                 <input
@@ -618,7 +618,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                         : formData.price_range,
                     })
                   }
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
                   {[
@@ -647,7 +647,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                         className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-200'
+                            : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-200 admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 admin-dark:border-white/[0.10]'
                         }`}
                       >
                         {preset.label}
@@ -664,7 +664,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                           price_range: '',
                         })
                       }
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 border border-transparent transition-colors cursor-pointer"
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 admin-dark:text-rose-400 admin-dark:hover:bg-rose-500/15 border border-transparent transition-colors cursor-pointer"
                     >
                       Limpar preço
                     </button>
@@ -673,7 +673,7 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Avaliação (0.0 a 5.0)
                 </label>
                 <input
@@ -683,12 +683,12 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   max="5"
                   value={formData.rating}
                   onChange={(e) => setFormData({ ...formData, rating: parseFloat(e.target.value) || 4.8 })}
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 uppercase tracking-wider mb-1.5">
+                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
                   Link Google Maps (Opcional)
                 </label>
                 <input
@@ -696,24 +696,24 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
                   placeholder="https://maps.google.com/..."
                   value={formData.maps_url}
                   onChange={(e) => setFormData({ ...formData, maps_url: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:bg-white focus:border-blue-500"
+                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
                 />
               </div>
             </div>
 
             {/* Footer Actions */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200">
+            <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200 admin-dark:border-white/[0.08]">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-sm font-bold transition-colors cursor-pointer"
+                className="px-5 py-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-200 text-sm font-bold transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-bold shadow-lg shadow-blue-600/20 transition-all cursor-pointer"
+                className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-bold shadow-lg shadow-blue-600/20 admin-dark:shadow-none transition-all cursor-pointer"
               >
                 {saving ? (
                   <>
@@ -733,10 +733,10 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
       </div>
 
       {isMapPickerOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4">
-          <div className="bg-white border border-zinc-200 rounded-3xl p-5 max-w-lg w-full space-y-4 shadow-2xl text-zinc-900">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 admin-dark:bg-black/80 backdrop-blur-[2px] p-4">
+          <div className="bg-white admin-dark:bg-[#111114] border border-zinc-200 admin-dark:border-white/[0.12] rounded-3xl p-5 max-w-lg w-full space-y-4 shadow-2xl text-zinc-900 admin-dark:text-white">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-black text-zinc-900">Toque no mapa para definir as coordenadas</h4>
+              <h4 className="text-sm font-black text-zinc-900 admin-dark:text-white">Toque no mapa para definir as coordenadas</h4>
               <button
                 type="button"
                 onClick={() => setIsMapPickerOpen(false)}

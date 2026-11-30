@@ -16,7 +16,10 @@ import {
   Check,
   AlertCircle,
   Map as MapIcon,
+  Moon,
+  Sun,
 } from 'lucide-react';
+import { useAdminTheme } from './adminTheme';
 
 export type DashboardPeriodKey =
   | '7d'
@@ -117,8 +120,12 @@ const EASE_IOS = [0.22, 1, 0.36, 1] as const;
 
 const CARD_SHADOW =
   '0 14px 34px -14px rgba(22, 104, 255, 0.08), 0 4px 16px -4px rgba(15, 23, 42, 0.045)';
+const CARD_SHADOW_DARK =
+  '0 14px 36px -14px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.04)';
 const PILL_SHADOW =
   '0 8px 22px -6px rgba(15, 23, 42, 0.09), 0 1px 4px rgba(15, 23, 42, 0.04)';
+const PILL_SHADOW_DARK =
+  '0 8px 24px -6px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06)';
 
 function formatBRLFromCents(cents: number, currency = 'brl'): string {
   const safe = Number.isFinite(cents) ? cents : 0;
@@ -232,17 +239,25 @@ function buildSmoothPath(points: Array<{ x: number; y: number }>): string {
   return d;
 }
 
-const ShimmerBlock: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <div className={`relative overflow-hidden rounded-xl bg-[#EAF0F9] ${className}`}>
+const ShimmerBlock: React.FC<{ className?: string }> = ({ className = '' }) => {
+  const { isDark } = useAdminTheme();
+  return (
     <div
-      className="absolute inset-0 -translate-x-full animate-ios-shimmer"
-      style={{
-        background:
-          'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.72) 50%, transparent 100%)',
-      }}
-    />
-  </div>
-);
+      className={`relative overflow-hidden rounded-xl ${
+        isDark ? 'bg-[#1A1A1F]' : 'bg-[#EAF0F9]'
+      } ${className}`}
+    >
+      <div
+        className="absolute inset-0 -translate-x-full animate-ios-shimmer"
+        style={{
+          background: isDark
+            ? 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.08) 50%, transparent 100%)'
+            : 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.72) 50%, transparent 100%)',
+        }}
+      />
+    </div>
+  );
+};
 
 interface PeriodDropdownProps {
   period: DashboardPeriodKey;
@@ -266,6 +281,7 @@ const PeriodSelectorButton: React.FC<PeriodDropdownProps> = ({
   align = 'right',
 }) => {
   const prefersReducedMotion = useReducedMotion() ?? false;
+  const { isDark } = useAdminTheme();
   const [open, setOpen] = useState(false);
   const [showCustomInputs, setShowCustomInputs] = useState(period === 'custom');
   const [draftStart, setDraftStart] = useState(customStart);
@@ -303,21 +319,39 @@ const PeriodSelectorButton: React.FC<PeriodDropdownProps> = ({
         aria-expanded={open}
         aria-haspopup="menu"
         title={`Período: ${periodLabel}`}
-        className={`flex items-center justify-center gap-2 rounded-full bg-white text-[#1E293B] border border-[#E7EEF9] cursor-pointer select-none transition-all duration-200 active:scale-95 ${
-          compact ? 'h-9 px-3.5' : 'h-12 px-4 sm:px-5'
-        }`}
-        style={{ boxShadow: compact ? '0 4px 14px -4px rgba(15, 23, 42, 0.08)' : PILL_SHADOW }}
+        className={`flex items-center justify-center gap-2 rounded-full border cursor-pointer select-none transition-all duration-200 active:scale-95 ${
+          isDark
+            ? 'bg-[#111114] text-zinc-100 border-white/[0.10] hover:bg-[#19191E]'
+            : 'bg-white text-[#1E293B] border-[#E7EEF9]'
+        } ${compact ? 'h-9 px-3.5' : 'h-12 px-4 sm:px-5'}`}
+        style={{
+          boxShadow: isDark
+            ? PILL_SHADOW_DARK
+            : compact
+              ? '0 4px 14px -4px rgba(15, 23, 42, 0.08)'
+              : PILL_SHADOW,
+        }}
       >
-        <Calendar className={compact ? 'w-4 h-4 text-[#1E293B]' : 'w-[19px] h-[19px] text-[#0D1526]'} />
+        <Calendar
+          className={
+            compact
+              ? `w-4 h-4 ${isDark ? 'text-zinc-200' : 'text-[#1E293B]'}`
+              : `w-[19px] h-[19px] ${isDark ? 'text-white' : 'text-[#0D1526]'}`
+          }
+        />
         {!compact && (
-          <span className="hidden sm:inline text-[13.5px] font-semibold text-[#1E293B] tracking-[-0.01em]">
+          <span
+            className={`hidden sm:inline text-[13.5px] font-semibold tracking-[-0.01em] ${
+              isDark ? 'text-zinc-100' : 'text-[#1E293B]'
+            }`}
+          >
             {periodLabel}
           </span>
         )}
         <ChevronDown
-          className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-[#475569] transition-transform duration-200 ${
-            open ? 'rotate-180 text-[#1668FF]' : ''
-          }`}
+          className={`${compact ? 'w-3.5 h-3.5' : 'w-4 h-4'} transition-transform duration-200 ${
+            isDark ? 'text-zinc-400' : 'text-[#475569]'
+          } ${open ? (isDark ? 'rotate-180 text-[#60A5FA]' : 'rotate-180 text-[#1668FF]') : ''}`}
         />
       </button>
 
@@ -329,13 +363,20 @@ const PeriodSelectorButton: React.FC<PeriodDropdownProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={prefersReducedMotion ? undefined : { opacity: 0, y: 4, scale: 0.97 }}
             transition={{ duration: 0.18, ease: EASE_IOS }}
-            className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-2.5 w-[256px] rounded-[22px] bg-white border border-[#E5ECF8] p-2 z-50 origin-top-right`}
+            className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} mt-2.5 w-[256px] rounded-[22px] border p-2 z-50 origin-top-right ${
+              isDark ? 'bg-[#111114] border-white/[0.10]' : 'bg-white border-[#E5ECF8]'
+            }`}
             style={{
-              boxShadow:
-                '0 22px 48px -12px rgba(15, 23, 42, 0.16), 0 4px 14px -2px rgba(15, 23, 42, 0.06)',
+              boxShadow: isDark
+                ? '0 24px 56px -12px rgba(0, 0, 0, 0.92), 0 0 0 1px rgba(255, 255, 255, 0.08)'
+                : '0 22px 48px -12px rgba(15, 23, 42, 0.16), 0 4px 14px -2px rgba(15, 23, 42, 0.06)',
             }}
           >
-            <div className="px-3 pt-1.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#94A3B8]">
+            <div
+              className={`px-3 pt-1.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.06em] ${
+                isDark ? 'text-zinc-500' : 'text-[#94A3B8]'
+              }`}
+            >
               Selecionar período
             </div>
             <div className="space-y-0.5">
@@ -357,12 +398,20 @@ const PeriodSelectorButton: React.FC<PeriodDropdownProps> = ({
                     }}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-[14px] text-[13.5px] font-semibold transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-[#EBF3FF] text-[#1668FF]'
-                        : 'text-[#1E293B] hover:bg-[#F5F8FD]'
+                        ? isDark
+                          ? 'bg-[#1668FF]/20 text-[#60A5FA]'
+                          : 'bg-[#EBF3FF] text-[#1668FF]'
+                        : isDark
+                          ? 'text-zinc-200 hover:bg-white/[0.06]'
+                          : 'text-[#1E293B] hover:bg-[#F5F8FD]'
                     }`}
                   >
                     <span>{opt.label}</span>
-                    {isSelected && <Check className="w-4 h-4 text-[#1668FF] shrink-0" />}
+                    {isSelected && (
+                      <Check
+                        className={`w-4 h-4 shrink-0 ${isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'}`}
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -377,27 +426,47 @@ const PeriodSelectorButton: React.FC<PeriodDropdownProps> = ({
                   transition={{ duration: 0.18, ease: EASE_IOS }}
                   className="overflow-hidden"
                 >
-                  <div className="mt-2 pt-2.5 px-2 pb-1.5 border-t border-[#EEF3FA] space-y-2.5">
+                  <div
+                    className={`mt-2 pt-2.5 px-2 pb-1.5 border-t space-y-2.5 ${
+                      isDark ? 'border-white/[0.08]' : 'border-[#EEF3FA]'
+                    }`}
+                  >
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
+                      <label
+                        className={`block text-[11px] font-semibold mb-1 ${
+                          isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                        }`}
+                      >
                         Data inicial
                       </label>
                       <input
                         type="date"
                         value={draftStart}
                         onChange={(e) => setDraftStart(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-xl bg-[#F5F8FD] border border-[#E2E9F5] text-[13px] font-medium text-[#0D1526] outline-none focus:border-[#1668FF]"
+                        className={`w-full h-9 px-2.5 rounded-xl border text-[13px] font-medium outline-none focus:border-[#1668FF] ${
+                          isDark
+                            ? 'bg-[#18181D] border-white/[0.10] text-white'
+                            : 'bg-[#F5F8FD] border-[#E2E9F5] text-[#0D1526]'
+                        }`}
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-[#64748B] mb-1">
+                      <label
+                        className={`block text-[11px] font-semibold mb-1 ${
+                          isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                        }`}
+                      >
                         Data final
                       </label>
                       <input
                         type="date"
                         value={draftEnd}
                         onChange={(e) => setDraftEnd(e.target.value)}
-                        className="w-full h-9 px-2.5 rounded-xl bg-[#F5F8FD] border border-[#E2E9F5] text-[13px] font-medium text-[#0D1526] outline-none focus:border-[#1668FF]"
+                        className={`w-full h-9 px-2.5 rounded-xl border text-[13px] font-medium outline-none focus:border-[#1668FF] ${
+                          isDark
+                            ? 'bg-[#18181D] border-white/[0.10] text-white'
+                            : 'bg-[#F5F8FD] border-[#E2E9F5] text-[#0D1526]'
+                        }`}
                       />
                     </div>
                     <button
@@ -497,7 +566,7 @@ const RevenueSparkline: React.FC<{
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.35, delay: reducedMotion ? 0 : 0.45, ease: EASE_IOS }}
         >
-          <circle cx={lastPt.x} cy={lastPt.y} r="7.5" fill="#1668FF" fillOpacity="0.16" />
+          <circle cx={lastPt.x} cy={lastPt.y} r="7.5" fill="#1668FF" fillOpacity="0.22" />
           <circle cx={lastPt.x} cy={lastPt.y} r="4.5" fill="#FFFFFF" stroke="#1668FF" strokeWidth="2.3" />
         </motion.g>
       )}
@@ -562,6 +631,7 @@ const SalesEvolutionChart: React.FC<{
   currency: string;
   reducedMotion: boolean;
 }> = ({ series, currency, reducedMotion }) => {
+  const { isDark } = useAdminTheme();
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
 
@@ -675,7 +745,9 @@ const SalesEvolutionChart: React.FC<{
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reducedMotion ? undefined : { opacity: 0, y: 2, scale: 0.96 }}
             transition={{ duration: 0.14 }}
-            className="pointer-events-none absolute -top-2 z-20 px-3 py-2 rounded-2xl bg-[#0D1526] text-white shadow-lg"
+            className={`pointer-events-none absolute -top-2 z-20 px-3 py-2 rounded-2xl text-white shadow-lg ${
+              isDark ? 'bg-[#1D1D22] border border-white/15' : 'bg-[#0D1526]'
+            }`}
             style={{
               left: `clamp(8px, calc(${(activePoint.x / viewW) * 100}% - 74px), calc(100% - 168px))`,
               minWidth: '154px',
@@ -713,9 +785,9 @@ const SalesEvolutionChart: React.FC<{
       >
         <defs>
           <linearGradient id="monvianEvolutionArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#1668FF" stopOpacity="0.24" />
-            <stop offset="85%" stopColor="#1668FF" stopOpacity="0.04" />
-            <stop offset="100%" stopColor="#1668FF" stopOpacity="0.0" />
+            <stop offset="0%" stopColor={isDark ? '#3B82F6' : '#1668FF'} stopOpacity={isDark ? '0.32' : '0.24'} />
+            <stop offset="85%" stopColor={isDark ? '#3B82F6' : '#1668FF'} stopOpacity="0.04" />
+            <stop offset="100%" stopColor={isDark ? '#3B82F6' : '#1668FF'} stopOpacity="0.0" />
           </linearGradient>
         </defs>
 
@@ -729,14 +801,14 @@ const SalesEvolutionChart: React.FC<{
                 x2={viewW - padRight}
                 y1={y}
                 y2={y}
-                stroke="#EDF2FA"
+                stroke={isDark ? 'rgba(255,255,255,0.08)' : '#EDF2FA'}
                 strokeWidth="1.2"
               />
               <text
                 x={padLeft - 10}
                 y={y + 4}
                 textAnchor="end"
-                fill="#7B8BA3"
+                fill={isDark ? '#71717A' : '#7B8BA3'}
                 fontSize="12"
                 fontWeight="500"
                 style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -756,7 +828,7 @@ const SalesEvolutionChart: React.FC<{
               x2={c.x}
               y1={padTop}
               y2={padTop + chartH}
-              stroke="#F3F6FC"
+              stroke={isDark ? 'rgba(255,255,255,0.05)' : '#F3F6FC'}
               strokeWidth="1"
             />
           ) : null
@@ -823,8 +895,8 @@ const SalesEvolutionChart: React.FC<{
                 cx={c.x}
                 cy={c.y}
                 r={isHighlighted ? 5.8 : 4.2}
-                fill={isHighlighted ? '#FFFFFF' : '#1668FF'}
-                stroke={isHighlighted ? '#1668FF' : '#FFFFFF'}
+                fill={isHighlighted ? (isDark ? '#111114' : '#FFFFFF') : isDark ? '#3B82F6' : '#1668FF'}
+                stroke={isHighlighted ? (isDark ? '#60A5FA' : '#1668FF') : isDark ? '#111114' : '#FFFFFF'}
                 strokeWidth={isHighlighted ? 2.6 : 2}
                 initial={reducedMotion ? false : { scale: 0, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -846,7 +918,7 @@ const SalesEvolutionChart: React.FC<{
               x={c.x}
               y={viewH - 8}
               textAnchor="middle"
-              fill={activeIndex === c.idx ? '#1668FF' : '#7B8BA3'}
+              fill={activeIndex === c.idx ? (isDark ? '#60A5FA' : '#1668FF') : isDark ? '#71717A' : '#7B8BA3'}
               fontSize="12"
               fontWeight={activeIndex === c.idx ? '700' : '500'}
             >
@@ -874,6 +946,7 @@ const TopItineraryRow: React.FC<{
   index: number;
   reducedMotion: boolean;
 }> = ({ item, currency, index, reducedMotion }) => {
+  const { isDark } = useAdminTheme();
   const [imgFailed, setImgFailed] = useState(false);
   const badgeBg = RANK_BADGE_COLORS[item.rank] || '#64748B';
 
@@ -887,7 +960,11 @@ const TopItineraryRow: React.FC<{
       <div className="flex items-center gap-3.5 min-w-0 flex-1">
         {/* Cover Thumbnail + Rank Circle */}
         <div className="relative w-[78px] h-[54px] sm:w-[86px] sm:h-[58px] shrink-0">
-          <div className="w-full h-full rounded-[14px] overflow-hidden bg-[#EAF1FB] ring-1 ring-black/[0.04]">
+          <div
+            className={`w-full h-full rounded-[14px] overflow-hidden ring-1 ${
+              isDark ? 'bg-[#18181D] ring-white/[0.08]' : 'bg-[#EAF1FB] ring-black/[0.04]'
+            }`}
+          >
             {item.coverImage && !imgFailed ? (
               <img
                 src={item.coverImage}
@@ -897,14 +974,22 @@ const TopItineraryRow: React.FC<{
                 className="w-full h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#DCE9FF] to-[#EEF4FD] text-[#1668FF]">
+              <div
+                className={`w-full h-full flex items-center justify-center ${
+                  isDark
+                    ? 'bg-gradient-to-br from-[#1668FF]/20 to-[#18181D] text-[#60A5FA]'
+                    : 'bg-gradient-to-br from-[#DCE9FF] to-[#EEF4FD] text-[#1668FF]'
+                }`}
+              >
                 <MapIcon className="w-5 h-5" />
               </div>
             )}
           </div>
           <span
             style={{ backgroundColor: badgeBg }}
-            className="absolute -top-1.5 -left-1.5 w-[23px] h-[23px] rounded-full text-white text-[12px] font-bold flex items-center justify-center shadow-sm ring-2 ring-white tabular-nums"
+            className={`absolute -top-1.5 -left-1.5 w-[23px] h-[23px] rounded-full text-white text-[12px] font-bold flex items-center justify-center shadow-sm ring-2 tabular-nums ${
+              isDark ? 'ring-[#111114]' : 'ring-white'
+            }`}
           >
             {item.rank}
           </span>
@@ -912,10 +997,18 @@ const TopItineraryRow: React.FC<{
 
         {/* Title & Revenue Subtitle */}
         <div className="min-w-0 flex-1">
-          <h3 className="text-[15px] sm:text-[15.5px] font-bold text-[#0D1526] tracking-[-0.015em] truncate leading-snug">
+          <h3
+            className={`text-[15px] sm:text-[15.5px] font-bold tracking-[-0.015em] truncate leading-snug ${
+              isDark ? 'text-white' : 'text-[#0D1526]'
+            }`}
+          >
             {item.title}
           </h3>
-          <p className="text-[13px] font-medium text-[#64748B] truncate mt-0.5 tabular-nums">
+          <p
+            className={`text-[13px] font-medium truncate mt-0.5 tabular-nums ${
+              isDark ? 'text-zinc-400' : 'text-[#64748B]'
+            }`}
+          >
             {formatBRLFromCents(item.revenueCents, currency)}
             {item.subtitle ? ` · ${item.subtitle}` : ''}
           </p>
@@ -923,7 +1016,13 @@ const TopItineraryRow: React.FC<{
       </div>
 
       {/* Sales Count Pill */}
-      <div className="shrink-0 px-3.5 py-1.5 rounded-full bg-[#EEF3FB] text-[#0D1526] text-[13px] font-bold tracking-[-0.01em] tabular-nums">
+      <div
+        className={`shrink-0 px-3.5 py-1.5 rounded-full text-[13px] font-bold tracking-[-0.01em] tabular-nums ${
+          isDark
+            ? 'bg-white/[0.08] text-zinc-100 border border-white/[0.06]'
+            : 'bg-[#EEF3FB] text-[#0D1526]'
+        }`}
+      >
         {item.salesCount} {item.salesCount === 1 ? 'venda' : 'vendas'}
       </div>
     </motion.div>
@@ -939,6 +1038,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onOpenFinancialDetails,
 }) => {
   const prefersReducedMotion = useReducedMotion() ?? false;
+  const { isDark, toggleAdminTheme } = useAdminTheme();
   const [period, setPeriod] = useState<DashboardPeriodKey>('7d');
   const [customStart, setCustomStart] = useState<string>(() => {
     const d = new Date();
@@ -1133,14 +1233,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ) => {
     if (deltaPct === null || deltaPct === undefined) {
       return (
-        <p className="text-[12.5px] font-medium text-[#7B8BA3] mt-1">
+        <p className={`text-[12.5px] font-medium mt-1 ${isDark ? 'text-zinc-400' : 'text-[#7B8BA3]'}`}>
           Histórico completo selecionado
         </p>
       );
     }
     if (!hasBaseline && deltaPct === 0) {
       return (
-        <p className="text-[12.5px] font-medium text-[#7B8BA3] mt-1">
+        <p className={`text-[12.5px] font-medium mt-1 ${isDark ? 'text-zinc-400' : 'text-[#7B8BA3]'}`}>
           0% em relação ao período anterior
         </p>
       );
@@ -1159,22 +1259,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {isDown && <ArrowDown className="w-3.5 h-3.5 text-[#EF4444] shrink-0 stroke-[2.5]" />}
         <span
           className={`font-bold tabular-nums ${
-            isUp ? 'text-[#10B981]' : isDown ? 'text-[#EF4444]' : 'text-[#64748B]'
+            isUp ? 'text-[#10B981]' : isDown ? 'text-[#EF4444]' : isDark ? 'text-zinc-400' : 'text-[#64748B]'
           }`}
         >
           {formattedPct}
         </span>
-        <span className="font-medium text-[#64748B] truncate">
+        <span className={`font-medium truncate ${isDark ? 'text-zinc-400' : 'text-[#64748B]'}`}>
           em relação ao período anterior
         </span>
       </div>
     );
   };
 
+  const cardSurfaceClass = isDark
+    ? 'bg-[#111114] border-white/[0.09]'
+    : 'bg-white border-[#E9F0FA]';
+  const cardShadow = isDark ? CARD_SHADOW_DARK : CARD_SHADOW;
+
   return (
     <div className="w-full max-w-[920px] mx-auto pb-8">
       {/* ===================================================================
-          HEADER — Exact Reference Layout (NO Monvian logo/name, NO bottom bar)
+          HEADER — Exact Reference Layout + Compact Dark Mode Toggle
          =================================================================== */}
       <header className="flex items-center justify-between gap-3 mb-5 pt-1">
         <div className="flex items-center gap-3.5 min-w-0">
@@ -1183,37 +1288,72 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={onOpenMobileMenu}
               aria-label="Abrir menu administrativo"
-              className="md:hidden w-12 h-12 rounded-full bg-white border border-[#E7EEF9] flex items-center justify-center text-[#0D1526] active:scale-95 transition-transform cursor-pointer shrink-0"
-              style={{ boxShadow: PILL_SHADOW }}
+              className={`md:hidden w-12 h-12 rounded-full border flex items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0 ${
+                isDark
+                  ? 'bg-[#111114] border-white/[0.10] text-white'
+                  : 'bg-white border-[#E7EEF9] text-[#0D1526]'
+              }`}
+              style={{ boxShadow: isDark ? PILL_SHADOW_DARK : PILL_SHADOW }}
             >
               <Menu className="w-[21px] h-[21px] stroke-[2]" />
             </button>
           )}
-          <h1 className="text-[26px] sm:text-[29px] font-bold tracking-[-0.03em] text-[#0D1526] leading-tight truncate">
+          <h1
+            className={`text-[26px] sm:text-[29px] font-bold tracking-[-0.03em] leading-tight truncate ${
+              isDark ? 'text-white' : 'text-[#0D1526]'
+            }`}
+          >
             Dashboard
           </h1>
         </div>
 
-        <PeriodSelectorButton
-          period={period}
-          periodLabel={periodLabel}
-          customStart={customStart}
-          customEnd={customEnd}
-          onSelectPeriod={handleSelectPeriod}
-          onApplyCustom={handleApplyCustom}
-        />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleAdminTheme}
+            aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
+            title={isDark ? 'Modo claro' : 'Modo escuro (#000000)'}
+            className={`w-12 h-12 rounded-full border flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0 ${
+              isDark
+                ? 'bg-[#111114] border-white/[0.10] text-amber-300 hover:bg-[#19191E]'
+                : 'bg-white border-[#E7EEF9] text-[#0D1526] hover:bg-[#F5F8FD]'
+            }`}
+            style={{ boxShadow: isDark ? PILL_SHADOW_DARK : PILL_SHADOW }}
+          >
+            {isDark ? (
+              <Sun className="w-[19px] h-[19px] stroke-[2.1]" />
+            ) : (
+              <Moon className="w-[19px] h-[19px] stroke-[2.1]" />
+            )}
+          </button>
+
+          <PeriodSelectorButton
+            period={period}
+            periodLabel={periodLabel}
+            customStart={customStart}
+            customEnd={customEnd}
+            onSelectPeriod={handleSelectPeriod}
+            onApplyCustom={handleApplyCustom}
+          />
+        </div>
       </header>
 
-      {/* Honest Stripe Configuration Notice (only shown if Stripe key is NOT configured) */}
+      {/* Honest Stripe Configuration Notice */}
       {!loading && data && !data.stripe.configured && (
-        <div className="mb-4 px-4 py-3.5 rounded-[22px] bg-white border border-amber-200/80 flex items-start justify-between gap-3">
+        <div
+          className={`mb-4 px-4 py-3.5 rounded-[22px] border flex items-start justify-between gap-3 ${
+            isDark
+              ? 'bg-[#111114] border-amber-500/30'
+              : 'bg-white border-amber-200/80'
+          }`}
+        >
           <div className="flex items-start gap-3 min-w-0">
             <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <p className="text-[13.5px] font-bold text-[#0D1526]">
+              <p className={`text-[13.5px] font-bold ${isDark ? 'text-white' : 'text-[#0D1526]'}`}>
                 Stripe não conectada
               </p>
-              <p className="text-[12.5px] text-[#64748B] mt-0.5 leading-relaxed">
+              <p className={`text-[12.5px] mt-0.5 leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#64748B]'}`}>
                 {data.syncError ||
                   'Verifique se a chave secreta da Stripe (sk_live_... ou sk_test_...) está configurada em STRIPE_SECRET_KEY nas variáveis de ambiente da Vercel (Production e Preview) e faça um novo deploy.'}
               </p>
@@ -1222,23 +1362,31 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={() => fetchDashboardMetrics({ forceSync: true })}
-            className="text-[12.5px] font-bold text-[#1668FF] hover:underline shrink-0 cursor-pointer mt-0.5"
+            className={`text-[12.5px] font-bold hover:underline shrink-0 cursor-pointer mt-0.5 ${
+              isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'
+            }`}
           >
             Sincronizar
           </button>
         </div>
       )}
 
-      {/* Honest Stripe API Sync Warning (when configured but Stripe returned an API/permission error) */}
+      {/* Honest Stripe API Sync Warning */}
       {!loading && data && data.stripe.configured && data.syncError && (
-        <div className="mb-4 px-4 py-3.5 rounded-[22px] bg-white border border-amber-200/80 flex items-start justify-between gap-3">
+        <div
+          className={`mb-4 px-4 py-3.5 rounded-[22px] border flex items-start justify-between gap-3 ${
+            isDark
+              ? 'bg-[#111114] border-amber-500/30'
+              : 'bg-white border-amber-200/80'
+          }`}
+        >
           <div className="flex items-start gap-3 min-w-0">
             <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <p className="text-[13.5px] font-bold text-[#0D1526]">
+              <p className={`text-[13.5px] font-bold ${isDark ? 'text-white' : 'text-[#0D1526]'}`}>
                 Aviso na sincronização com a Stripe
               </p>
-              <p className="text-[12.5px] text-[#64748B] mt-0.5 leading-relaxed">
+              <p className={`text-[12.5px] mt-0.5 leading-relaxed ${isDark ? 'text-zinc-400' : 'text-[#64748B]'}`}>
                 {data.syncError}
               </p>
             </div>
@@ -1246,7 +1394,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <button
             type="button"
             onClick={() => fetchDashboardMetrics({ forceSync: true })}
-            className="text-[12.5px] font-bold text-[#1668FF] hover:underline shrink-0 cursor-pointer mt-0.5"
+            className={`text-[12.5px] font-bold hover:underline shrink-0 cursor-pointer mt-0.5 ${
+              isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'
+            }`}
           >
             Tentar novamente
           </button>
@@ -1254,15 +1404,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
 
       {errorMsg && (
-        <div className="mb-4 px-4 py-3.5 rounded-[22px] bg-white border border-rose-200/80 flex items-center justify-between gap-3">
+        <div
+          className={`mb-4 px-4 py-3.5 rounded-[22px] border flex items-center justify-between gap-3 ${
+            isDark ? 'bg-[#111114] border-rose-500/35' : 'bg-white border-rose-200/80'
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-            <span className="text-[13px] font-medium text-rose-700 truncate">{errorMsg}</span>
+            <span className={`text-[13px] font-medium truncate ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
+              {errorMsg}
+            </span>
           </div>
           <button
             type="button"
             onClick={() => fetchDashboardMetrics({ forceSync: true })}
-            className="text-[12.5px] font-bold text-[#1668FF] hover:underline shrink-0 cursor-pointer"
+            className={`text-[12.5px] font-bold hover:underline shrink-0 cursor-pointer ${
+              isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'
+            }`}
           >
             Tentar novamente
           </button>
@@ -1282,17 +1440,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.38, ease: EASE_IOS }}
-          className="rounded-[28px] bg-white border border-[#E9F0FA] px-5 py-5 sm:px-6 sm:py-6"
-          style={{ boxShadow: CARD_SHADOW }}
+          className={`rounded-[28px] border px-5 py-5 sm:px-6 sm:py-6 ${cardSurfaceClass}`}
+          style={{ boxShadow: cardShadow }}
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-4 min-w-0 flex-1">
-              <div className="w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-[18px] bg-[#EBF3FF] flex items-center justify-center shrink-0">
-                <DollarSign className="w-7 h-7 text-[#1668FF] stroke-[2.3]" />
+              <div
+                className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-[18px] flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#1668FF]/18' : 'bg-[#EBF3FF]'
+                }`}
+              >
+                <DollarSign
+                  className={`w-7 h-7 stroke-[2.3] ${isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'}`}
+                />
               </div>
 
               <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-medium text-[#64748B] leading-snug">
+                <p
+                  className={`text-[14.5px] font-medium leading-snug ${
+                    isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                  }`}
+                >
                   Faturamento Total
                 </p>
                 {loading ? (
@@ -1302,7 +1470,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 ) : (
                   <>
-                    <p className="text-[26px] sm:text-[32px] font-bold tracking-[-0.035em] text-[#0D1526] leading-[1.12] mt-0.5 tabular-nums truncate">
+                    <p
+                      className={`text-[26px] sm:text-[32px] font-bold tracking-[-0.035em] leading-[1.12] mt-0.5 tabular-nums truncate ${
+                        isDark ? 'text-white' : 'text-[#0D1526]'
+                      }`}
+                    >
                       {formatBRLFromCents(Math.round(animatedRevenueCents), currency)}
                     </p>
                     {renderDeltaLine(
@@ -1332,33 +1504,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.39, delay: prefersReducedMotion ? 0 : 0.03, ease: EASE_IOS }}
-          className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#F8FBFF] via-[#FFFFFF] to-[#F4F8FF] border border-[#E8F0FC] px-5 py-5 sm:px-6 sm:py-6"
+          className={`relative overflow-hidden rounded-[28px] border px-5 py-5 sm:px-6 sm:py-6 ${
+            isDark
+              ? 'bg-[#111114] border-white/[0.09]'
+              : 'bg-gradient-to-br from-[#F8FBFF] via-[#FFFFFF] to-[#F4F8FF] border-[#E8F0FC]'
+          }`}
           style={{
-            boxShadow: CARD_SHADOW,
+            boxShadow: cardShadow,
             fontFamily:
               "'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, sans-serif",
           }}
         >
-          {/* Subtle decorative soft-blue corner curves matching reference */}
+          {/* Subtle decorative corner curves */}
           <svg
             aria-hidden="true"
             viewBox="0 0 180 120"
-            className="pointer-events-none absolute -top-2 -right-2 w-[150px] h-[100px] text-[#E6F0FF] opacity-85"
+            className={`pointer-events-none absolute -top-2 -right-2 w-[150px] h-[100px] ${
+              isDark ? 'text-[#1668FF]/12' : 'text-[#E6F0FF] opacity-85'
+            }`}
           >
-            <path
-              d="M20,0 L180,0 L180,105 C122,96 72,56 20,0 Z"
-              fill="currentColor"
-            />
+            <path d="M20,0 L180,0 L180,105 C122,96 72,56 20,0 Z" fill="currentColor" />
           </svg>
           <svg
             aria-hidden="true"
             viewBox="0 0 120 90"
-            className="pointer-events-none absolute -bottom-2 -left-2 w-[96px] h-[72px] text-[#E8F1FF] opacity-80"
+            className={`pointer-events-none absolute -bottom-2 -left-2 w-[96px] h-[72px] ${
+              isDark ? 'text-[#1668FF]/10' : 'text-[#E8F1FF] opacity-80'
+            }`}
           >
-            <path
-              d="M0,18 C34,38 66,64 98,90 L0,90 Z"
-              fill="currentColor"
-            />
+            <path d="M0,18 C34,38 66,64 98,90 L0,90 Z" fill="currentColor" />
           </svg>
 
           {/* Header: Bar Chart Icon + Title & Subtitle + Right Chevron */}
@@ -1378,10 +1552,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             }`}
           >
             <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-[44px] h-[44px] rounded-[14px] bg-[#E8F1FF] flex items-center justify-center shrink-0">
+              <div
+                className={`w-[44px] h-[44px] rounded-[14px] flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#1668FF]/18' : 'bg-[#E8F1FF]'
+                }`}
+              >
                 <svg
                   viewBox="0 0 24 24"
-                  className="w-[22px] h-[22px] text-[#1668FF]"
+                  className={`w-[22px] h-[22px] ${isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'}`}
                   fill="currentColor"
                   aria-hidden="true"
                 >
@@ -1392,47 +1570,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
 
               <div className="min-w-0">
-                <h2 className="text-[16.5px] sm:text-[17.5px] font-semibold tracking-[-0.02em] text-[#0D1526] leading-snug truncate">
+                <h2
+                  className={`text-[16.5px] sm:text-[17.5px] font-semibold tracking-[-0.02em] leading-snug truncate ${
+                    isDark ? 'text-white' : 'text-[#0D1526]'
+                  }`}
+                >
                   Resumo Financeiro
                 </h2>
-                <p className="text-[13px] font-medium text-[#64748B] leading-snug truncate mt-0.5">
+                <p
+                  className={`text-[13px] font-medium leading-snug truncate mt-0.5 ${
+                    isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                  }`}
+                >
                   Seus principais indicadores
                 </p>
               </div>
             </div>
 
             <ChevronRight
-              className={`w-[18px] h-[18px] text-[#64748B] stroke-[2.1] shrink-0 transition-transform duration-200 ${
-                onOpenFinancialDetails ? 'group-hover:translate-x-0.5 group-hover:text-[#0D1526]' : ''
+              className={`w-[18px] h-[18px] stroke-[2.1] shrink-0 transition-transform duration-200 ${
+                isDark ? 'text-zinc-400' : 'text-[#64748B]'
+              } ${
+                onOpenFinancialDetails
+                  ? isDark
+                    ? 'group-hover:translate-x-0.5 group-hover:text-white'
+                    : 'group-hover:translate-x-0.5 group-hover:text-[#0D1526]'
+                  : ''
               }`}
             />
           </div>
 
-          {/* 2x2 Balanced Grid with Subtle Horizontal & Vertical Hairline Dividers */}
+          {/* 2x2 Balanced Grid */}
           <div className="relative z-10 mt-5 grid grid-cols-2">
             {/* Row 1, Col 1: Faturamento bruto */}
-            <div className="pr-4 pb-4 border-b border-[#EAF0FA]">
-              <span className="block text-[13.5px] sm:text-[14px] font-medium text-[#64748B] tracking-[-0.01em] truncate">
+            <div className={`pr-4 pb-4 border-b ${isDark ? 'border-white/[0.08]' : 'border-[#EAF0FA]'}`}>
+              <span
+                className={`block text-[13.5px] sm:text-[14px] font-medium tracking-[-0.01em] truncate ${
+                  isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                }`}
+              >
                 Faturamento bruto
               </span>
               {loading ? (
                 <ShimmerBlock className="h-6 w-24 mt-1.5" />
               ) : (
-                <span className="block text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#0D1526] leading-tight tabular-nums mt-1 truncate">
+                <span
+                  className={`block text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] leading-tight tabular-nums mt-1 truncate ${
+                    isDark ? 'text-white' : 'text-[#0D1526]'
+                  }`}
+                >
                   {formatBRLFromCents(Math.round(animatedGrossCents), currency)}
                 </span>
               )}
             </div>
 
             {/* Row 1, Col 2: Taxas Stripe */}
-            <div className="pl-5 pb-4 border-b border-l border-[#EAF0FA]">
-              <span className="block text-[13.5px] sm:text-[14px] font-medium text-[#64748B] tracking-[-0.01em] truncate">
+            <div
+              className={`pl-5 pb-4 border-b border-l ${
+                isDark ? 'border-white/[0.08]' : 'border-[#EAF0FA]'
+              }`}
+            >
+              <span
+                className={`block text-[13.5px] sm:text-[14px] font-medium tracking-[-0.01em] truncate ${
+                  isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                }`}
+              >
                 Taxas Stripe
               </span>
               {loading ? (
                 <ShimmerBlock className="h-6 w-24 mt-1.5" />
               ) : (
-                <span className="block text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#0D1526] leading-tight tabular-nums mt-1 truncate">
+                <span
+                  className={`block text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] leading-tight tabular-nums mt-1 truncate ${
+                    isDark ? 'text-white' : 'text-[#0D1526]'
+                  }`}
+                >
                   {formatBRLFromCents(Math.round(animatedFeesCents), currency)}
                 </span>
               )}
@@ -1440,21 +1652,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             {/* Row 2, Col 1: Reembolsos */}
             <div className="pr-4 pt-4">
-              <span className="block text-[13.5px] sm:text-[14px] font-medium text-[#64748B] tracking-[-0.01em] truncate">
+              <span
+                className={`block text-[13.5px] sm:text-[14px] font-medium tracking-[-0.01em] truncate ${
+                  isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                }`}
+              >
                 Reembolsos
               </span>
               {loading ? (
                 <ShimmerBlock className="h-6 w-24 mt-1.5" />
               ) : (
-                <span className="block text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[#0D1526] leading-tight tabular-nums mt-1 truncate">
+                <span
+                  className={`block text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] leading-tight tabular-nums mt-1 truncate ${
+                    isDark ? 'text-white' : 'text-[#0D1526]'
+                  }`}
+                >
                   {formatBRLFromCents(Math.round(animatedRefundsCents), currency)}
                 </span>
               )}
             </div>
 
             {/* Row 2, Col 2: Saldo disponível */}
-            <div className="pl-5 pt-4 border-l border-[#EAF0FA]">
-              <span className="block text-[13.5px] sm:text-[14px] font-medium text-[#64748B] tracking-[-0.01em] truncate">
+            <div className={`pl-5 pt-4 border-l ${isDark ? 'border-white/[0.08]' : 'border-[#EAF0FA]'}`}>
+              <span
+                className={`block text-[13.5px] sm:text-[14px] font-medium tracking-[-0.01em] truncate ${
+                  isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                }`}
+              >
                 Saldo disponível
               </span>
               {loading ? (
@@ -1481,17 +1705,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: prefersReducedMotion ? 0 : 0.06, ease: EASE_IOS }}
-          className="rounded-[28px] bg-white border border-[#E9F0FA] px-5 py-5 sm:px-6 sm:py-6"
-          style={{ boxShadow: CARD_SHADOW }}
+          className={`rounded-[28px] border px-5 py-5 sm:px-6 sm:py-6 ${cardSurfaceClass}`}
+          style={{ boxShadow: cardShadow }}
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-4 min-w-0 flex-1">
-              <div className="w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-[18px] bg-[#EBF3FF] flex items-center justify-center shrink-0">
-                <ShoppingCart className="w-[26px] h-[26px] text-[#1668FF] stroke-[2.2]" />
+              <div
+                className={`w-[54px] h-[54px] sm:w-[58px] sm:h-[58px] rounded-[18px] flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#1668FF]/18' : 'bg-[#EBF3FF]'
+                }`}
+              >
+                <ShoppingCart
+                  className={`w-[26px] h-[26px] stroke-[2.2] ${
+                    isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'
+                  }`}
+                />
               </div>
 
               <div className="min-w-0 flex-1">
-                <p className="text-[14.5px] font-medium text-[#64748B] leading-snug">
+                <p
+                  className={`text-[14.5px] font-medium leading-snug ${
+                    isDark ? 'text-zinc-400' : 'text-[#64748B]'
+                  }`}
+                >
                   Vendas de Roteiros
                 </p>
                 {loading ? (
@@ -1501,7 +1737,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </div>
                 ) : (
                   <>
-                    <p className="text-[28px] sm:text-[32px] font-bold tracking-[-0.035em] text-[#0D1526] leading-[1.12] mt-0.5 tabular-nums">
+                    <p
+                      className={`text-[28px] sm:text-[32px] font-bold tracking-[-0.035em] leading-[1.12] mt-0.5 tabular-nums ${
+                        isDark ? 'text-white' : 'text-[#0D1526]'
+                      }`}
+                    >
                       {Math.round(animatedSalesCount).toLocaleString('pt-BR')}
                     </p>
                     {renderDeltaLine(
@@ -1530,15 +1770,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.42, delay: prefersReducedMotion ? 0 : 0.11, ease: EASE_IOS }}
-          className="rounded-[28px] bg-white border border-[#E9F0FA] p-5 sm:p-6"
-          style={{ boxShadow: CARD_SHADOW }}
+          className={`rounded-[28px] border p-5 sm:p-6 ${cardSurfaceClass}`}
+          style={{ boxShadow: cardShadow }}
         >
           <div className="flex items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#EBF3FF] flex items-center justify-center shrink-0">
-                <TrendingUp className="w-5 h-5 text-[#1668FF] stroke-[2.3]" />
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#1668FF]/18' : 'bg-[#EBF3FF]'
+                }`}
+              >
+                <TrendingUp
+                  className={`w-5 h-5 stroke-[2.3] ${isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'}`}
+                />
               </div>
-              <h2 className="text-[17px] sm:text-[18.5px] font-bold tracking-[-0.02em] text-[#0D1526] truncate">
+              <h2
+                className={`text-[17px] sm:text-[18.5px] font-bold tracking-[-0.02em] truncate ${
+                  isDark ? 'text-white' : 'text-[#0D1526]'
+                }`}
+              >
                 Evolução das Vendas
               </h2>
             </div>
@@ -1570,15 +1820,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.44, delay: prefersReducedMotion ? 0 : 0.16, ease: EASE_IOS }}
-          className="rounded-[28px] bg-white border border-[#E9F0FA] p-5 sm:p-6"
-          style={{ boxShadow: CARD_SHADOW }}
+          className={`rounded-[28px] border p-5 sm:p-6 ${cardSurfaceClass}`}
+          style={{ boxShadow: cardShadow }}
         >
           <div className="flex items-center justify-between gap-3 mb-3.5">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#EBF3FF] flex items-center justify-center shrink-0">
-                <Trophy className="w-5 h-5 text-[#1668FF] stroke-[2.15]" />
+              <div
+                className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                  isDark ? 'bg-[#1668FF]/18' : 'bg-[#EBF3FF]'
+                }`}
+              >
+                <Trophy
+                  className={`w-5 h-5 stroke-[2.15] ${isDark ? 'text-[#60A5FA]' : 'text-[#1668FF]'}`}
+                />
               </div>
-              <h2 className="text-[17px] sm:text-[18.5px] font-bold tracking-[-0.02em] text-[#0D1526] truncate">
+              <h2
+                className={`text-[17px] sm:text-[18.5px] font-bold tracking-[-0.02em] truncate ${
+                  isDark ? 'text-white' : 'text-[#0D1526]'
+                }`}
+              >
                 Roteiros Mais Vendidos
               </h2>
             </div>
@@ -1586,7 +1846,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <button
               type="button"
               onClick={() => setIsAllItinerariesOpen(true)}
-              className="flex items-center gap-0.5 text-[14px] font-semibold text-[#1668FF] hover:text-[#0F52D6] transition-colors cursor-pointer shrink-0"
+              className={`flex items-center gap-0.5 text-[14px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                isDark ? 'text-[#60A5FA] hover:text-[#93C5FD]' : 'text-[#1668FF] hover:text-[#0F52D6]'
+              }`}
             >
               <span>Ver todos</span>
               <ChevronRight className="w-4 h-4 stroke-[2.3]" />
@@ -1610,18 +1872,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           ) : topThree.length === 0 ? (
             <div className="py-8 text-center">
-              <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F2F6FC] flex items-center justify-center text-[#94A3B8] mb-3">
+              <div
+                className={`w-12 h-12 mx-auto rounded-2xl flex items-center justify-center mb-3 ${
+                  isDark ? 'bg-[#18181D] text-zinc-400' : 'bg-[#F2F6FC] text-[#94A3B8]'
+                }`}
+              >
                 <Trophy className="w-5 h-5" />
               </div>
-              <p className="text-[14.5px] font-semibold text-[#0D1526]">
+              <p className={`text-[14.5px] font-semibold ${isDark ? 'text-white' : 'text-[#0D1526]'}`}>
                 Nenhuma venda de roteiro neste período
               </p>
-              <p className="text-[13px] text-[#64748B] mt-1 max-w-xs mx-auto">
+              <p className={`text-[13px] mt-1 max-w-xs mx-auto ${isDark ? 'text-zinc-400' : 'text-[#64748B]'}`}>
                 Assim que novos roteiros forem vendidos, o ranking será atualizado automaticamente aqui.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-[#F3F6FC]">
+            <div className={`divide-y ${isDark ? 'divide-white/[0.07]' : 'divide-[#F3F6FC]'}`}>
               {topThree.map((item, idx) => (
                 <TopItineraryRow
                   key={item.id}
@@ -1643,14 +1909,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         createPortal(
           <AnimatePresence>
             {isAllItinerariesOpen && (
-              <div className="fixed inset-0 z-[9990] flex items-end sm:items-center justify-center">
+              <div
+                className={`fixed inset-0 z-[9990] flex items-end sm:items-center justify-center ${
+                  isDark ? 'admin-dark' : 'admin-light'
+                }`}
+              >
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: prefersReducedMotion ? 0 : 0.2 }}
                   onClick={() => setIsAllItinerariesOpen(false)}
-                  className="fixed inset-0 bg-[#0D1526]/40 backdrop-blur-[6px]"
+                  className={`fixed inset-0 backdrop-blur-[6px] ${
+                    isDark ? 'bg-black/75' : 'bg-[#0D1526]/40'
+                  }`}
                 />
 
                 <motion.div
@@ -1658,24 +1930,36 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   animate={{ y: 0 }}
                   exit={prefersReducedMotion ? undefined : { y: '100%' }}
                   transition={{ duration: 0.3, ease: EASE_IOS }}
-                  className="relative z-10 w-full sm:max-w-[540px] max-h-[88dvh] bg-white rounded-t-[30px] sm:rounded-[30px] flex flex-col overflow-hidden"
+                  className={`relative z-10 w-full sm:max-w-[540px] max-h-[88dvh] rounded-t-[30px] sm:rounded-[30px] flex flex-col overflow-hidden ${
+                    isDark ? 'bg-[#111114] border border-white/[0.10]' : 'bg-white'
+                  }`}
                   style={{
-                    boxShadow: '0 -16px 48px rgba(15, 23, 42, 0.18)',
+                    boxShadow: isDark
+                      ? '0 -16px 48px rgba(0, 0, 0, 0.9)'
+                      : '0 -16px 48px rgba(15, 23, 42, 0.18)',
                     paddingBottom: 'max(20px, env(safe-area-inset-bottom, 0px))',
                   }}
                 >
                   {/* Drag Handle */}
                   <div className="pt-3 pb-1 flex justify-center sm:hidden">
-                    <div className="w-10 h-1 rounded-full bg-slate-200" />
+                    <div className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/20' : 'bg-slate-200'}`} />
                   </div>
 
                   {/* Sheet Header */}
-                  <div className="px-6 py-4 border-b border-[#F1F5FB] flex items-center justify-between gap-3">
+                  <div
+                    className={`px-6 py-4 border-b flex items-center justify-between gap-3 ${
+                      isDark ? 'border-white/[0.08]' : 'border-[#F1F5FB]'
+                    }`}
+                  >
                     <div>
-                      <h3 className="text-[18px] font-bold tracking-[-0.02em] text-[#0D1526]">
+                      <h3
+                        className={`text-[18px] font-bold tracking-[-0.02em] ${
+                          isDark ? 'text-white' : 'text-[#0D1526]'
+                        }`}
+                      >
                         Roteiros Mais Vendidos
                       </h3>
-                      <p className="text-[12.5px] font-medium text-[#64748B] mt-0.5">
+                      <p className={`text-[12.5px] font-medium mt-0.5 ${isDark ? 'text-zinc-400' : 'text-[#64748B]'}`}>
                         Ranking completo · {periodLabel}
                       </p>
                     </div>
@@ -1683,7 +1967,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       type="button"
                       onClick={() => setIsAllItinerariesOpen(false)}
                       aria-label="Fechar ranking"
-                      className="w-9 h-9 rounded-full bg-[#F2F6FC] hover:bg-[#E7EFFB] flex items-center justify-center text-[#475569] transition-colors cursor-pointer"
+                      className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                        isDark
+                          ? 'bg-white/[0.08] hover:bg-white/[0.14] text-zinc-200'
+                          : 'bg-[#F2F6FC] hover:bg-[#E7EFFB] text-[#475569]'
+                      }`}
                     >
                       <X className="w-4 h-4 stroke-[2.2]" />
                     </button>
@@ -1693,15 +1981,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <div className="flex-1 overflow-y-auto px-6 py-4">
                     {(data?.topItineraries || []).length === 0 ? (
                       <div className="py-12 text-center">
-                        <p className="text-[14.5px] font-semibold text-[#0D1526]">
+                        <p className={`text-[14.5px] font-semibold ${isDark ? 'text-white' : 'text-[#0D1526]'}`}>
                           Nenhuma venda registrada neste período
                         </p>
-                        <p className="text-[13px] text-[#64748B] mt-1">
+                        <p className={`text-[13px] mt-1 ${isDark ? 'text-zinc-400' : 'text-[#64748B]'}`}>
                           Altere o filtro de período no topo para consultar outro intervalo.
                         </p>
                       </div>
                     ) : (
-                      <div className="divide-y divide-[#F3F6FC]">
+                      <div className={`divide-y ${isDark ? 'divide-white/[0.07]' : 'divide-[#F3F6FC]'}`}>
                         {(data?.topItineraries || []).map((item, idx) => (
                           <TopItineraryRow
                             key={item.id}

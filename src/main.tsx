@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { startPreloadResources } from './utils/preloadItineraries';
 import { gpsNavigationManager } from './services/gpsNavigation';
 import { LanguageProvider } from './contexts/LanguageContext';
+import { LocationProvider } from './contexts/LocationContext';
 import { tryAutoRecoverFromChunkError } from './utils/lazyWithRetry';
 import { getFreshFirebaseIdToken } from './lib/firebase';
 
@@ -91,7 +92,9 @@ function RootGate() {
   return (
     <ErrorBoundary>
       <LanguageProvider>
-        <App />
+        <LocationProvider>
+          <App />
+        </LocationProvider>
       </LanguageProvider>
     </ErrorBoundary>
   );

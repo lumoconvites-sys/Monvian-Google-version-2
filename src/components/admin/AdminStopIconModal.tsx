@@ -26,7 +26,7 @@ import {
 } from '../../utils/mapVisualIcons';
 import { AdminMapPicker } from './AdminMapPicker';
 import { IOSSwitch } from '../IOSSwitch';
-import { ADMIN_MOTION_EASE } from './adminTheme';
+import { ADMIN_MOTION_EASE, useAdminTheme } from './adminTheme';
 import { persistMapVisualIconToFirestore } from '../../services/firestoreSync';
 
 /**
@@ -126,6 +126,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
   onSaved,
   authHeaders,
 }) => {
+  const { isDark } = useAdminTheme();
   const [name, setName] = useState('');
   const [categoryMode, setCategoryMode] = useState<'preset' | 'custom'>('preset');
   const [category, setCategory] = useState<string>('gas_station');
@@ -338,7 +339,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
           onClick={() => !isSaving && onClose()}
-          className="fixed inset-0 z-[320] flex items-end sm:items-center justify-center bg-[#0D1526]/40 backdrop-blur-[4px] sm:p-4"
+          className="fixed inset-0 z-[320] flex items-end sm:items-center justify-center bg-[#0D1526]/40 admin-dark:bg-black/80 backdrop-blur-[4px] sm:p-4"
         >
           <motion.div
             initial={{ opacity: 0, y: 28, scale: 0.98 }}
@@ -346,20 +347,22 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
             exit={{ opacity: 0, y: 24, scale: 0.98 }}
             transition={{ duration: 0.24, ease: ADMIN_MOTION_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-[540px] max-h-[92dvh] bg-white rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden"
+            className="w-full sm:max-w-[540px] max-h-[92dvh] bg-white admin-dark:bg-[#111114] admin-dark:border admin-dark:border-white/[0.10] rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden"
             style={{
-              boxShadow: '0 28px 64px -16px rgba(15, 23, 42, 0.28)',
+              boxShadow: isDark
+                ? '0 28px 64px -16px rgba(0, 0, 0, 0.85)'
+                : '0 28px 64px -16px rgba(15, 23, 42, 0.28)',
               fontFamily:
                 '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif',
             }}
           >
             {/* Mobile Sheet Handle */}
             <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
-              <div className="w-10 h-1 rounded-full bg-slate-200" />
+              <div className="w-10 h-1 rounded-full bg-slate-200 admin-dark:bg-white/[0.18]" />
             </div>
 
             {/* Modal Header */}
-            <div className="px-5 sm:px-6 pt-3 sm:pt-5 pb-3.5 flex items-center justify-between gap-3 border-b border-slate-100 shrink-0">
+            <div className="px-5 sm:px-6 pt-3 sm:pt-5 pb-3.5 flex items-center justify-between gap-3 border-b border-slate-100 admin-dark:border-white/[0.08] shrink-0">
               <div className="flex items-center gap-3 min-w-0">
                 {/* Live Marker Preview matching exact map appearance */}
                 <div
@@ -373,10 +376,10 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                   <LucideSymbolGlyph name={iconName} size={19} color="#FFFFFF" strokeWidth={2.25} />
                 </div>
                 <div className="min-w-0">
-                  <h2 className="text-[18px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#0D1526] truncate">
+                  <h2 className="text-[18px] sm:text-[19px] font-bold tracking-[-0.025em] text-[#0D1526] admin-dark:text-white truncate">
                     {iconToEdit ? 'Editar Ícone de Parada' : 'Novo Ícone de Parada'}
                   </h2>
-                  <p className="text-[12px] text-slate-500 truncate">
+                  <p className="text-[12px] text-slate-500 admin-dark:text-zinc-400 truncate">
                     Personalize símbolo, cor e posição exata no mapa
                   </p>
                 </div>
@@ -386,7 +389,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                 type="button"
                 onClick={() => !isSaving && onClose()}
                 aria-label="Fechar"
-                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200/80 text-slate-600 admin-dark:bg-white/[0.08] admin-dark:hover:bg-white/[0.14] admin-dark:text-zinc-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4.5 h-4.5" />
               </button>
@@ -395,14 +398,14 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
             {/* Scrollable Body */}
             <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-5">
               {errorMsg && (
-                <div className="rounded-2xl bg-rose-50 border border-rose-200/80 px-3.5 py-2.5 text-[13px] font-medium text-rose-700">
+                <div className="rounded-2xl bg-rose-50 border border-rose-200/80 admin-dark:bg-rose-500/15 admin-dark:border-rose-500/30 px-3.5 py-2.5 text-[13px] font-medium text-rose-700 admin-dark:text-rose-300">
                   {errorMsg}
                 </div>
               )}
 
               {/* 1. Nome do Ponto */}
               <div>
-                <label className="block text-[13px] font-semibold text-[#0D1526] mb-1.5">
+                <label className="block text-[13px] font-semibold text-[#0D1526] admin-dark:text-zinc-200 mb-1.5">
                   Nome do Ponto
                 </label>
                 <input
@@ -411,14 +414,14 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                   onChange={(e) => setName(e.target.value)}
                   maxLength={120}
                   placeholder="Ex: Posto Shell, Farmácia São Paulo..."
-                  className="w-full px-4 py-3 rounded-[16px] bg-[#F7F9FC] border border-slate-200/90 text-[14.5px] font-medium text-[#0D1526] placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#1668FF] focus:ring-2 focus:ring-[#1668FF]/15 transition-all"
+                  className="w-full px-4 py-3 rounded-[16px] bg-[#F7F9FC] admin-dark:bg-[#18181D] border border-slate-200/90 admin-dark:border-white/[0.10] text-[14.5px] font-medium text-[#0D1526] admin-dark:text-white placeholder:text-slate-400 admin-dark:placeholder:text-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-[#1668FF] focus:ring-2 focus:ring-[#1668FF]/15 transition-all"
                   required
                 />
               </div>
 
               {/* 2. Categoria (Preset ou Personalizada) */}
               <div>
-                <label className="block text-[13px] font-semibold text-[#0D1526] mb-1.5">
+                <label className="block text-[13px] font-semibold text-[#0D1526] admin-dark:text-zinc-200 mb-1.5">
                   Categoria
                 </label>
                 <div className="relative">
@@ -438,25 +441,25 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                   <select
                     value={categoryMode === 'custom' ? '__custom__' : category}
                     onChange={(e) => handleCategorySelectChange(e.target.value)}
-                    className="w-full appearance-none pl-12 pr-10 py-3 rounded-[16px] bg-[#F7F9FC] border border-slate-200/90 text-[14.5px] font-medium text-[#0D1526] focus:outline-none focus:bg-white focus:border-[#1668FF] focus:ring-2 focus:ring-[#1668FF]/15 transition-all cursor-pointer"
+                    className="w-full appearance-none pl-12 pr-10 py-3 rounded-[16px] bg-[#F7F9FC] admin-dark:bg-[#18181D] border border-slate-200/90 admin-dark:border-white/[0.10] text-[14.5px] font-medium text-[#0D1526] admin-dark:text-white focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-[#1668FF] focus:ring-2 focus:ring-[#1668FF]/15 transition-all cursor-pointer"
                   >
                     {STOP_ICON_CATEGORY_PRESETS.map((preset) => (
-                      <option key={preset.key} value={preset.key}>
+                      <option key={preset.key} value={preset.key} className="admin-dark:bg-[#18181D]">
                         {preset.label}
                       </option>
                     ))}
                     {customSavedCategories.length > 0 && (
-                      <optgroup label="Categorias personalizadas">
+                      <optgroup label="Categorias personalizadas" className="admin-dark:bg-[#18181D]">
                         {customSavedCategories.map((cat) => (
-                          <option key={cat} value={cat}>
+                          <option key={cat} value={cat} className="admin-dark:bg-[#18181D]">
                             {cat}
                           </option>
                         ))}
                       </optgroup>
                     )}
-                    <option value="__custom__">+ Criar nova categoria personalizada...</option>
+                    <option value="__custom__" className="admin-dark:bg-[#18181D]">+ Criar nova categoria personalizada...</option>
                   </select>
-                  <ChevronDown className="pointer-events-none w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <ChevronDown className="pointer-events-none w-4 h-4 text-slate-400 admin-dark:text-zinc-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
                 </div>
 
                 {categoryMode === 'custom' && (
@@ -466,7 +469,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                     onChange={(e) => setCustomCategory(e.target.value)}
                     maxLength={80}
                     placeholder="Digite o nome da nova categoria (ex: Lavanderia, Pet Shop...)"
-                    className="mt-2.5 w-full px-4 py-2.5 rounded-[14px] bg-white border border-[#1668FF]/50 text-[14px] font-medium text-[#0D1526] placeholder:text-slate-400 focus:outline-none focus:border-[#1668FF] focus:ring-2 focus:ring-[#1668FF]/15"
+                    className="mt-2.5 w-full px-4 py-2.5 rounded-[14px] bg-white admin-dark:bg-[#18181D] border border-[#1668FF]/50 text-[14px] font-medium text-[#0D1526] admin-dark:text-white placeholder:text-slate-400 admin-dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#1668FF] focus:ring-2 focus:ring-[#1668FF]/15"
                     required
                   />
                 )}
@@ -475,13 +478,13 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
               {/* 3. Símbolo e Cor */}
               <div className="space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-[13px] font-semibold text-[#0D1526]">
+                  <label className="text-[13px] font-semibold text-[#0D1526] admin-dark:text-zinc-200">
                     Símbolo e Cor
                   </label>
                   <button
                     type="button"
                     onClick={() => setIsLibraryOpen((v) => !v)}
-                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#1668FF] hover:text-[#0F5AE6] bg-[#EFF5FF] hover:bg-[#E1EEFF] px-2.5 py-1 rounded-full transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#1668FF] hover:text-[#0F5AE6] bg-[#EFF5FF] hover:bg-[#E1EEFF] admin-dark:bg-[#1668FF]/18 admin-dark:hover:bg-[#1668FF]/28 admin-dark:text-[#60A5FA] px-2.5 py-1 rounded-full transition-colors cursor-pointer"
                   >
                     <Grid className="w-3.5 h-3.5" />
                     <span>
@@ -510,12 +513,12 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                         }}
                         className={`relative aspect-square rounded-full flex items-center justify-center transition-all duration-150 cursor-pointer active:scale-92 ${
                           isSelected
-                            ? 'ring-[2.5px] ring-[#1668FF] ring-offset-2 scale-[1.04]'
+                            ? 'ring-[2.5px] ring-[#1668FF] ring-offset-2 admin-dark:ring-offset-[#111114] scale-[1.04]'
                             : 'hover:scale-105 opacity-92 hover:opacity-100'
                         }`}
                         style={{
                           backgroundColor: isSelected ? sanitizeHexColor(color) : sym.color,
-                          boxShadow: '0 4px 10px -2px rgba(15, 23, 42, 0.16)',
+                          boxShadow: isDark ? 'none' : '0 4px 10px -2px rgba(15, 23, 42, 0.16)',
                         }}
                       >
                         <LucideSymbolGlyph name={sym.name} size={20} color="#FFFFFF" strokeWidth={2.2} />
@@ -534,9 +537,9 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                       transition={{ duration: 0.2 }}
                       className="overflow-hidden"
                     >
-                      <div className="rounded-[20px] bg-[#F7F9FC] border border-slate-200/80 p-3 space-y-2.5">
+                      <div className="rounded-[20px] bg-[#F7F9FC] admin-dark:bg-[#16161B] border border-slate-200/80 admin-dark:border-white/[0.08] p-3 space-y-2.5">
                         <div className="relative">
-                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <Search className="w-4 h-4 text-slate-400 admin-dark:text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
                             value={symbolSearch}
@@ -545,23 +548,23 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                               setVisibleSymbolCount(72);
                             }}
                             placeholder="Buscar símbolo por nome (ex: farmácia, café, car, wifi, heart)..."
-                            className="w-full pl-9 pr-8 py-2 rounded-xl bg-white border border-slate-200 text-[13px] text-[#0D1526] placeholder:text-slate-400 focus:outline-none focus:border-[#1668FF]"
+                            className="w-full pl-9 pr-8 py-2 rounded-xl bg-white admin-dark:bg-[#1E1E25] border border-slate-200 admin-dark:border-white/[0.10] text-[13px] text-[#0D1526] admin-dark:text-white placeholder:text-slate-400 admin-dark:placeholder:text-zinc-500 focus:outline-none focus:border-[#1668FF]"
                           />
                           {symbolSearch && (
                             <button
                               type="button"
                               onClick={() => setSymbolSearch('')}
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 admin-dark:text-zinc-400 admin-dark:hover:text-white cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 px-0.5">
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 admin-dark:text-zinc-400 px-0.5">
                           <span className="flex items-center gap-1">
-                            <Sparkles className="w-3 h-3 text-[#1668FF]" />
-                            Selecionado: <strong className="text-[#0D1526]">{iconName}</strong>
+                            <Sparkles className="w-3 h-3 text-[#1668FF] admin-dark:text-[#60A5FA]" />
+                            Selecionado: <strong className="text-[#0D1526] admin-dark:text-white">{iconName}</strong>
                           </span>
                           <span>{filteredSymbols.length} disponíveis</span>
                         </div>
@@ -578,14 +581,14 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                                 className={`h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
                                   selected
                                     ? 'text-white shadow-sm scale-[1.03]'
-                                    : 'bg-white border border-slate-200/70 text-slate-700 hover:border-[#1668FF]/50 hover:text-[#1668FF]'
+                                    : 'bg-white border border-slate-200/70 text-slate-700 hover:border-[#1668FF]/50 hover:text-[#1668FF] admin-dark:bg-[#1E1E25] admin-dark:border-white/[0.08] admin-dark:text-zinc-300 admin-dark:hover:border-[#60A5FA]/50'
                                 }`}
                                 style={selected ? { backgroundColor: sanitizeHexColor(color) } : undefined}
                               >
                                 <LucideSymbolGlyph
                                   name={symName}
                                   size={17}
-                                  color={selected ? '#FFFFFF' : '#334155'}
+                                  color={selected ? '#FFFFFF' : isDark ? '#D4D4D8' : '#334155'}
                                   strokeWidth={2}
                                 />
                               </button>
@@ -597,7 +600,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setVisibleSymbolCount((prev) => prev + 96)}
-                            className="w-full py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-[12px] font-semibold text-[#1668FF] transition-colors cursor-pointer"
+                            className="w-full py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 admin-dark:bg-[#1E1E25] admin-dark:hover:bg-[#262630] admin-dark:border-white/[0.10] text-[12px] font-semibold text-[#1668FF] admin-dark:text-[#60A5FA] transition-colors cursor-pointer"
                           >
                             Carregar mais símbolos ({filteredSymbols.length - visibleSymbolCount} restantes)
                           </button>
@@ -621,7 +624,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                         }}
                         aria-label={`Cor ${swatch}`}
                         className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform cursor-pointer active:scale-90 ${
-                          isSelected ? 'ring-2 ring-[#1668FF] ring-offset-2 scale-105' : 'hover:scale-105'
+                          isSelected ? 'ring-2 ring-[#1668FF] ring-offset-2 admin-dark:ring-offset-[#111114] scale-105' : 'hover:scale-105'
                         }`}
                         style={{ backgroundColor: swatch }}
                       >
@@ -635,7 +638,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                     type="button"
                     onClick={() => colorPickerInputRef.current?.click()}
                     title="Cor personalizada"
-                    className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 flex items-center justify-center transition-colors cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-600 admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:border-white/[0.10] admin-dark:text-zinc-300 flex items-center justify-center transition-colors cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                   </button>
@@ -653,9 +656,9 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                   />
 
                   {/* Hex Input */}
-                  <div className="ml-auto flex items-center gap-1.5 bg-[#F7F9FC] border border-slate-200 rounded-xl px-2.5 py-1.5">
+                  <div className="ml-auto flex items-center gap-1.5 bg-[#F7F9FC] admin-dark:bg-[#18181D] border border-slate-200 admin-dark:border-white/[0.10] rounded-xl px-2.5 py-1.5">
                     <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                      className="w-3.5 h-3.5 rounded-full border border-black/10 admin-dark:border-white/20 shrink-0"
                       style={{ backgroundColor: sanitizeHexColor(color) }}
                     />
                     <input
@@ -664,7 +667,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                       onChange={(e) => handleHexChange(e.target.value)}
                       maxLength={7}
                       aria-label="Código hexadecimal da cor"
-                      className="w-[64px] bg-transparent text-[12px] font-mono font-semibold text-slate-700 outline-none uppercase"
+                      className="w-[64px] bg-transparent text-[12px] font-mono font-semibold text-slate-700 admin-dark:text-zinc-200 outline-none uppercase"
                     />
                   </div>
                 </div>
@@ -673,11 +676,11 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
               {/* 4. Localização no Mapa Interativo (Reutilizando AdminMapPicker com Satélite) */}
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-[13px] font-semibold text-[#0D1526] flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#1668FF]" />
+                  <label className="text-[13px] font-semibold text-[#0D1526] admin-dark:text-zinc-200 flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#1668FF] admin-dark:text-[#60A5FA]" />
                     <span>Localização no Mapa</span>
                   </label>
-                  <span className="text-[11.5px] font-mono text-slate-500">
+                  <span className="text-[11.5px] font-mono text-slate-500 admin-dark:text-zinc-400">
                     {latitude.toFixed(5)}, {longitude.toFixed(5)}
                   </span>
                 </div>
@@ -695,12 +698,12 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
               </div>
 
               {/* 5. Status de exibição */}
-              <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-[16px] bg-[#F7F9FC] border border-slate-200/80">
+              <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-[16px] bg-[#F7F9FC] admin-dark:bg-[#18181D] border border-slate-200/80 admin-dark:border-white/[0.08]">
                 <div>
-                  <p className="text-[13.5px] font-semibold text-[#0D1526]">
+                  <p className="text-[13.5px] font-semibold text-[#0D1526] admin-dark:text-white">
                     Exibir imediatamente no mapa
                   </p>
-                  <p className="text-[11.5px] text-slate-500">
+                  <p className="text-[11.5px] text-slate-500 admin-dark:text-zinc-400">
                     Publica o marcador em tempo real no mapa principal
                   </p>
                 </div>
@@ -714,7 +717,7 @@ export const AdminStopIconModal: React.FC<AdminStopIconModalProps> = ({
                   disabled={isSaving}
                   className="w-full py-3.5 rounded-[18px] bg-[#1668FF] hover:bg-[#0F5AE6] active:scale-[0.99] disabled:opacity-60 text-white text-[15px] font-bold tracking-[-0.01em] transition-all flex items-center justify-center gap-2 cursor-pointer"
                   style={{
-                    boxShadow: '0 10px 24px -6px rgba(22, 104, 255, 0.45)',
+                    boxShadow: isDark ? 'none' : '0 10px 24px -6px rgba(22, 104, 255, 0.45)',
                   }}
                 >
                   {isSaving ? (

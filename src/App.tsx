@@ -825,12 +825,6 @@ export default function App() {
       const normalized = normalizeAppUser(rawUser);
       if (!normalized) return;
 
-      if (normalized.location_permission_granted === 1) {
-        try {
-          localStorage.setItem('monvian_location_permission_granted', 'true');
-          document.cookie = 'monvian_location_granted=true; max-age=315360000; path=/; SameSite=Lax';
-        } catch {}
-      }
       if (normalized.motion_permission_granted === 1) {
         try {
           localStorage.setItem('monvian_motion_permission_granted', 'true');
@@ -1154,6 +1148,21 @@ export default function App() {
     return [];
   });
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [adminTheme, setAdminTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('monvian_admin_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      return localStorage.getItem('monvian_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const handleAdminThemeChange = useCallback((next: 'dark' | 'light') => {
+    setAdminTheme(next);
+    try {
+      localStorage.setItem('monvian_admin_theme', next);
+    } catch {}
+  }, []);
   const [systemSettings, setSystemSettings] = useState<Record<string, string>>({});
   const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
   const [activeRoute, setActiveRoute] = useState<ActiveMapRoute | null>(null);
@@ -1542,6 +1551,7 @@ export default function App() {
       isDetailOpen,
       isWeatherModalOpen,
       isAdminOpen,
+      isAdminDark: adminTheme === 'dark',
       isCategoryCardOpen,
       isSearchOpen,
     });
@@ -1553,6 +1563,7 @@ export default function App() {
     isDetailOpen,
     isWeatherModalOpen,
     isAdminOpen,
+    adminTheme,
     isCategoryCardOpen,
     isSearchOpen,
   ]);
@@ -2195,11 +2206,7 @@ export default function App() {
       } else if (mapWorkflowModeRef.current === 'EXPLORE') {
         setZoomToUserTrigger((prev) => prev + 1);
       }
-      if (gpsNavigationManager.getState().status !== 'granted') {
-        gpsNavigationManager.requestPermissionAndStartFromGesture();
-      } else {
-        gpsNavigationManager.refreshPositionNow();
-      }
+      gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: false });
       if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
         deviceHeadingManager.requestPermission().catch(() => {});
       }
@@ -2433,7 +2440,7 @@ export default function App() {
     }
   }, [signupIntroStage]);
 
-  // Automatically trigger native iOS/browser Geolocation & Motion prompts ONLY while Explorar map is active
+  // Activate centralized geolocation ONLY while Explorar map is active (no click-spam, single prompt on first access, silent when granted)
   useEffect(() => {
     if (!isAuthenticated || activeTab !== 'explorar' || showFirstSignupWelcome) {
       gpsNavigationManager.stop();
@@ -2441,29 +2448,12 @@ export default function App() {
       return;
     }
 
-    gpsNavigationManager.start();
-    deviceHeadingManager.start();
-
-    const triggerNativePermissionsOnClick = () => {
-      if (isGlobeIntroPending || isGlobeIntroPlaying) return;
-      if (gpsNavigationManager.getState().status !== 'granted') {
-        gpsNavigationManager.requestPermissionAndStartFromGesture();
-      }
-      if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
-        deviceHeadingManager.requestPermission().catch(() => {});
-      }
-
-      if (deviceHeadingManager.isPermissionHandled() && gpsNavigationManager.getState().status === 'granted') {
-        window.removeEventListener('click', triggerNativePermissionsOnClick, true);
-      }
-    };
-
     if (!isGlobeIntroPending && !isGlobeIntroPlaying) {
-      window.addEventListener('click', triggerNativePermissionsOnClick, { capture: true });
+      gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: false });
+      deviceHeadingManager.start();
     }
 
     return () => {
-      window.removeEventListener('click', triggerNativePermissionsOnClick, true);
       gpsNavigationManager.stop();
       deviceHeadingManager.stop();
     };
@@ -2509,12 +2499,10 @@ export default function App() {
   ]);
 
   const handleDismissFirstSignupWelcome = useCallback(() => {
-    // Synchronously capture user tap gesture on iOS Safari for real device geolocation
+    // Only request geolocation if user is entering Explorar map; otherwise keep silent
     try {
-      if (gpsNavigationManager.getState().status !== 'granted') {
-        gpsNavigationManager.requestPermissionAndStartFromGesture();
-      } else {
-        gpsNavigationManager.refreshPositionNow();
+      if (activeTab === 'explorar') {
+        gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: true });
       }
       if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
         deviceHeadingManager.requestPermission().catch(() => {});
@@ -3935,10 +3923,6 @@ export default function App() {
               favoritesManager.setActiveAccount(normalizedUser);
               window.dispatchEvent(new CustomEvent('monvian:account_switched', { detail: normalizedUser }));
 
-              if (normalizedUser?.location_permission_granted === 1) {
-                localStorage.setItem('monvian_location_permission_granted', 'true');
-                document.cookie = 'monvian_location_granted=true; max-age=315360000; path=/; SameSite=Lax';
-              }
               if (normalizedUser?.motion_permission_granted === 1) {
                 localStorage.setItem('monvian_motion_permission_granted', 'true');
                 localStorage.setItem('monvian_compass_permission_handled', 'true');
@@ -5449,7 +5433,7 @@ export default function App() {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 18 }}
           transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
-          className="fixed inset-0 w-full z-[130] bg-white"
+          className={`fixed inset-0 w-full z-[130] ${adminTheme === 'dark' ? 'bg-[#000000]' : 'bg-white'}`}
           style={{
             top: 0,
             bottom: 0,
@@ -5458,11 +5442,14 @@ export default function App() {
             width: '100%',
             height: 'var(--app-height, 100dvh)',
             minHeight: 'var(--app-height, 100dvh)',
+            backgroundColor: adminTheme === 'dark' ? '#000000' : '#FFFFFF',
           }}
         >
           <Suspense fallback={null}>
             <AdminLayout
               currentUser={user}
+              adminTheme={adminTheme}
+              onAdminThemeChange={handleAdminThemeChange}
               onExitAdmin={() => {
                 setIsAdminOpen(false);
                 fetchSpots();

@@ -653,6 +653,7 @@ export const HelpAndLegalView: React.FC<HelpAndLegalViewProps> = ({
       }
 
       if (selectedDeletionScopes.includes('permissions')) {
+        localStorage.removeItem('monvian_pwa_geo_permission_v1');
         localStorage.removeItem('monvian_location_permission_granted');
         localStorage.removeItem('monvian_location_perm');
         localStorage.removeItem('monvian_motion_permission_granted');
@@ -721,6 +722,7 @@ export const HelpAndLegalView: React.FC<HelpAndLegalViewProps> = ({
         'monvian_local_avatar',
         'monvian_active_itinerary',
         'monvian_itinerary_session',
+        'monvian_pwa_geo_permission_v1',
         'monvian_location_permission_granted',
         'monvian_location_perm',
         'monvian_motion_permission_granted',

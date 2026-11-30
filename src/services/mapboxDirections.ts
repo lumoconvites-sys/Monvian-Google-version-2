@@ -66,36 +66,16 @@ function haversineMeters(
 export async function acquireUserGpsForRoute(
   timeoutMs: number = 8000
 ): Promise<[number, number]> {
-  const navState = gpsNavigationManager.getState();
-  if (
-    navState.hasRealFix &&
-    Array.isArray(navState.coords) &&
-    Number.isFinite(navState.coords[0]) &&
-    Number.isFinite(navState.coords[1])
-  ) {
-    return [navState.coords[0], navState.coords[1]];
-  }
-
   try {
-    gpsNavigationManager.requestPermissionAndStartFromGesture();
+    const coords = await gpsNavigationManager.acquirePositionOnce(timeoutMs);
+    if (
+      Array.isArray(coords) &&
+      Number.isFinite(coords[0]) &&
+      Number.isFinite(coords[1])
+    ) {
+      return [coords[0], coords[1]];
+    }
   } catch {}
-
-  if (typeof navigator !== 'undefined' && navigator.geolocation) {
-    try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: timeoutMs,
-          maximumAge: 15000,
-        });
-      });
-      const lng = Number(pos.coords.longitude);
-      const lat = Number(pos.coords.latitude);
-      if (Number.isFinite(lng) && Number.isFinite(lat)) {
-        return [lng, lat];
-      }
-    } catch {}
-  }
 
   const fallback = gpsNavigationManager.getState().coords;
   if (

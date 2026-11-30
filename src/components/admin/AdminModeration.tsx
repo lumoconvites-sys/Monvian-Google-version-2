@@ -154,10 +154,10 @@ export const AdminModeration: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.03em] text-[#0D1526]">
+          <h1 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.03em] text-[#0D1526] admin-dark:text-white">
             Moderação de Conteúdo
           </h1>
-          <p className="text-[14px] text-[#64748B] mt-0.5">
+          <p className="text-[14px] text-[#64748B] admin-dark:text-zinc-400 mt-0.5">
             Gerencie publicações e stories da comunidade diretamente no Cloud Firestore.
           </p>
         </div>
@@ -166,7 +166,7 @@ export const AdminModeration: React.FC = () => {
           type="button"
           onClick={() => void loadData()}
           disabled={loading}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-slate-200/80 text-[13.5px] font-semibold text-[#0D1526] hover:bg-slate-50 transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-slate-200/80 text-[13.5px] font-semibold text-[#0D1526] hover:bg-slate-50 admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:hover:bg-[#18181D] transition-colors cursor-pointer self-start sm:self-auto disabled:opacity-60"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           <span>Atualizar</span>
@@ -178,8 +178,8 @@ export const AdminModeration: React.FC = () => {
         <div
           className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl text-[13.5px] font-medium border ${
             feedback.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border-rose-200'
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300 admin-dark:border-emerald-500/30'
+              : 'bg-rose-50 text-rose-800 border-rose-200 admin-dark:bg-rose-500/15 admin-dark:text-rose-300 admin-dark:border-rose-500/30'
           }`}
         >
           {feedback.type === 'success' ? (
@@ -192,15 +192,15 @@ export const AdminModeration: React.FC = () => {
       )}
 
       {/* Sub-tabs & Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-[22px] border border-slate-200/70">
-        <div className="inline-flex bg-[#F2F6FC] p-1 rounded-[15px] gap-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white admin-dark:bg-[#111114] p-3.5 rounded-[22px] border border-slate-200/70 admin-dark:border-white/[0.09]">
+        <div className="inline-flex bg-[#F2F6FC] admin-dark:bg-[#18181D] p-1 rounded-[15px] gap-1">
           <button
             type="button"
             onClick={() => setSubTab('posts')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
               subTab === 'posts'
-                ? 'bg-white text-[#1668FF] shadow-xs'
-                : 'text-[#475569] hover:text-[#0D1526]'
+                ? 'bg-white text-[#1668FF] shadow-xs admin-dark:bg-[#1668FF] admin-dark:text-white'
+                : 'text-[#475569] hover:text-[#0D1526] admin-dark:text-zinc-400 admin-dark:hover:text-white'
             }`}
           >
             <ImageIcon className="w-4 h-4" />
@@ -211,8 +211,8 @@ export const AdminModeration: React.FC = () => {
             onClick={() => setSubTab('stories')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
               subTab === 'stories'
-                ? 'bg-white text-[#1668FF] shadow-xs'
-                : 'text-[#475569] hover:text-[#0D1526]'
+                ? 'bg-white text-[#1668FF] shadow-xs admin-dark:bg-[#1668FF] admin-dark:text-white'
+                : 'text-[#475569] hover:text-[#0D1526] admin-dark:text-zinc-400 admin-dark:hover:text-white'
             }`}
           >
             <Film className="w-4 h-4" />
@@ -221,26 +221,26 @@ export const AdminModeration: React.FC = () => {
         </div>
 
         <div className="relative flex-1 sm:max-w-[320px]">
-          <Search className="w-4 h-4 text-[#94A3B8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#94A3B8] admin-dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por autor, legenda ou local..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-[14px] bg-[#F8FAFC] border border-slate-200/80 text-[13.5px] text-[#0D1526] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#1668FF]/25"
+            className="w-full pl-10 pr-4 py-2.5 rounded-[14px] bg-[#F8FAFC] border border-slate-200/80 text-[13.5px] text-[#0D1526] placeholder:text-[#94A3B8] admin-dark:bg-[#18181D] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#1668FF]/25"
           />
         </div>
       </div>
 
       {/* Content Grid */}
       {loading ? (
-        <div className="py-16 flex flex-col items-center justify-center gap-3 text-[#64748B]">
-          <RefreshCw className="w-6 h-6 animate-spin text-[#1668FF]" />
+        <div className="py-16 flex flex-col items-center justify-center gap-3 text-[#64748B] admin-dark:text-zinc-400">
+          <RefreshCw className="w-6 h-6 animate-spin text-[#1668FF] admin-dark:text-blue-400" />
           <span className="text-[13.5px] font-medium">Carregando conteúdos da comunidade...</span>
         </div>
       ) : subTab === 'posts' ? (
         filteredPosts.length === 0 ? (
-          <div className="bg-white rounded-[24px] border border-slate-200/70 p-12 text-center text-[#64748B]">
+          <div className="bg-white admin-dark:bg-[#111114] rounded-[24px] border border-slate-200/70 admin-dark:border-white/[0.09] p-12 text-center text-[#64748B] admin-dark:text-zinc-400">
             Nenhuma publicação encontrada.
           </div>
         ) : (
@@ -248,9 +248,9 @@ export const AdminModeration: React.FC = () => {
             {filteredPosts.map((post) => (
               <div
                 key={post.id}
-                className="bg-white rounded-[22px] border border-slate-200/75 overflow-hidden flex flex-col shadow-xs"
+                className="bg-white admin-dark:bg-[#111114] rounded-[22px] border border-slate-200/75 admin-dark:border-white/[0.09] overflow-hidden flex flex-col shadow-xs admin-dark:shadow-none"
               >
-                <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+                <div className="relative aspect-[4/3] bg-slate-100 admin-dark:bg-[#18181D] overflow-hidden">
                   {post.imageUrl ? (
                     <img
                       src={post.imageUrl}
@@ -259,7 +259,7 @@ export const AdminModeration: React.FC = () => {
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-slate-400">
+                    <div className="w-full h-full flex items-center justify-center text-slate-400 admin-dark:text-zinc-600">
                       <ImageIcon className="w-8 h-8" />
                     </div>
                   )}
@@ -268,32 +268,32 @@ export const AdminModeration: React.FC = () => {
                 <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[14px] font-bold text-[#0D1526] truncate">
+                      <span className="text-[14px] font-bold text-[#0D1526] admin-dark:text-white truncate">
                         {post.userName || 'Explorador'}
                       </span>
-                      <span className="text-[11.5px] text-[#64748B] shrink-0">
+                      <span className="text-[11.5px] text-[#64748B] admin-dark:text-zinc-400 shrink-0">
                         {formatDate(post.createdAt)}
                       </span>
                     </div>
                     {post.location && (
-                      <div className="flex items-center gap-1 text-[12px] text-[#475569]">
-                        <MapPin className="w-3.5 h-3.5 text-[#1668FF] shrink-0" />
+                      <div className="flex items-center gap-1 text-[12px] text-[#475569] admin-dark:text-zinc-400">
+                        <MapPin className="w-3.5 h-3.5 text-[#1668FF] admin-dark:text-blue-400 shrink-0" />
                         <span className="truncate">{post.location}</span>
                       </div>
                     )}
                     {post.caption && (
-                      <p className="text-[13px] text-[#334155] line-clamp-2">{post.caption}</p>
+                      <p className="text-[13px] text-[#334155] admin-dark:text-zinc-300 line-clamp-2">{post.caption}</p>
                     )}
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                    <div className="flex items-center gap-3 text-[12.5px] text-[#64748B] font-medium">
+                  <div className="pt-3 border-t border-slate-100 admin-dark:border-white/[0.08] flex items-center justify-between">
+                    <div className="flex items-center gap-3 text-[12.5px] text-[#64748B] admin-dark:text-zinc-400 font-medium">
                       <span className="inline-flex items-center gap-1">
                         <Heart className="w-3.5 h-3.5 text-rose-500" />
                         {post.likesCount}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <MessageCircle className="w-3.5 h-3.5 text-[#1668FF]" />
+                        <MessageCircle className="w-3.5 h-3.5 text-[#1668FF] admin-dark:text-blue-400" />
                         {post.commentsCount}
                       </span>
                     </div>
@@ -308,7 +308,7 @@ export const AdminModeration: React.FC = () => {
                           label: `publicação de ${post.userName || 'Explorador'}`,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 admin-dark:bg-rose-500/15 admin-dark:text-rose-400 admin-dark:hover:bg-rose-500/25 text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       <span>Remover</span>
@@ -320,7 +320,7 @@ export const AdminModeration: React.FC = () => {
           </div>
         )
       ) : filteredStories.length === 0 ? (
-        <div className="bg-white rounded-[24px] border border-slate-200/70 p-12 text-center text-[#64748B]">
+        <div className="bg-white admin-dark:bg-[#111114] rounded-[24px] border border-slate-200/70 admin-dark:border-white/[0.09] p-12 text-center text-[#64748B] admin-dark:text-zinc-400">
           Nenhum story encontrado.
         </div>
       ) : (
@@ -328,9 +328,9 @@ export const AdminModeration: React.FC = () => {
           {filteredStories.map((story) => (
             <div
               key={story.id}
-              className="bg-white rounded-[22px] border border-slate-200/75 overflow-hidden flex flex-col shadow-xs"
+              className="bg-white admin-dark:bg-[#111114] rounded-[22px] border border-slate-200/75 admin-dark:border-white/[0.09] overflow-hidden flex flex-col shadow-xs admin-dark:shadow-none"
             >
-              <div className="relative aspect-[4/3] bg-slate-100 overflow-hidden">
+              <div className="relative aspect-[4/3] bg-slate-100 admin-dark:bg-[#18181D] overflow-hidden">
                 {story.mediaUrl ? (
                   story.mediaType === 'video' ? (
                     <video
@@ -348,7 +348,7 @@ export const AdminModeration: React.FC = () => {
                     />
                   )
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-400">
+                  <div className="w-full h-full flex items-center justify-center text-slate-400 admin-dark:text-zinc-600">
                     <Film className="w-8 h-8" />
                   </div>
                 )}
@@ -362,28 +362,28 @@ export const AdminModeration: React.FC = () => {
               <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[14px] font-bold text-[#0D1526] truncate">
+                    <span className="text-[14px] font-bold text-[#0D1526] admin-dark:text-white truncate">
                       {story.userName || 'Explorador'}
                     </span>
-                    <span className="text-[11.5px] text-[#64748B] shrink-0 inline-flex items-center gap-1">
+                    <span className="text-[11.5px] text-[#64748B] admin-dark:text-zinc-400 shrink-0 inline-flex items-center gap-1">
                       <Clock className="w-3 h-3" />
                       {formatDate(story.createdAt)}
                     </span>
                   </div>
                   {story.location && (
-                    <div className="flex items-center gap-1 text-[12px] text-[#475569]">
-                      <MapPin className="w-3.5 h-3.5 text-[#1668FF] shrink-0" />
+                    <div className="flex items-center gap-1 text-[12px] text-[#475569] admin-dark:text-zinc-400">
+                      <MapPin className="w-3.5 h-3.5 text-[#1668FF] admin-dark:text-blue-400 shrink-0" />
                       <span className="truncate">{story.location}</span>
                     </div>
                   )}
                   {story.caption && (
-                    <p className="text-[13px] text-[#334155] line-clamp-2">{story.caption}</p>
+                    <p className="text-[13px] text-[#334155] admin-dark:text-zinc-300 line-clamp-2">{story.caption}</p>
                   )}
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#64748B] font-medium">
-                    <Eye className="w-3.5 h-3.5 text-[#1668FF]" />
+                <div className="pt-3 border-t border-slate-100 admin-dark:border-white/[0.08] flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[#64748B] admin-dark:text-zinc-400 font-medium">
+                    <Eye className="w-3.5 h-3.5 text-[#1668FF] admin-dark:text-blue-400" />
                     {story.viewsCount} visualizações
                   </span>
 
@@ -397,7 +397,7 @@ export const AdminModeration: React.FC = () => {
                         label: `story de ${story.userName || 'Explorador'}`,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 admin-dark:bg-rose-500/15 admin-dark:text-rose-400 admin-dark:hover:bg-rose-500/25 text-[12.5px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Remover</span>
@@ -411,15 +411,15 @@ export const AdminModeration: React.FC = () => {
 
       {/* Confirm Deletion Modal */}
       {confirmItem && (
-        <div className="fixed inset-0 z-[100] bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[24px] max-w-md w-full p-6 shadow-xl border border-slate-200/80 space-y-4">
+        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-[4px] flex items-center justify-center p-4">
+          <div className="bg-white admin-dark:bg-[#111114] rounded-[24px] max-w-md w-full p-6 shadow-xl border border-slate-200/80 admin-dark:border-white/[0.10] space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 admin-dark:bg-rose-500/15 admin-dark:text-rose-400 flex items-center justify-center shrink-0">
                 <ShieldAlert className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-[16px] font-bold text-[#0D1526]">Confirmar remoção</h3>
-                <p className="text-[13px] text-[#64748B]">
+                <h3 className="text-[16px] font-bold text-[#0D1526] admin-dark:text-white">Confirmar remoção</h3>
+                <p className="text-[13px] text-[#64748B] admin-dark:text-zinc-400">
                   Deseja remover permanentemente esta {confirmItem.label}?
                 </p>
               </div>
@@ -429,7 +429,7 @@ export const AdminModeration: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setConfirmItem(null)}
-                className="px-4 py-2 rounded-xl text-[13.5px] font-semibold text-[#475569] hover:bg-slate-100 transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-xl text-[13.5px] font-semibold text-[#475569] hover:bg-slate-100 admin-dark:text-zinc-300 admin-dark:hover:bg-[#18181D] transition-colors cursor-pointer"
               >
                 Cancelar
               </button>

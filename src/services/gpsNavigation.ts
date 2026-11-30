@@ -5,7 +5,8 @@
  * stale/inaccurate coordinate filtering, 60fps marker interpolation, and automatic recovery.
  */
 
-import { saveUserPermissionsToDatabase, syncPermissionsFromDatabase } from './firestoreSync.ts';
+import { saveUserPermissionsToDatabase } from './firestoreSync.ts';
+import { locationPermissionService } from './locationPermissionService';
 
 export interface GpsRawFix {
   lng: number;
@@ -164,20 +165,7 @@ function getFreshSavedInitialCoords(): [number, number] {
 }
 
 function isLocationPreviouslyGranted(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    if (
-      localStorage.getItem('monvian_location_permission_granted') === 'true' ||
-      document.cookie.includes('monvian_location_granted=true')
-    ) {
-      return true;
-    }
-    const savedUser = JSON.parse(localStorage.getItem('monvian_user') || '{}');
-    if (savedUser?.location_permission_granted === 1) {
-      return true;
-    }
-  } catch {}
-  return false;
+  return Boolean(locationPermissionService.readLocalGrantRecord()?.granted);
 }
 
 class GpsNavigationManager {
@@ -226,13 +214,35 @@ class GpsNavigationManager {
   private isImmediateRequestInFlight: boolean = false;
   private lastImmediateRequestAt: number = 0;
 
+  private passiveListeners: Set<NavListener> = new Set();
+
   constructor() {
     if (typeof window !== 'undefined') {
-      // Automatically re-verify and refresh location immediately when app returns to foreground
+      // Sync automatically when user enables or revokes permission in browser/OS settings
+      locationPermissionService.onGrantRecovered(() => {
+        this.hasPersistedPermission = true;
+        if (this.listeners.size > 0 || this.isRunning) {
+          this.startVerifiedTrackingSession();
+        } else {
+          this.state.status = 'granted';
+          this.notify();
+        }
+      });
+
+      locationPermissionService.onRevoked(() => {
+        this.hasPersistedPermission = false;
+        const permSnap = locationPermissionService.getSnapshot();
+        this.teardownActiveTracking();
+        this.isRunning = false;
+        this.state.status = permSnap.status === 'denied' ? 'denied' : 'prompt';
+        this.notify();
+      });
+
+      // Automatically refresh location ONLY when permission is verified granted
       document.addEventListener(
         'visibilitychange',
         () => {
-          if (document.visibilityState === 'visible' && this.isRunning) {
+          if (document.visibilityState === 'visible' && this.isRunning && this.canPollSilently()) {
             const ageSinceLastFix = Date.now() - (this.state.lastFixTime || 0);
             if (!this.state.hasRealFix || ageSinceLastFix > 2000) {
               this.requestImmediatePositionUpdate(this.sessionId);
@@ -248,7 +258,7 @@ class GpsNavigationManager {
       window.addEventListener(
         'online',
         () => {
-          if (this.isRunning) {
+          if (this.isRunning && this.canPollSilently()) {
             this.requestImmediatePositionUpdate(this.sessionId);
             if (this.watchId === null) {
               this.attachSingleWatcher(this.sessionId);
@@ -260,6 +270,14 @@ class GpsNavigationManager {
     }
   }
 
+  private canPollSilently(): boolean {
+    const snap = locationPermissionService.getSnapshot();
+    if (!snap.isSupported) return false;
+    if (snap.status === 'denied' || snap.browserState === 'denied') return false;
+    if (this.state.status === 'denied') return false;
+    return snap.status === 'granted' || snap.browserState === 'granted';
+  }
+
   private hasAuthToken(): boolean {
     if (typeof window === 'undefined') return false;
     try {
@@ -269,15 +287,24 @@ class GpsNavigationManager {
     }
   }
 
+  /**
+   * Passive subscription (e.g., global context) that receives state updates without starting GPS.
+   */
+  public subscribePassive(listener: NavListener): () => void {
+    this.passiveListeners.add(listener);
+    listener(this.getState());
+    return () => {
+      this.passiveListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Subscribes active map/navigation consumers to GPS updates.
+   * NEVER triggers an unsolicited browser permission prompt on subscribe/mount.
+   */
   public subscribe(listener: NavListener): () => void {
     this.listeners.add(listener);
     listener(this.getState());
-
-    if (!this.hasBootResetExecuted) {
-      this.resetSessionOnBoot();
-    } else if (!this.isRunning) {
-      this.start();
-    }
 
     return () => {
       this.listeners.delete(listener);
@@ -304,67 +331,166 @@ class GpsNavigationManager {
   }
 
   /**
-   * Executes automatic GPS session reset during the app loading screen with the logo.
-   * Ensures every new app launch performs a clean teardown and fresh observer registration.
+   * Passive boot initialization: checks real browser permission state via Permissions API
+   * WITHOUT prompting on startup. If permission is already 'granted', silently syncs state.
    */
   public resetSessionOnBoot(): void {
     if (typeof window === 'undefined') return;
-    if (this.hasBootResetExecuted && this.isResetting) return;
+    if (this.hasBootResetExecuted) return;
     this.hasBootResetExecuted = true;
-    this.resetSession();
+    void this.initializePassively();
+  }
+
+  public async initializePassively(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const browserState = await locationPermissionService.initialize();
+    if (browserState === 'granted') {
+      this.hasPersistedPermission = true;
+      this.state.status = 'granted';
+      this.notify();
+    } else if (browserState === 'denied') {
+      this.hasPersistedPermission = false;
+      this.state.status = 'denied';
+      this.notify();
+    } else {
+      const snap = locationPermissionService.getSnapshot();
+      this.state.status = snap.status === 'granted' ? 'granted' : 'prompt';
+      this.notify();
+    }
   }
 
   /**
-   * Synchronously requests geolocation inside a direct user gesture (tap/click).
-   * Critical on iOS Safari / WebKit where setTimeout or awaiting Permissions API loses user activation.
+   * Starts continuous GPS tracking ONLY if permission is already verified 'granted'.
+   * Never triggers a browser permission prompt.
    */
-  public requestPermissionAndStartFromGesture(): void {
+  public startIfPermittedSilently(): void {
     if (typeof window === 'undefined' || !('geolocation' in navigator)) return;
+    const action = locationPermissionService.evaluateRequestSync({
+      isLocationNeededNow: true,
+      isExplicitUserAction: false,
+      isPassiveInit: true,
+    });
+    if (action !== 'fetch_silent') return;
 
-    try {
-      localStorage.setItem('monvian_location_perm', 'true');
-      localStorage.setItem('monvian_location_permission_granted', 'true');
-    } catch {}
-
-    this.teardownActiveTracking();
-
-    const activeSessionId = ++this.sessionId;
-    this.state.sessionId = activeSessionId;
-    this.isRunning = true;
-    this.isResetting = false;
-    this.hasBootResetExecuted = true;
-    this.isImmediateRequestInFlight = false;
-
-    this.prevRawFix = null;
-    this.lastAcceptedDeviceTimestamp = 0;
-    this.state.hasRealFix = false;
-    this.state.status = 'locating';
-    this.notify();
-
-    if (this.animFrameId === null) {
-      this.startAnimationLoop();
+    if (this.isRunning && this.watchId !== null) {
+      const age = Date.now() - (this.state.lastFixTime || 0);
+      if (!this.state.hasRealFix || age > 3000) {
+        this.requestImmediatePositionUpdate(this.sessionId);
+      }
+      return;
     }
 
-    // Call getCurrentPosition & watchPosition synchronously in the same user-gesture tick
-    this.requestImmediatePositionUpdate(activeSessionId);
-    this.attachSingleWatcher(activeSessionId);
-    this.startWatchdog(activeSessionId);
-    this.scheduleDeferredRetry(activeSessionId);
+    this.startVerifiedTrackingSession();
   }
 
   /**
-   * Requests an immediate fresh fix without tearing down smooth ongoing tracking.
+   * Centralized entry point whenever a screen or user action actually needs location.
+   * - If browser state is 'granted': silently starts/refreshes GPS (Rule 3 & Rule 10).
+   * - If browser state is 'prompt': requests authorization ONCE (Rule 2 & Rule 6).
+   * - If browser state is 'denied': never spams geolocation; displays friendly guidance (Rule 5).
+   * - If Permissions API is unavailable (Safari/iOS): respects local verified grant hint and
+   *   synchronously calls geolocation within the user-gesture tick (Rule 8).
+   */
+  public ensureLocationWhenNeeded(options?: {
+    isExplicitUserAction?: boolean;
+    suppressGuidance?: boolean;
+  }): void {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) {
+      this.state.status = 'denied';
+      this.notify();
+      return;
+    }
+
+    const isExplicitUserAction = Boolean(options?.isExplicitUserAction);
+    const suppressGuidance = Boolean(options?.suppressGuidance);
+
+    // When Permissions API is available and hasn't resolved yet (and not inside a click gesture),
+    // query browser state first so we never accidentally prompt or call geolocation when denied.
+    const snap = locationPermissionService.getSnapshot();
+    if (
+      !isExplicitUserAction &&
+      !snap.isPermissionsApiSupported &&
+      typeof navigator.permissions?.query === 'function' &&
+      snap.status === 'idle'
+    ) {
+      void locationPermissionService
+        .evaluateRequestAsync({
+          isLocationNeededNow: true,
+          isExplicitUserAction: false,
+          suppressGuidance,
+        })
+        .then((asyncAction) => {
+          this.executeEvaluatedAction(asyncAction, false);
+        });
+      return;
+    }
+
+    const action = locationPermissionService.evaluateRequestSync({
+      isLocationNeededNow: true,
+      isExplicitUserAction,
+      suppressGuidance,
+    });
+
+    this.executeEvaluatedAction(action, isExplicitUserAction);
+  }
+
+  private executeEvaluatedAction(
+    action: string,
+    isExplicitUserAction: boolean
+  ): void {
+    if (action === 'fetch_silent') {
+      if (this.isRunning && this.watchId !== null) {
+        this.requestImmediatePositionUpdate(this.sessionId);
+        return;
+      }
+      this.startVerifiedTrackingSession();
+      return;
+    }
+
+    if (action === 'prompt_once') {
+      // Request synchronously in the current tick to preserve iOS Safari gesture activation.
+      // IMPORTANT (Rule 4 & 9): Do NOT write localStorage here; only write inside handleRawFix on real success!
+      this.startVerifiedTrackingSession({ isExplicitPromptAttempt: isExplicitUserAction });
+      return;
+    }
+
+    if (action === 'show_denied_guidance') {
+      this.teardownActiveTracking();
+      this.isRunning = false;
+      this.state.status = 'denied';
+      this.notify();
+      return;
+    }
+
+    if (action === 'unsupported') {
+      this.teardownActiveTracking();
+      this.isRunning = false;
+      this.state.status = 'denied';
+      this.notify();
+    }
+  }
+
+  /**
+   * Synchronously requests geolocation inside a direct user gesture (tap/click),
+   * gated by centralized permission policy so denied users receive friendly guidance instead of spam.
+   */
+  public requestPermissionAndStartFromGesture(): void {
+    this.ensureLocationWhenNeeded({ isExplicitUserAction: true });
+  }
+
+  /**
+   * Requests an immediate fresh fix ONLY if permission is already granted.
+   * Never re-prompts on tab return, visibility change, or denied state.
    */
   public refreshPositionNow(): void {
     if (typeof window === 'undefined' || !('geolocation' in navigator)) return;
+    if (!this.canPollSilently()) return;
+
     if (!this.isRunning) {
-      this.requestPermissionAndStartFromGesture();
+      this.startVerifiedTrackingSession();
       return;
     }
-    if (this.state.status === 'denied') {
-      this.requestPermissionAndStartFromGesture();
-      return;
-    }
+
     this.requestImmediatePositionUpdate(this.sessionId);
     if (this.watchId === null) {
       this.attachSingleWatcher(this.sessionId);
@@ -372,71 +498,103 @@ class GpsNavigationManager {
   }
 
   /**
-   * Full GPS Session Reset Procedure:
-   * 1. Checks location service availability & preserved permissions.
-   * 2. Temporarily stops active tracking, removes previous observer, and cancels pending updates.
-   * 3. Re-registers the GPS observer, requesting a fresh fix immediately.
-   * 4. Immediately updates global state, marker, and map camera on valid fix without blocking app load.
+   * Centralized one-shot coordinate resolver (e.g., for route calculation).
+   * Eliminates direct navigator.geolocation calls in feature services/components.
    */
-  public resetSession(): void {
-    if (typeof window === 'undefined') return;
-
-    // Step 1: Check state of the location service used by the app
-    if (!('geolocation' in navigator)) {
-      this.state.status = 'denied';
-      this.notify();
-      return;
+  public async acquirePositionOnce(timeoutMs: number = 8000): Promise<[number, number]> {
+    if (
+      this.state.hasRealFix &&
+      Array.isArray(this.state.coords) &&
+      isValidCoordinatePair(this.state.coords[0], this.state.coords[1])
+    ) {
+      return [this.state.coords[0], this.state.coords[1]];
     }
 
-    // Step 2: Temporarily stop active tracking, remove previous watcher, cancel pending updates
+    const action = await locationPermissionService.evaluateRequestAsync({
+      isLocationNeededNow: true,
+      isExplicitUserAction: true,
+    });
+
+    if (action !== 'fetch_silent' && action !== 'prompt_once') {
+      if (action === 'show_denied_guidance') {
+        this.state.status = 'denied';
+        this.notify();
+      }
+      return [...this.state.coords];
+    }
+
+    this.executeEvaluatedAction(action, true);
+
+    return new Promise<[number, number]>((resolve) => {
+      let settled = false;
+      const finish = (coords: [number, number]) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        unsub();
+        resolve(coords);
+      };
+
+      const unsub = this.subscribePassive((next) => {
+        if (next.hasRealFix && isValidCoordinatePair(next.coords[0], next.coords[1])) {
+          finish([next.coords[0], next.coords[1]]);
+        } else if (next.status === 'denied') {
+          finish([...next.coords]);
+        }
+      });
+
+      const timer = window.setTimeout(() => {
+        finish([...this.state.coords]);
+      }, timeoutMs);
+    });
+  }
+
+  private isCurrentAttemptExplicitUserAction: boolean = false;
+
+  private startVerifiedTrackingSession(opts?: { isExplicitPromptAttempt?: boolean }): void {
+    if (typeof window === 'undefined' || !('geolocation' in navigator)) return;
+
     this.teardownActiveTracking();
 
     const activeSessionId = ++this.sessionId;
     this.state.sessionId = activeSessionId;
     this.isRunning = true;
     this.isResetting = false;
+    this.hasBootResetExecuted = true;
     this.isImmediateRequestInFlight = false;
+    this.isCurrentAttemptExplicitUserAction = Boolean(opts?.isExplicitPromptAttempt);
 
-    // Reset session fix markers so stale coordinates never masquerade as a live fix
     this.prevRawFix = null;
     this.lastAcceptedDeviceTimestamp = 0;
     this.state.hasRealFix = false;
-    this.state.status = 'locating';
+    this.state.status =
+      locationPermissionService.getSnapshot().status === 'granted' ? 'granted' : 'locating';
     this.notify();
 
     if (this.animFrameId === null) {
       this.startAnimationLoop();
     }
 
-    // Preserve existing permissions in background only when logged in
-    if (this.hasAuthToken()) {
-      syncPermissionsFromDatabase()
-        .then((dbSync) => {
-          if (activeSessionId !== this.sessionId) return;
-          if (dbSync.locationGranted) {
-            this.hasPersistedPermission = true;
-          }
-        })
-        .catch(() => {});
-    }
-
-    // Step 3: Immediately register the GPS observer + request fresh fix
-    this.registerFreshGpsSession(activeSessionId);
+    this.requestImmediatePositionUpdate(activeSessionId);
+    this.attachSingleWatcher(activeSessionId);
+    this.startWatchdog(activeSessionId);
+    this.scheduleDeferredRetry(activeSessionId);
   }
 
   /**
-   * Starts GPS tracking if not already running or resetting.
-   * Reuses the centralized session without creating duplicate watchers.
+   * Preserved API compatibility: resets session ONLY when permission is already granted.
+   */
+  public resetSession(): void {
+    this.startIfPermittedSilently();
+  }
+
+  /**
+   * Starts GPS tracking when location is needed (e.g., entering Explorar).
+   * Respects centralized single-prompt & silent-grant policy.
    */
   public start(): void {
     if (typeof window === 'undefined') return;
-
-    if (!this.hasBootResetExecuted) {
-      this.resetSessionOnBoot();
-      return;
-    }
-
-    if (this.isRunning && (this.watchId !== null || this.isResetting)) {
+    if (this.isRunning && this.watchId !== null && this.canPollSilently()) {
       const age = Date.now() - (this.state.lastFixTime || 0);
       if (!this.state.hasRealFix || age > 3000) {
         this.requestImmediatePositionUpdate(this.sessionId);
@@ -447,7 +605,7 @@ class GpsNavigationManager {
       return;
     }
 
-    this.resetSession();
+    this.ensureLocationWhenNeeded({ isExplicitUserAction: false });
   }
 
   /**
@@ -493,55 +651,8 @@ class GpsNavigationManager {
   }
 
   /**
-   * Registers the single GPS observer and requests an immediate fresh position from the device
-   */
-  private registerFreshGpsSession(targetSessionId: number): void {
-    if (targetSessionId !== this.sessionId || !this.isRunning) return;
-    if (!('geolocation' in navigator)) return;
-
-    // Request an immediate fresh position from hardware/OS synchronously first
-    this.requestImmediatePositionUpdate(targetSessionId);
-
-    // Register the single continuous GPS observer synchronously
-    this.attachSingleWatcher(targetSessionId);
-
-    // Keep continuous watchdog alive so fast driving / cellular handovers never stall
-    this.startWatchdog(targetSessionId);
-
-    // Schedule non-blocking fallback retry in case GPS signal is temporarily unavailable at startup
-    this.scheduleDeferredRetry(targetSessionId);
-
-    // Attach permission change listener in background if supported
-    if (typeof navigator.permissions?.query === 'function') {
-      navigator.permissions
-        .query({ name: 'geolocation' as PermissionName })
-        .then((permStatus) => {
-          if (targetSessionId !== this.sessionId) return;
-          if (permStatus.state === 'granted') {
-            this.hasPersistedPermission = true;
-          }
-          permStatus.onchange = () => {
-            if (targetSessionId !== this.sessionId) return;
-            if (permStatus.state === 'granted') {
-              this.hasPersistedPermission = true;
-              if (this.hasAuthToken()) {
-                saveUserPermissionsToDatabase({ locationGranted: true }).catch(() => {});
-              }
-              this.requestImmediatePositionUpdate(this.sessionId);
-              this.attachSingleWatcher(this.sessionId);
-            } else if (permStatus.state === 'denied') {
-              this.state.status = 'denied';
-              this.notify();
-            }
-          };
-        })
-        .catch(() => {});
-    }
-  }
-
-  /**
-   * Continuous watchdog: polls fresh coordinates if watchPosition silently stalls while moving
-   * and re-attaches dropped OS watchers automatically.
+   * Continuous watchdog: polls fresh coordinates ONLY when permission is verified granted,
+   * so it never triggers repeated permission prompts when denied or unprompted.
    */
   private startWatchdog(targetSessionId: number): void {
     if (typeof window === 'undefined') return;
@@ -563,21 +674,8 @@ class GpsNavigationManager {
         return;
       }
 
-      if (this.state.status === 'denied') {
-        if (typeof navigator.permissions?.query === 'function') {
-          navigator.permissions
-            .query({ name: 'geolocation' as PermissionName })
-            .then((permStatus) => {
-              if (targetSessionId !== this.sessionId || !this.isRunning) return;
-              if (permStatus.state === 'granted' || permStatus.state === 'prompt') {
-                this.state.status = 'locating';
-                this.notify();
-                this.requestImmediatePositionUpdate(targetSessionId);
-                this.attachSingleWatcher(targetSessionId);
-              }
-            })
-            .catch(() => {});
-        }
+      // CRITICAL (Rule 5 & Rule 6): Never poll or call geolocation unless permission is confirmed granted!
+      if (!this.canPollSilently()) {
         return;
       }
 
@@ -619,11 +717,11 @@ class GpsNavigationManager {
           }
           if (err.code === 1) {
             this.isImmediateRequestInFlight = false;
-            // PERMISSION_DENIED
-            this.state.status = 'denied';
-            this.notify();
+            // PERMISSION_DENIED: record centrally, stop active watchers, and never spam prompts
+            this.handlePermissionDeniedError();
             return;
           }
+          locationPermissionService.recordNonPermissionError(err.code || 2);
           // If high-accuracy timed out or position unavailable, try balanced accuracy once
           try {
             navigator.geolocation.getCurrentPosition(
@@ -631,8 +729,12 @@ class GpsNavigationManager {
                 this.isImmediateRequestInFlight = false;
                 this.handleRawFix(fallbackPos, targetSessionId);
               },
-              () => {
+              (fallbackErr) => {
                 this.isImmediateRequestInFlight = false;
+                if (fallbackErr?.code === 1) {
+                  this.handlePermissionDeniedError();
+                  return;
+                }
                 this.scheduleDeferredRetry(targetSessionId);
               },
               {
@@ -654,6 +756,17 @@ class GpsNavigationManager {
     } catch {
       this.isImmediateRequestInFlight = false;
     }
+  }
+
+  private handlePermissionDeniedError(): void {
+    this.teardownActiveTracking();
+    this.isRunning = false;
+    this.state.status = 'denied';
+    locationPermissionService.recordPermissionDenied({
+      showGuidance: true,
+      isExplicitUserAction: this.isCurrentAttemptExplicitUserAction,
+    });
+    this.notify();
   }
 
   /**
@@ -678,8 +791,7 @@ class GpsNavigationManager {
         (err) => {
           if (targetSessionId !== this.sessionId) return;
           if (err.code === 1) {
-            this.state.status = 'denied';
-            this.notify();
+            this.handlePermissionDeniedError();
           } else {
             // Clear stalled handle so watchdog/retry cleanly re-subscribes without losing tracking mid-drive
             if (this.watchId !== null) {
@@ -704,7 +816,7 @@ class GpsNavigationManager {
   }
 
   /**
-   * Keeps GPS alive across temporary signal drops / tunnels and re-attaches watcher cleanly
+   * Keeps GPS alive across temporary signal drops / tunnels ONLY when permission is verified granted.
    */
   private scheduleDeferredRetry(targetSessionId: number): void {
     if (targetSessionId !== this.sessionId || !this.isRunning) return;
@@ -716,7 +828,8 @@ class GpsNavigationManager {
     this.retryTimerId = window.setTimeout(() => {
       this.retryTimerId = null;
       if (targetSessionId !== this.sessionId || !this.isRunning) return;
-      if (this.state.status === 'denied') return;
+      // Never retry automatically unless browser permission is confirmed granted (prevents prompt loops)
+      if (!this.canPollSilently()) return;
 
       const ageSinceLastFix = Date.now() - (this.state.lastFixTime || 0);
       if (!this.state.hasRealFix || ageSinceLastFix > 3000) {
@@ -794,6 +907,9 @@ class GpsNavigationManager {
     this.state.lastFixTime = Date.now();
     this.state.hasRealFix = true;
     this.state.fixRevision = (this.state.fixRevision || 0) + 1;
+
+    // Record verified browser grant ONLY after a real GPS fix succeeds (Rule 4 & Rule 9)
+    locationPermissionService.recordVerifiedGrant();
 
     // Clear deferred retry timer once a valid real fix is acquired
     if (this.retryTimerId !== null) {
@@ -1037,6 +1153,9 @@ class GpsNavigationManager {
   private notify(): void {
     const snapshot = this.getState();
     for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+    for (const listener of this.passiveListeners) {
       listener(snapshot);
     }
   }

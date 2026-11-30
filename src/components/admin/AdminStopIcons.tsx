@@ -26,7 +26,7 @@ import {
 } from '../../services/firestoreSync';
 import { IOSSwitch } from '../IOSSwitch';
 import { AdminStopIconModal, LucideSymbolGlyph } from './AdminStopIconModal';
-import { ADMIN_CARD_STYLE, ADMIN_MOTION_EASE } from './adminTheme';
+import { getAdminCardStyle, ADMIN_MOTION_EASE, useAdminTheme } from './adminTheme';
 import { getFreshAdminAuthHeaders } from '../../utils/adminAuthHeaders';
 
 interface AdminStopIconsProps {
@@ -47,6 +47,8 @@ function getAdminAuthHeaders(currentUser?: any): Record<string, string> {
 }
 
 export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) => {
+  const { isDark } = useAdminTheme();
+  const cardStyle = getAdminCardStyle(isDark);
   const [icons, setIcons] = useState<MapVisualIcon[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -286,17 +288,17 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
       {/* Header Card (Clean Apple/Monvian Admin aesthetic matching reference) */}
       <section
         className="rounded-[26px] p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
-        style={ADMIN_CARD_STYLE}
+        style={cardStyle}
       >
         <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-          <div className="w-12 h-12 rounded-[18px] bg-[#EBF2FF] text-[#1668FF] flex items-center justify-center shrink-0">
+          <div className="w-12 h-12 rounded-[18px] bg-[#EBF2FF] text-[#1668FF] admin-dark:bg-[#1668FF]/18 admin-dark:text-[#60A5FA] flex items-center justify-center shrink-0">
             <MapPin className="w-6 h-6 stroke-[2.2]" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-[21px] sm:text-[24px] font-bold tracking-[-0.03em] text-[#0D1526] leading-tight">
+            <h1 className="text-[21px] sm:text-[24px] font-bold tracking-[-0.03em] text-[#0D1526] admin-dark:text-white leading-tight">
               Ícones de Pontos de Parada
             </h1>
-            <p className="text-[13.5px] text-[#64748B] mt-0.5 leading-snug">
+            <p className="text-[13.5px] text-[#64748B] admin-dark:text-zinc-400 mt-0.5 leading-snug">
               Gerencie os ícones auxiliares de utilidades e serviços exibidos no mapa principal
             </p>
           </div>
@@ -308,9 +310,9 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
             onClick={() => loadIcons(true)}
             disabled={isRefreshing}
             title="Atualizar lista"
-            className="w-11 h-11 rounded-[16px] bg-[#F4F7FC] hover:bg-[#EBF2FF] text-[#475569] hover:text-[#1668FF] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-11 h-11 rounded-[16px] bg-[#F4F7FC] hover:bg-[#EBF2FF] text-[#475569] hover:text-[#1668FF] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 admin-dark:hover:text-[#60A5FA] flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
-            <RefreshCw className={`w-4.5 h-4.5 ${isRefreshing ? 'animate-spin text-[#1668FF]' : ''}`} />
+            <RefreshCw className={`w-4.5 h-4.5 ${isRefreshing ? 'animate-spin text-[#1668FF] admin-dark:text-[#60A5FA]' : ''}`} />
           </button>
 
           <button
@@ -331,25 +333,25 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
       {/* Compact Stats + Search & Category Filter Bar */}
       <section
         className="rounded-[24px] p-4 sm:p-5 space-y-4"
-        style={ADMIN_CARD_STYLE}
+        style={cardStyle}
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Search Input */}
           <div className="relative flex-1">
-            <Search className="w-4.5 h-4.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4.5 h-4.5 text-slate-400 admin-dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por nome, categoria ou símbolo..."
-              className="w-full pl-10 pr-9 py-2.5 rounded-[14px] bg-[#F4F7FC] border border-slate-200/80 text-[14px] text-[#0D1526] placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#1668FF] transition-all"
+              className="w-full pl-10 pr-9 py-2.5 rounded-[14px] bg-[#F4F7FC] border border-slate-200/80 text-[14px] text-[#0D1526] placeholder:text-slate-400 focus:outline-none focus:bg-white focus:border-[#1668FF] admin-dark:bg-[#18181D] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:placeholder:text-zinc-500 admin-dark:focus:bg-[#1E1E24] transition-all"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Limpar busca"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 admin-dark:text-zinc-500 admin-dark:hover:text-zinc-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -358,15 +360,15 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
 
           {/* Compact Metric Pills */}
           <div className="flex items-center gap-2 text-[12.5px] font-semibold shrink-0">
-            <span className="px-3 py-1.5 rounded-xl bg-[#F4F7FC] text-[#334155] tabular-nums">
+            <span className="px-3 py-1.5 rounded-xl bg-[#F4F7FC] text-[#334155] admin-dark:bg-[#18181D] admin-dark:text-zinc-200 tabular-nums">
               Total: {icons.length}
             </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300 tabular-nums">
               <Eye className="w-3.5 h-3.5" />
               {activeCount} ativos
             </span>
             {icons.length - activeCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-500 admin-dark:bg-[#18181D] admin-dark:text-zinc-400 tabular-nums">
                 <EyeOff className="w-3.5 h-3.5" />
                 {icons.length - activeCount} ocultos
               </span>
@@ -383,7 +385,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
               className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                 selectedCategory === 'all'
                   ? 'bg-[#1668FF] text-white shadow-xs'
-                  : 'bg-[#F4F7FC] text-[#475569] hover:bg-[#EBF2FF] hover:text-[#1668FF]'
+                  : 'bg-[#F4F7FC] text-[#475569] hover:bg-[#EBF2FF] hover:text-[#1668FF] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 admin-dark:hover:bg-[#23232A] admin-dark:hover:text-white'
               }`}
             >
               Todas ({icons.length})
@@ -399,7 +401,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                   className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                     active
                       ? 'bg-[#1668FF] text-white shadow-xs'
-                      : 'bg-[#F4F7FC] text-[#475569] hover:bg-[#EBF2FF] hover:text-[#1668FF]'
+                      : 'bg-[#F4F7FC] text-[#475569] hover:bg-[#EBF2FF] hover:text-[#1668FF] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 admin-dark:hover:bg-[#23232A] admin-dark:hover:text-white'
                   }`}
                 >
                   {getCategoryDisplayLabel(cat)} ({count})
@@ -413,26 +415,26 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
       {/* Registered Stop Icons List */}
       {loading ? (
         <div
-          className="rounded-[24px] p-12 flex flex-col items-center justify-center text-slate-400 gap-3"
-          style={ADMIN_CARD_STYLE}
+          className="rounded-[24px] p-12 flex flex-col items-center justify-center text-slate-400 admin-dark:text-zinc-400 gap-3"
+          style={cardStyle}
         >
-          <div className="w-7 h-7 rounded-full border-2 border-slate-200 border-t-[#1668FF] animate-spin" />
+          <div className="w-7 h-7 rounded-full border-2 border-slate-200 admin-dark:border-zinc-700 border-t-[#1668FF] animate-spin" />
           <span className="text-[13.5px] font-medium">Carregando ícones de parada...</span>
         </div>
       ) : filteredIcons.length === 0 ? (
         <div
           className="rounded-[24px] p-10 sm:p-12 flex flex-col items-center justify-center text-center"
-          style={ADMIN_CARD_STYLE}
+          style={cardStyle}
         >
-          <div className="w-14 h-14 rounded-[20px] bg-[#EBF2FF] text-[#1668FF] flex items-center justify-center mb-3.5">
+          <div className="w-14 h-14 rounded-[20px] bg-[#EBF2FF] text-[#1668FF] admin-dark:bg-[#1668FF]/18 admin-dark:text-[#60A5FA] flex items-center justify-center mb-3.5">
             <MapPin className="w-7 h-7" />
           </div>
-          <h3 className="text-[17px] font-bold text-[#0D1526]">
+          <h3 className="text-[17px] font-bold text-[#0D1526] admin-dark:text-white">
             {icons.length === 0
               ? 'Nenhum ícone de ponto de parada cadastrado'
               : 'Nenhum marcador encontrado para esta busca'}
           </h3>
-          <p className="text-[13.5px] text-[#64748B] max-w-sm mt-1">
+          <p className="text-[13.5px] text-[#64748B] admin-dark:text-zinc-400 max-w-sm mt-1">
             {icons.length === 0
               ? 'Adicione postos, farmácias, estacionamentos, hospitais e outras utilidades para exibição imediata no mapa.'
               : 'Tente buscar por outro nome ou limpe o filtro de categoria.'}
@@ -471,7 +473,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                 className={`rounded-[22px] p-4 flex flex-col justify-between gap-3.5 transition-opacity ${
                   isItemActive ? 'opacity-100' : 'opacity-70'
                 }`}
-                style={ADMIN_CARD_STYLE}
+                style={cardStyle}
               >
                 {/* Top Row: Circular Symbol Preview + Name + Category + Switch */}
                 <div className="flex items-start justify-between gap-3">
@@ -480,7 +482,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                       className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
                       style={{
                         backgroundColor: bgColor,
-                        border: '2px solid #FFFFFF',
+                        border: isDark ? '2px solid rgba(255,255,255,0.22)' : '2px solid #FFFFFF',
                         boxShadow: '0 4px 12px rgba(15, 23, 42, 0.18)',
                       }}
                     >
@@ -492,15 +494,15 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                       />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-[15px] font-bold text-[#0D1526] tracking-[-0.015em] truncate">
+                      <h3 className="text-[15px] font-bold text-[#0D1526] admin-dark:text-white tracking-[-0.015em] truncate">
                         {displayName}
                       </h3>
                       <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F4F7FC] text-[#475569] text-[11.5px] font-semibold truncate max-w-[155px]">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F4F7FC] text-[#475569] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 text-[11.5px] font-semibold truncate max-w-[155px]">
                           {catLabel}
                         </span>
                         <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10"
+                          className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10 admin-dark:border-white/20"
                           style={{ backgroundColor: bgColor }}
                           title={bgColor}
                         />
@@ -517,9 +519,9 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                 </div>
 
                 {/* Bottom Row: Coordinates + Edit / Delete Actions */}
-                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-                  <div className="flex items-center gap-1.5 text-[11.5px] font-mono text-slate-500 min-w-0 truncate">
-                    <MapPin className="w-3.5 h-3.5 text-[#1668FF] shrink-0" />
+                <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 admin-dark:border-white/[0.08]">
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-mono text-slate-500 admin-dark:text-zinc-400 min-w-0 truncate">
+                    <MapPin className="w-3.5 h-3.5 text-[#1668FF] admin-dark:text-[#60A5FA] shrink-0" />
                     <span className="truncate">
                       {Number(item.latitude).toFixed(5)}, {Number(item.longitude).toFixed(5)}
                     </span>
@@ -538,7 +540,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11.5px] font-semibold transition-colors cursor-pointer"
+                        className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 text-[11.5px] font-semibold transition-colors cursor-pointer"
                       >
                         Cancelar
                       </button>
@@ -552,7 +554,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                           setIsModalOpen(true);
                         }}
                         aria-label={`Editar ${displayName}`}
-                        className="w-8 h-8 rounded-xl bg-[#F4F7FC] hover:bg-[#EBF2FF] text-[#475569] hover:text-[#1668FF] flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-8 h-8 rounded-xl bg-[#F4F7FC] hover:bg-[#EBF2FF] text-[#475569] hover:text-[#1668FF] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#1668FF]/18 admin-dark:text-zinc-300 admin-dark:hover:text-[#60A5FA] flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
@@ -560,7 +562,7 @@ export const AdminStopIcons: React.FC<AdminStopIconsProps> = ({ currentUser }) =
                         type="button"
                         onClick={() => setConfirmDeleteId(item.id)}
                         aria-label={`Excluir ${displayName}`}
-                        className="w-8 h-8 rounded-xl bg-[#F4F7FC] hover:bg-rose-50 text-[#475569] hover:text-rose-600 flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-8 h-8 rounded-xl bg-[#F4F7FC] hover:bg-rose-50 text-[#475569] hover:text-rose-600 admin-dark:bg-[#18181D] admin-dark:hover:bg-rose-500/18 admin-dark:text-zinc-300 admin-dark:hover:text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

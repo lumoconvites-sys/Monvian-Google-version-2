@@ -40,6 +40,7 @@ import { ProfileXpProgressBar } from './ProfileXpProgressBar';
 import { IOSSwitch } from './IOSSwitch';
 import { NotificationsModal, type SocialNotification } from './NotificationsModal';
 import type { PushAlertItem, PushPreferences } from '../services/fcmPushService';
+import { gpsNavigationManager } from '../services/gpsNavigation';
 import {
   persistUserToFirestore,
   persistUserOnboardingToFirestore,
@@ -512,8 +513,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
   const handleToggleLocation = (val: boolean) => {
     setLocationPerm(val);
     localStorage.setItem('monvian_location_perm', String(val));
-    if (val && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(() => {}, () => {});
+    if (val) {
+      gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: true });
+    } else {
+      gpsNavigationManager.stop();
     }
   };
 

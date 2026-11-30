@@ -858,13 +858,8 @@ export async function syncPermissionsFromDatabase(email?: string): Promise<{
         }
       }
 
-      // Sync back to local storage & cookies if granted in DB
-      if (locationGranted) {
-        localStorage.setItem('monvian_location_permission_granted', 'true');
-        localStorage.setItem('monvian_location_perm', 'true');
-        document.cookie = 'monvian_location_granted=true; max-age=315360000; path=/; SameSite=Lax';
-        savedUser.location_permission_granted = 1;
-      }
+      // Never fabricate local browser geolocation grant from cloud DB (Rule 9 & 10):
+      // browser Permissions API / real device fix is the sole source of truth for this installation.
       if (motionGranted) {
         localStorage.setItem('monvian_motion_permission_granted', 'true');
         localStorage.setItem('monvian_compass_permission_handled', 'true');
