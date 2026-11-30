@@ -549,9 +549,13 @@ export default function App() {
   const isOnboardingRevealReady = signupIntroStage === 'revealing' || signupIntroStage === 'idle';
   const [explorarEntranceTick, setExplorarEntranceTick] = useState<number>(0);
   const [itineraryEntranceTick, setItineraryEntranceTick] = useState<number>(0);
-  const [pageEntranceSession, setPageEntranceSession] = useState<PageEntranceSessionState>(() =>
-    createPageEntranceSession()
-  );
+  const [pageEntranceState, setPageEntranceState] = useState<{
+    accountKey: string;
+    session: PageEntranceSessionState;
+  }>(() => ({
+    accountKey: 'anon',
+    session: createPageEntranceSession(),
+  }));
   const hasAnimatedExplorarControlsRef = useRef<boolean>(false);
   const [zoomToUserTrigger, setZoomToUserTrigger] = useState<number>(0);
   const [spotPreviewMode, setSpotPreviewMode] = useState<'card' | 'bar'>('bar');
@@ -2254,6 +2258,12 @@ export default function App() {
     });
   }, [clearActiveRoute, activeItinerary]);
 
+  const accountSessionKey = user?.id
+    ? `acct-${String(user.id)}`
+    : user?.email
+      ? `acct-${String(user.email).trim().toLowerCase()}`
+      : 'anon';
+
   // Controle por sessão da animação de entrada em todas as páginas:
   // Cada página anima na primeira visita ao entrar no app; ao voltar para uma página já visitada, abre sem reanimar.
   const isMainAppVisible = Boolean(
@@ -2265,9 +2275,13 @@ export default function App() {
   );
 
   const effectivePageEntranceSession = useMemo(() => {
-    if (!isMainAppVisible) return pageEntranceSession;
-    return visitPageInSession(pageEntranceSession, activeTab);
-  }, [pageEntranceSession, isMainAppVisible, activeTab]);
+    if (!isMainAppVisible) return createPageEntranceSession();
+    const baseSession =
+      pageEntranceState.accountKey === accountSessionKey
+        ? pageEntranceState.session
+        : createPageEntranceSession();
+    return visitPageInSession(baseSession, activeTab);
+  }, [pageEntranceState, isMainAppVisible, activeTab, accountSessionKey]);
 
   const shouldAnimateSalvos = shouldPageAnimateEntrance(effectivePageEntranceSession, 'salvos');
   const shouldAnimateExplorar = shouldPageAnimateEntrance(effectivePageEntranceSession, 'explorar');
@@ -2278,15 +2292,27 @@ export default function App() {
   useEffect(() => {
     if (!isMainAppVisible) {
       hasAnimatedExplorarControlsRef.current = false;
-      setPageEntranceSession((prev) =>
-        prev.currentPage === null && prev.completedPages.size === 0
+      setPageEntranceState((prev) =>
+        prev.accountKey === accountSessionKey &&
+        prev.session.currentPage === null &&
+        prev.session.completedPages.size === 0
           ? prev
-          : createPageEntranceSession()
+          : { accountKey: accountSessionKey, session: createPageEntranceSession() }
       );
       return;
     }
-    setPageEntranceSession((prev) => visitPageInSession(prev, activeTab));
-  }, [isMainAppVisible, activeTab]);
+
+    setPageEntranceState((prev) => {
+      const accountChanged = prev.accountKey !== accountSessionKey;
+      if (accountChanged) {
+        hasAnimatedExplorarControlsRef.current = false;
+      }
+      const baseSession = accountChanged ? createPageEntranceSession() : prev.session;
+      const nextSession = visitPageInSession(baseSession, activeTab);
+      if (!accountChanged && nextSession === prev.session) return prev;
+      return { accountKey: accountSessionKey, session: nextSession };
+    });
+  }, [isMainAppVisible, activeTab, accountSessionKey]);
 
   // Executa a animação dos controles do mapa/roteiro apenas na primeira entrada em Explorar na sessão atual
   useEffect(() => {
@@ -3250,16 +3276,12 @@ export default function App() {
     (user?.username || '').trim().toLowerCase() === 'marioyesk'
   );
 
-  const accountSessionKey = user?.id
-    ? `acct-${String(user.id)}`
-    : user?.email
-      ? `acct-${String(user.email).trim().toLowerCase()}`
-      : 'anon';
-
-  // Hybrid tab retention: keep lightweight Saved & Profile tabs warm in cache after first visit
+  // Hybrid tab retention: keep lightweight Saved, Itineraries & Profile tabs warm in cache after first visit
   const [hasVisitedSaved, setHasVisitedSaved] = useState(true);
+  const [hasVisitedItineraries, setHasVisitedItineraries] = useState(false);
   const [hasVisitedProfile, setHasVisitedProfile] = useState(false);
   const isSavedTabActive = activeTab === 'salvos' || activeTab === ('chat' as any);
+  const isItinerariesTabActive = activeTab === 'roteiros';
   const isProfileTabActive = activeTab === 'perfil';
 
   useEffect(() => {
@@ -3267,14 +3289,17 @@ export default function App() {
   }, [isSavedTabActive, hasVisitedSaved]);
 
   useEffect(() => {
+    if (isItinerariesTabActive && !hasVisitedItineraries) setHasVisitedItineraries(true);
+  }, [isItinerariesTabActive, hasVisitedItineraries]);
+
+  useEffect(() => {
     if (isProfileTabActive && !hasVisitedProfile) setHasVisitedProfile(true);
   }, [isProfileTabActive, hasVisitedProfile]);
 
   useEffect(() => {
     setHasVisitedSaved(true);
+    setHasVisitedItineraries(false);
     setHasVisitedProfile(false);
-    hasAnimatedExplorarControlsRef.current = false;
-    setPageEntranceSession(createPageEntranceSession());
   }, [accountSessionKey]);
 
   // Unified Map Workflow Handlers (Mode 1 EXPLORE -> Mode 2 SELECT -> Mode 3 ITINERARY)
@@ -3989,7 +4014,10 @@ export default function App() {
               setUser(normalizedUser);
               setActiveTab('salvos');
               hasAnimatedExplorarControlsRef.current = false;
-              setPageEntranceSession(createPageEntranceSession());
+              setPageEntranceState({
+                accountKey: 'anon',
+                session: createPageEntranceSession(),
+              });
               setIsOnboardingItinerarySelection(false);
               setSignupIntroStage('idle');
               setPendingWelcomeJourney(false);
@@ -4765,11 +4793,16 @@ export default function App() {
         </div>
       )}
 
-      {/* 8.5. Itineraries Store & Discovery (Animates on first visit per session, instant on return visits) */}
-      {activeTab === 'roteiros' && (
+      {/* 8.5. Itineraries Store & Discovery (Hybrid Tab Retention — animates on first visit per session, instant with zero flicker on return visits) */}
+      {(hasVisitedItineraries || isItinerariesTabActive) && (
         <div
           key="itineraries-view-reveal-wrapper"
-          className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
+          aria-hidden={!isItinerariesTabActive}
+          className={
+            isItinerariesTabActive
+              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden pointer-events-auto opacity-100'
+              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
+          }
           style={{
             top: 0,
             bottom: 0,
@@ -4786,6 +4819,7 @@ export default function App() {
             <ItinerariesView
               key={`itineraries-view-${accountSessionKey}`}
               isOpen={true}
+              isActive={isItinerariesTabActive}
               onClose={handleCloseToExplore}
               theme={theme}
               spots={spots}

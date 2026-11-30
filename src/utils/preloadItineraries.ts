@@ -1,12 +1,35 @@
-import { preloadAllStoreItineraries, STORE_SECTION_OPTIONS } from '../services/supabaseItineraries';
+import {
+  getPreloadedItinerariesSnapshot,
+  preloadAllStoreItineraries,
+  STORE_SECTION_OPTIONS,
+} from '../services/supabaseItineraries';
+
+const loadedImageUrls = new Set<string>();
+
+export function markImageLoaded(src: string | null | undefined): void {
+  if (!src) return;
+  loadedImageUrls.add(src);
+}
+
+export function isImagePreloaded(src: string | null | undefined): boolean {
+  if (!src) return false;
+  return loadedImageUrls.has(src);
+}
 
 export function preloadImage(src: string, priority?: 'high' | 'low' | 'auto'): void {
   if (typeof window === 'undefined' || !src) return;
+  if (loadedImageUrls.has(src)) return;
   const img = new Image();
   if (priority && 'fetchPriority' in img) {
     (img as any).fetchPriority = priority;
   }
+  img.onload = () => {
+    loadedImageUrls.add(src);
+  };
   img.src = src;
+  if (img.complete && img.naturalWidth > 0) {
+    loadedImageUrls.add(src);
+  }
 }
 
 export function extractAllItineraryImageUrls(itineraries: any[]): string[] {
@@ -42,6 +65,14 @@ export function startPreloadResources(forceRefreshItineraries = false): Promise<
   // Immediately warm Store 3D section icons + core app logos
   const criticalImages = [
     ...STORE_SECTION_OPTIONS.map((s) => s.image),
+    '/foguinho.png',
+    '/star.png',
+    '/natureza.png',
+    '/romantic.png',
+    '/gastrom.png',
+    '/aventure.png',
+    '/family.png',
+    '/terror.png',
     '/assets/aistudio/monvian_logo_dark_transparent.png',
     '/logomodoescuro.png',
     '/logocarregamento.png',
@@ -57,7 +88,13 @@ export function startPreloadResources(forceRefreshItineraries = false): Promise<
   if (!storePreloadStarted || forceRefreshItineraries) {
     storePreloadStarted = true;
     return preloadAllStoreItineraries(forceRefreshItineraries)
-      .then(() => {
+      .then((loaded) => {
+        const list = Array.isArray(loaded) && loaded.length > 0
+          ? loaded
+          : getPreloadedItinerariesSnapshot() || [];
+        list.slice(0, 6).forEach((itin) => {
+          if (itin?.coverImage) preloadImage(itin.coverImage, 'high');
+        });
         try {
           (window as any).__monvianMarkItinerariesPreloaded?.();
         } catch {}

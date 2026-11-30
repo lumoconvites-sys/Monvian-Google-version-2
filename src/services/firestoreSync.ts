@@ -3,6 +3,7 @@ import {
   getFirestore, 
   initializeFirestore,
   type Firestore,
+  type FirestoreSettings,
   doc, 
   setDoc, 
   getDoc, 
@@ -17,14 +18,22 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 import { app as firebaseApp, auth } from '../lib/firebase.ts';
 
-// Initialize Firestore with automatic long-polling fallback so proxies, iOS Safari PWAs,
-// mobile NATs, and preview iframes never stall for 10s on blocked WebChannel streams.
+// Force HTTP long-polling in browsers so buffering proxies, iOS Safari PWAs,
+// mobile NATs, and preview iframes never stall WebChannel streams for 10 seconds.
+// (Long-polling flags are browser-only and must not be passed in Node.js.)
 const dbId = (firebaseConfig as any).firestoreDatabaseId;
 
 function createResilientFirestore(appInstance: FirebaseApp, databaseId?: string): Firestore {
-  const settings = {
-    experimentalAutoDetectLongPolling: true,
-  };
+  const isBrowser = typeof window !== 'undefined';
+  const settings: FirestoreSettings = isBrowser
+    ? {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 20 },
+        ignoreUndefinedProperties: true,
+      }
+    : {
+        ignoreUndefinedProperties: true,
+      };
   try {
     return databaseId
       ? initializeFirestore(appInstance, settings, databaseId)

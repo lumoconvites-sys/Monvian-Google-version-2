@@ -110,12 +110,15 @@ let connectionValidated = false;
 
 export async function validateFirestorePushConnection(): Promise<void> {
   if (connectionValidated) return;
+  if (typeof window === 'undefined' || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return;
+  }
   connectionValidated = true;
   try {
     await getDocFromServer(doc(firestore, 'system_settings', '_health'));
   } catch (err) {
     if (err instanceof Error && err.message.includes('the client is offline')) {
-      console.warn('[FCMPushService] Firestore appears offline; check Firebase configuration.');
+      console.warn('[FCMPushService] Firestore appears offline; operating with fallback until reconnected.');
     }
   }
 }

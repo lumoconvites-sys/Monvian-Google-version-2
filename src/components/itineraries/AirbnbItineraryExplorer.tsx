@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Search,
   Heart,
@@ -13,7 +13,7 @@ import {
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Itinerary, ItineraryCategory } from '../../types';
 import { ItineraryStoreDetailModal } from './ItineraryStoreDetailModal';
-import { preloadImage } from '../../utils/preloadItineraries';
+import { isImagePreloaded, markImageLoaded } from '../../utils/preloadItineraries';
 import { AppleBackButton } from '../ui/AppleBackButton';
 import {
   fetchItinerariesFromSupabase,
@@ -129,6 +129,7 @@ function computeOptimalBatchSize(isInitialLoad: boolean): number {
 }
 
 export interface AirbnbItineraryExplorerProps {
+  isActive?: boolean;
   onSelectItinerary: (
     itinerary: Itinerary,
     options?: { fromOnboardingSelection?: boolean }
@@ -197,23 +198,11 @@ const CategoryPhotoThumbnail: React.FC<{
         {/* Category Icon without border/background wrapper */}
         <div className="p-[2.5px] rounded-[18px]">
           <div className="w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[14px] relative flex items-center justify-center">
-            <motion.img
-              initial={shouldAnimate ? { opacity: 0, scale: 0.88, y: 6 } : false}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={
-                shouldAnimate
-                  ? {
-                      type: 'spring',
-                      stiffness: 380,
-                      damping: 24,
-                      delay: Math.min(0.05 + index * 0.035, 0.24),
-                    }
-                  : { duration: 0 }
-              }
+            <img
               src={imgSrc}
               alt={cat.name}
               loading="eager"
-              decoding="async"
+              decoding="sync"
               onError={() => {
                 if (imgSrc !== cat.fallbackImage) {
                   setImgSrc(cat.fallbackImage);
@@ -467,6 +456,7 @@ if (typeof window !== 'undefined') {
 }
 
 export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = ({
+  isActive = true,
   onSelectItinerary,
   theme = 'dark',
   activeItineraryId,
@@ -475,7 +465,8 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
   shouldAnimateEntrance: shouldAnimateEntranceProp = true,
 }) => {
   const prefersReducedMotion = Boolean(useReducedMotion());
-  const shouldAnimateEntrance = Boolean(shouldAnimateEntranceProp && !prefersReducedMotion);
+  const animateOnMountRef = useRef<boolean>(Boolean(shouldAnimateEntranceProp && !prefersReducedMotion));
+  const shouldAnimateEntrance = animateOnMountRef.current && !prefersReducedMotion;
 
   const initialItinerariesData = useMemo(
     () =>
@@ -663,8 +654,7 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
       setLoadMoreError(null);
       setLoadingMore(false);
 
-      const initialBatchSize = computeOptimalBatchSize(true);
-      const shouldIncludeFeatured = false;
+      const initialBatchSize = Math.max(computeOptimalBatchSize(true), 6);
 
       try {
         const result = await fetchPaginatedItinerariesFromSupabase({
@@ -689,7 +679,21 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
         setFeaturedBannerItinerary(null);
         featuredIdRef.current = null;
 
-        setItineraries(validatedItineraries);
+        setItineraries((prev) => {
+          if (
+            prev.length === validatedItineraries.length &&
+            prev.every(
+              (item, idx) =>
+                item.id === validatedItineraries[idx]?.id &&
+                item.title === validatedItineraries[idx]?.title &&
+                item.coverImage === validatedItineraries[idx]?.coverImage &&
+                item.description === validatedItineraries[idx]?.description
+            )
+          ) {
+            return prev;
+          }
+          return validatedItineraries;
+        });
         setHasMore(result.hasMore);
         setTotalMatching(result.totalMatching);
         nextCursorRef.current = result.nextCursor;
@@ -942,7 +946,7 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
   // Register iOS Edge-Swipe Back Navigation when viewing "Todos os roteiros" subview
   useIOSBackEntry({
     id: 'itinerary-explorer:show-all',
-    enabled: Boolean(showAllItineraries),
+    enabled: Boolean(isActive && showAllItineraries),
     priority: 115,
     label: 'Todos os Roteiros',
     foregroundSelector: '#airbnb-itinerary-scroll-container',
@@ -1585,22 +1589,42 @@ const HorizontalReferenceItineraryCard: React.FC<HorizontalReferenceItineraryCar
         return itinerary.days.reduce((acc, d) => acc + (d.steps?.length || 0), 0);
       }, [itinerary.days]);
 
-      const [imageLoaded, setImageLoaded] = useState(() =>
-        loadedItineraryCoverCache.has(itinerary.coverImage)
+      const imgRef = useRef<HTMLImageElement | null>(null);
+      const [imageLoaded, setImageLoaded] = useState(
+        () =>
+          loadedItineraryCoverCache.has(itinerary.coverImage) ||
+          isImagePreloaded(itinerary.coverImage)
       );
+
+      useLayoutEffect(() => {
+        if (
+          loadedItineraryCoverCache.has(itinerary.coverImage) ||
+          isImagePreloaded(itinerary.coverImage)
+        ) {
+          setImageLoaded(true);
+          return;
+        }
+        if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+          if (itinerary.coverImage) {
+            loadedItineraryCoverCache.add(itinerary.coverImage);
+            markImageLoaded(itinerary.coverImage);
+          }
+          setImageLoaded(true);
+        }
+      }, [itinerary.coverImage]);
 
       return (
         <motion.div
           onClick={onClick}
-          initial={shouldAnimate ? { opacity: 0, scale: 0.88, y: 12 } : false}
+          initial={shouldAnimate ? { opacity: 0, scale: 0.94, y: 12 } : false}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={
             shouldAnimate
               ? {
                   type: 'spring',
                   stiffness: 380,
-                  damping: 22,
-                  delay: 0.13 + Math.min((index % 6) * 0.045, 0.25),
+                  damping: 26,
+                  delay: 0.08 + Math.min((index % 6) * 0.04, 0.2),
                 }
               : { duration: 0 }
           }
@@ -1621,36 +1645,43 @@ const HorizontalReferenceItineraryCard: React.FC<HorizontalReferenceItineraryCar
               isDark ? 'bg-zinc-900 border-white/10' : 'bg-zinc-100 border-black/5'
             }`}
           >
-            {/* Subtle shimmer before image resolves */}
-            <div
-              className={`absolute inset-0 transition-opacity duration-700 pointer-events-none ${
-                imageLoaded ? 'opacity-0' : 'opacity-100'
-              } ${isDark ? 'bg-white/[0.04]' : 'bg-black/[0.03]'}`}
-            >
-              <div className="absolute inset-0 bg-gradient-to-tr from-black/40 via-white/[0.02] to-transparent" />
-            </div>
+            {/* Subtle placeholder only while uncached image is still fetching */}
+            {!imageLoaded && (
+              <div
+                className={`absolute inset-0 pointer-events-none ${
+                  isDark ? 'bg-white/[0.04]' : 'bg-black/[0.03]'
+                }`}
+              />
+            )}
 
             <img
+              ref={imgRef}
               src={itinerary.coverImage}
               alt={itinerary.title}
               width={800}
               height={392}
               draggable={false}
-              loading={index < 2 ? 'eager' : 'lazy'}
+              loading={index < 4 ? 'eager' : 'lazy'}
               decoding="async"
               referrerPolicy="no-referrer"
               onLoad={() => {
-                if (itinerary.coverImage) loadedItineraryCoverCache.add(itinerary.coverImage);
+                if (itinerary.coverImage) {
+                  loadedItineraryCoverCache.add(itinerary.coverImage);
+                  markImageLoaded(itinerary.coverImage);
+                }
                 setImageLoaded(true);
               }}
               onError={(e) => {
-                if (itinerary.coverImage) loadedItineraryCoverCache.add(itinerary.coverImage);
+                if (itinerary.coverImage) {
+                  loadedItineraryCoverCache.add(itinerary.coverImage);
+                  markImageLoaded(itinerary.coverImage);
+                }
                 setImageLoaded(true);
                 (e.target as HTMLImageElement).src =
                   'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80';
               }}
-              className={`w-full h-full object-cover transition-all duration-700 ease-out group-hover:scale-103 pointer-events-none select-none ${
-                imageLoaded ? 'opacity-100 filter-none' : 'opacity-0 filter blur-[8px]'
+              className={`w-full h-full object-cover transition-opacity duration-200 ease-out group-hover:scale-103 pointer-events-none select-none ${
+                imageLoaded ? 'opacity-100' : 'opacity-0'
               }`}
             />
 

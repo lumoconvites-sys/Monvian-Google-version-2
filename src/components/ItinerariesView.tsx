@@ -14,6 +14,7 @@ import {
 
 interface ItinerariesViewProps {
   isOpen: boolean;
+  isActive?: boolean;
   onClose: () => void;
   theme?: 'dark' | 'light';
   spots?: Spot[];
@@ -29,6 +30,7 @@ interface ItinerariesViewProps {
 export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
   ({
     isOpen,
+    isActive = true,
     onClose,
     theme = 'light',
     spots = CAMPOS_SPOTS,
@@ -184,21 +186,14 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
           contain: 'layout paint size',
         }}
       >
-        <motion.div
+        <div
           id="itinerary-explore-layer"
           data-page-entrance={shouldAnimateEntrance ? 'animate' : 'instant'}
-          initial={animateEntrance ? { opacity: 0, y: 10 } : false}
-          animate={{ opacity: 1, y: 0 }}
-          transition={
-            animateEntrance
-              ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
-              : { duration: 0 }
-          }
           className={`fixed inset-0 ${
             isOnboardingSelection
               ? 'md:left-0 bg-[#FFFFFF]'
               : `md:left-[var(--desktop-sidebar-width,72px)] ${isDark ? 'bg-[#000000]' : 'bg-white'}`
-          } z-[55] w-full md:w-auto h-full overflow-hidden transition-[left,opacity] duration-200 ease-in-out select-none ios-pushed-page`}
+          } z-[55] w-full md:w-auto h-full overflow-hidden transition-[left] duration-200 ease-in-out select-none ios-pushed-page`}
           style={{
             top: 0,
             bottom: 0,
@@ -213,6 +208,7 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
           }}
         >
           <AirbnbItineraryExplorer
+            isActive={isActive}
             onSelectItinerary={handleApplyStoreItinerary}
             onCreateManualItinerary={
               isOnboardingSelection ? undefined : onStartManualSelectionOnMap
@@ -240,7 +236,7 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
       </div>
     );
   }
