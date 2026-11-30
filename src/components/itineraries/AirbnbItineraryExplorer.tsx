@@ -10,7 +10,7 @@ import {
   AlertCircle,
   Play,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Itinerary, ItineraryCategory } from '../../types';
 import { ItineraryStoreDetailModal } from './ItineraryStoreDetailModal';
 import { preloadImage } from '../../utils/preloadItineraries';
@@ -22,13 +22,15 @@ import {
   subscribeToItinerariesChanges,
   clearItinerariesPageCache,
   matchesItineraryFilter,
+  getPreloadedItinerariesSnapshot,
+  hasPreloadedItineraries,
+  preloadAllStoreItineraries,
 } from '../../services/supabaseItineraries';
 import { useFavorites } from '../../hooks/useFavorites';
 import { usePlatanos } from '../../hooks/usePlatanos';
 import { PlatanosWalletModal } from '../platanos/PlatanosWalletModal';
 import { PlatanoPurchaseConfirmModal } from '../platanos/PlatanoPurchaseConfirmModal';
 import { PlatanoLeafIcon, PlatanoUnlockToast } from '../platanos/PlatanoLeafIcon';
-import { DEFAULT_CURATED_ITINERARIES } from '../../data/defaultItineraries';
 import { triggerHapticFeedback } from '../../utils/haptics';
 import { useIOSBackEntry } from '../../services/iosNavigationManager';
 
@@ -38,6 +40,13 @@ const CACHE_KEY_CATS = 'monvian_itinerary_categories_cache_v6';
 const loadedItineraryCoverCache = new Set<string>();
 
 function getKnownItinerariesPool(): Itinerary[] {
+  // 1. Authoritative in-memory snapshot preloaded during app startup
+  const preloaded = getPreloadedItinerariesSnapshot();
+  if (preloaded !== null) {
+    return preloaded;
+  }
+
+  // 2. Previously synced real localStorage snapshot (never mix hardcoded defaults on top!)
   try {
     const cached =
       localStorage.getItem('monvian_cached_itineraries') ||
@@ -45,18 +54,12 @@ function getKnownItinerariesPool(): Itinerary[] {
     if (cached) {
       const parsed: Itinerary[] = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const existingIds = new Set(parsed.map((i) => i.id));
-        const merged = [...parsed];
-        for (const def of DEFAULT_CURATED_ITINERARIES) {
-          if (!existingIds.has(def.id)) {
-            merged.push(def);
-          }
-        }
-        return merged;
+        return parsed;
       }
     }
   } catch {}
-  return DEFAULT_CURATED_ITINERARIES;
+
+  return [];
 }
 
 import { formatItineraryViewsCount, recordItineraryPlayView, useItineraryViews } from '../../services/itineraryViewsService';
@@ -136,6 +139,7 @@ export interface AirbnbItineraryExplorerProps {
   activeItineraryId?: string | null;
   isOnboardingSelection?: boolean;
   isOnboardingRevealReady?: boolean;
+  shouldAnimateEntrance?: boolean;
 }
 
 interface PhotoCategoryItem {
@@ -151,8 +155,9 @@ const CategoryPhotoThumbnail: React.FC<{
   index: number;
   isSelected: boolean;
   isDark: boolean;
+  shouldAnimate?: boolean;
   onClick: (e: React.MouseEvent) => void;
-}> = React.memo(({ cat, index, isSelected, isDark, onClick }) => {
+}> = React.memo(({ cat, index, isSelected, isDark, shouldAnimate = false, onClick }) => {
   const [imgSrc, setImgSrc] = useState(cat.image);
 
   useEffect(() => {
@@ -163,14 +168,18 @@ const CategoryPhotoThumbnail: React.FC<{
     <motion.button
       type="button"
       onClick={onClick}
-      initial={{ opacity: 0, scale: 0.88, y: 12 }}
+      initial={shouldAnimate ? { opacity: 0, scale: 0.88, y: 10 } : false}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{
-        type: 'spring',
-        stiffness: 380,
-        damping: 22,
-        delay: 0.065 + Math.min(index * 0.028, 0.16),
-      }}
+      transition={
+        shouldAnimate
+          ? {
+              type: 'spring',
+              stiffness: 380,
+              damping: 24,
+              delay: Math.min(0.05 + index * 0.035, 0.24),
+            }
+          : { duration: 0 }
+      }
       whileTap={{ scale: 0.94, transition: { type: 'spring', stiffness: 500, damping: 14 } }}
       style={{
         WebkitTapHighlightColor: 'transparent',
@@ -189,14 +198,18 @@ const CategoryPhotoThumbnail: React.FC<{
         <div className="p-[2.5px] rounded-[18px]">
           <div className="w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[14px] relative flex items-center justify-center">
             <motion.img
-              initial={{ opacity: 0, scale: 0.88, y: 8 }}
+              initial={shouldAnimate ? { opacity: 0, scale: 0.88, y: 6 } : false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{
-                type: 'spring',
-                stiffness: 380,
-                damping: 22,
-                delay: 0.08 + Math.min(index * 0.028, 0.16),
-              }}
+              transition={
+                shouldAnimate
+                  ? {
+                      type: 'spring',
+                      stiffness: 380,
+                      damping: 24,
+                      delay: Math.min(0.05 + index * 0.035, 0.24),
+                    }
+                  : { duration: 0 }
+              }
               src={imgSrc}
               alt={cat.name}
               loading="eager"
@@ -293,7 +306,7 @@ const FeaturedItineraryBanner: React.FC<FeaturedItineraryBannerProps> = ({
         {/* Touca de Natal exclusiva do Roteiro em Destaque com animação de entrada e interação ao toque */}
         <motion.img
           key={`hat-${itinerary.id}-${category}-${hatTapCount}`}
-          src="https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/app-assets/itinerary-explorer-icon-5dc56fd5b017766c.webp"
+          src="/assets/aistudio/IMG_9114_2aef8105.png"
           alt="Gorro de Natal"
           loading="lazy"
           decoding="async"
@@ -459,8 +472,10 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
   activeItineraryId,
   isOnboardingSelection = false,
   isOnboardingRevealReady = true,
+  shouldAnimateEntrance: shouldAnimateEntranceProp = true,
 }) => {
-  const shouldAnimateEntrance = true;
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const shouldAnimateEntrance = Boolean(shouldAnimateEntranceProp && !prefersReducedMotion);
 
   const initialItinerariesData = useMemo(
     () =>
@@ -485,14 +500,7 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
       .then((fetched) => {
         if (!mounted || !Array.isArray(fetched) || fetched.length === 0) return;
         const activeFetched = fetched.filter((i) => i.isActive !== false);
-        const existingIds = new Set(activeFetched.map((i) => i.id));
-        const combined = [...activeFetched];
-        for (const def of DEFAULT_CURATED_ITINERARIES) {
-          if (def.isActive !== false && !existingIds.has(def.id)) {
-            combined.push(def);
-          }
-        }
-        setOnboardingPool(combined);
+        setOnboardingPool(activeFetched);
       })
       .catch(() => {});
     return () => {
@@ -500,11 +508,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
     };
   }, [isOnboardingSelection]);
 
-  // Progressive pagination states - starts false because initial cache/defaults are hydrated instantly
-  const [loading, setLoading] = useState<boolean>(false);
+  // Only skip initial loading skeleton when real itineraries are already hydrated
+  const [loading, setLoading] = useState<boolean>(
+    () => !hasPreloadedItineraries() && initialItinerariesData.list.length === 0
+  );
   const isFirstMountRef = useRef<boolean>(true);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
-  const [hasMore, setHasMore] = useState<boolean>(true);
+  const [hasMore, setHasMore] = useState<boolean>(false);
   const [initialError, setInitialError] = useState<string | null>(null);
   const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   const [totalMatching, setTotalMatching] = useState<number | undefined>(undefined);
@@ -702,9 +712,11 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
   useEffect(() => {
     if (isFirstMountRef.current) {
       isFirstMountRef.current = false;
-      loadInitialBatch({ silent: true });
+      const alreadyHydrated = hasPreloadedItineraries() || itineraries.length > 0;
+      loadInitialBatch({ silent: alreadyHydrated });
     } else {
-      loadInitialBatch();
+      const alreadyPreloaded = hasPreloadedItineraries();
+      loadInitialBatch({ silent: alreadyPreloaded });
     }
   }, [loadInitialBatch]);
 
@@ -712,7 +724,11 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
   useEffect(() => {
     const unsubscribe = subscribeToItinerariesChanges(() => {
       clearItinerariesPageCache();
-      loadInitialBatch({ silent: true, forceRefresh: true });
+      preloadAllStoreItineraries(true)
+        .catch(() => {})
+        .finally(() => {
+          loadInitialBatch({ silent: true, forceRefresh: true });
+        });
     });
     return () => unsubscribe();
   }, [loadInitialBatch]);
@@ -980,11 +996,6 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
         map.set(item.id, item);
       }
     }
-    for (const def of DEFAULT_CURATED_ITINERARIES) {
-      if (def.isActive !== false && !map.has(def.id)) {
-        map.set(def.id, def);
-      }
-    }
     return Array.from(map.values());
   }, [onboardingPool, featuredBannerItinerary, itineraries]);
 
@@ -1016,9 +1027,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
       >
         {/* 1. CABEÇALHO COMPACTO */}
         <motion.div
-          initial={{ opacity: 0, y: -8 }}
+          initial={shouldAnimateEntrance ? { opacity: 0, y: 10 } : false}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ type: 'spring', stiffness: 380, damping: 24, delay: 0.01 }}
+          transition={
+            shouldAnimateEntrance
+              ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           className="px-5 pb-1 flex items-center justify-between"
         >
           <div className="flex items-center gap-2.5">
@@ -1041,9 +1056,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
 
           {/* Right Action: Plátanos Wallet Balance */}
           <motion.div
-            initial={{ opacity: 0, scale: 0.88, y: 8 }}
+            initial={shouldAnimateEntrance ? { opacity: 0, scale: 0.9, y: 8 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.03 }}
+            transition={
+              shouldAnimateEntrance
+                ? { type: 'spring', stiffness: 380, damping: 24, delay: 0.04 }
+                : { duration: 0 }
+            }
             className="flex items-center"
           >
             <motion.button
@@ -1070,9 +1089,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
 
         {/* 2. BARRA DE PESQUISA */}
         <motion.div
-          initial={{ opacity: 0, scale: 0.88, y: 12 }}
+          initial={shouldAnimateEntrance ? { opacity: 0, scale: 0.98, y: 12 } : false}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.045 }}
+          transition={
+            shouldAnimateEntrance
+              ? { duration: 0.3, delay: 0.05, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           className="px-5 pb-1"
           style={{ color: isDark ? '#ffffff' : '#000000', backgroundColor: isDark ? '#000000' : '#ffffff' }}
         >
@@ -1175,6 +1198,7 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
                   index={idx}
                   isSelected={isSelected}
                   isDark={isDark}
+                  shouldAnimate={shouldAnimateEntrance}
                   onClick={() => {
                     handleSelectCategory(cat.id);
                   }}
@@ -1630,25 +1654,18 @@ const HorizontalReferenceItineraryCard: React.FC<HorizontalReferenceItineraryCar
               }`}
             />
 
-            {/* Active Route or Plátanos Cost Indicator */}
+            {/* Active Route or Unlocked Status Indicator (Plátanos cost is already shown on the right pill next to the title) */}
             {isActiveRoute ? (
               <div className="absolute top-3 left-3 px-3.5 py-1.5 rounded-full bg-white text-[#000000] border border-white text-[13px] font-bold tracking-[-0.01em] shadow-[0_10px_30px_rgba(0,0,0,0.22)] flex items-center gap-2 z-10">
                 <Check className="w-4 h-4 stroke-[3.2] text-black drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.35)]" />
                 <span>Roteiro ativo</span>
               </div>
-            ) : platanoPrice > 0 ? (
+            ) : platanoPrice > 0 && isUnlocked ? (
               <div className="absolute top-3 left-3 z-10">
-                {isUnlocked ? (
-                  <div className="px-3.5 py-1.5 rounded-full bg-white text-[#000000] border border-white text-[13px] font-bold tracking-[-0.01em] shadow-[0_10px_30px_rgba(0,0,0,0.22)] flex items-center gap-2">
-                    <Check className="w-4 h-4 stroke-[3.2] text-black drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.35)]" />
-                    <span>Liberado</span>
-                  </div>
-                ) : (
-                  <div className="px-3 py-1 rounded-full bg-black/70 text-white border border-white/15 text-[11px] font-semibold flex items-center gap-1.5 tabular-nums">
-                    <PlatanoLeafIcon className="w-[21px] h-[21px] shrink-0" variant="light" />
-                    <span>{platanoPrice} Plátanos</span>
-                  </div>
-                )}
+                <div className="px-3.5 py-1.5 rounded-full bg-white text-[#000000] border border-white text-[13px] font-bold tracking-[-0.01em] shadow-[0_10px_30px_rgba(0,0,0,0.22)] flex items-center gap-2">
+                  <Check className="w-4 h-4 stroke-[3.2] text-black drop-shadow-[0_1.5px_2px_rgba(0,0,0,0.35)]" />
+                  <span>Liberado</span>
+                </div>
               </div>
             ) : null}
 

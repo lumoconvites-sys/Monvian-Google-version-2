@@ -59,14 +59,14 @@ export const AdminSpots: React.FC = () => {
       }
       setIsRefreshing(true);
       setError(null);
-      const spotsData = await fetchSpotsFromSupabase({ throwOnError: true });
+      const spotsData = await fetchSpotsFromSupabase({ throwOnError: true, includeInactive: true });
       setSpots(spotsData);
     } catch (err: any) {
-      console.error('[AdminSpots] Erro ao carregar pontos do Supabase:', err);
+      console.error('[AdminSpots] Erro ao carregar pontos:', err);
       if (spots.length === 0) {
-        setError(err?.message || 'Falha ao conectar com o Supabase PostgreSQL.');
+        setError(err?.message || 'Falha ao conectar com o Firebase Cloud Firestore.');
       } else {
-        showToast('Aviso: Não foi possível atualizar os pontos com o Supabase.');
+        showToast('Aviso: Não foi possível atualizar os pontos agora.');
       }
     } finally {
       setLoading(false);
@@ -76,7 +76,7 @@ export const AdminSpots: React.FC = () => {
 
   useEffect(() => {
     fetchSpots(spots.length > 0);
-    // Realtime subscription to live Supabase updates
+    // Live subscription to Firestore spot updates
     const unsubscribe = subscribeToSpotsChanges(() => {
       fetchSpots(true);
     });
@@ -101,7 +101,7 @@ export const AdminSpots: React.FC = () => {
       showToast(newStatus ? 'Ponto ativado no mapa.' : 'Ponto desativado no mapa.');
     } catch (err: any) {
       console.error(err);
-      showToast('Erro ao atualizar status do ponto no Supabase.');
+      showToast('Erro ao atualizar status do ponto.');
     }
   };
 
@@ -110,11 +110,11 @@ export const AdminSpots: React.FC = () => {
     try {
       await deleteSpotFromSupabase(spot.id);
       setSpots((prev) => prev.filter((s) => s.id !== spot.id));
-      showToast('Ponto turístico excluído com sucesso do Supabase.');
+      showToast('Ponto turístico excluído com sucesso.');
     } catch (err: any) {
       console.error(err);
       fetchSpots();
-      showToast(err?.message || 'Erro ao excluir ponto no Supabase.');
+      showToast(err?.message || 'Erro ao excluir ponto.');
     }
   };
 
@@ -179,11 +179,11 @@ export const AdminSpots: React.FC = () => {
         <div>
           <div className="flex items-center gap-3">
             <span className="w-2.5 h-2.5 rounded-full bg-[#1668FF] shrink-0 shadow-[0_0_10px_rgba(22,104,255,0.4)]" />
-            <h1 className="text-[28px] sm:text-[34px] font-bold text-[#0D1526] tracking-[-0.03em] leading-tight">
+            <h1 className="text-[28px] sm:text-[34px] font-bold text-[#0D1526] admin-dark:text-white tracking-[-0.03em] leading-tight">
               Pontos Turísticos
             </h1>
           </div>
-          <p className="text-sm text-[#5B6B85] mt-1 sm:pl-[22px]">
+          <p className="text-sm text-[#5B6B85] admin-dark:text-zinc-400 mt-1 sm:pl-[22px]">
             {spots.length} locais cadastrados no banco de dados do Monvian.
           </p>
         </div>
@@ -192,8 +192,8 @@ export const AdminSpots: React.FC = () => {
           <button
             onClick={() => fetchSpots(false)}
             disabled={isRefreshing}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 text-xs sm:text-sm font-bold rounded-xl transition-all cursor-pointer"
-            title="Atualizar lista com Supabase"
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 admin-dark:bg-[#111114] admin-dark:hover:bg-[#18181D] admin-dark:border-white/[0.10] admin-dark:text-zinc-200 text-xs sm:text-sm font-bold rounded-xl transition-all cursor-pointer"
+            title="Atualizar lista do Firebase"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-500' : ''}`} />
             <span className="hidden sm:inline">Sincronizar</span>
@@ -214,13 +214,13 @@ export const AdminSpots: React.FC = () => {
       {/* Search and Filters */}
       <div className="flex flex-col md:flex-row gap-3">
         <div className="flex-1 relative">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-zinc-400 admin-dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Buscar por nome, atrativo ou descrição..."
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:border-blue-500 shadow-xs"
+            className="w-full pl-10 pr-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:placeholder-zinc-500 focus:outline-none focus:border-blue-500 shadow-xs"
           />
         </div>
 
@@ -237,8 +237,8 @@ export const AdminSpots: React.FC = () => {
                 }}
                 className={`h-[36px] px-3.5 rounded-full text-xs whitespace-nowrap transition-all duration-200 ease-out cursor-pointer inline-flex items-center gap-1.5 select-none active:scale-[0.96] ${
                   isSelected
-                    ? 'bg-[#E5E5EA] text-zinc-900 border border-black/[0.06] shadow-[inset_0_1.5px_2.5px_rgba(0,0,0,0.12)] font-semibold'
-                    : 'bg-white text-zinc-700 border border-zinc-200/90 shadow-[0_2px_5px_-1px_rgba(0,0,0,0.07),_0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_3px_8px_-1px_rgba(0,0,0,0.09)]'
+                    ? 'bg-[#E5E5EA] text-zinc-900 border border-black/[0.06] shadow-[inset_0_1.5px_2.5px_rgba(0,0,0,0.12)] admin-dark:bg-[#1668FF] admin-dark:text-white admin-dark:border-[#1668FF] admin-dark:shadow-none font-semibold'
+                    : 'bg-white text-zinc-700 border border-zinc-200/90 shadow-[0_2px_5px_-1px_rgba(0,0,0,0.07),_0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_3px_8px_-1px_rgba(0,0,0,0.09)] admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:shadow-none admin-dark:hover:bg-[#18181D]'
                 }`}
               >
                 {cat.label}
@@ -250,15 +250,15 @@ export const AdminSpots: React.FC = () => {
 
       {/* Spots Grid */}
       {loading && spots.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 bg-white rounded-3xl border border-zinc-200">
-          <RefreshCw className="w-8 h-8 text-blue-600 animate-spin mb-3" />
-          <p className="text-sm font-black text-zinc-600">Carregando catálogo de pontos...</p>
+        <div className="flex flex-col items-center justify-center py-20 bg-white admin-dark:bg-[#111114] rounded-3xl border border-zinc-200 admin-dark:border-white/[0.09]">
+          <RefreshCw className="w-8 h-8 text-blue-600 admin-dark:text-blue-400 animate-spin mb-3" />
+          <p className="text-sm font-black text-zinc-600 admin-dark:text-zinc-300">Carregando catálogo de pontos...</p>
         </div>
       ) : error && spots.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-3xl border border-red-200 p-8">
+        <div className="text-center py-16 bg-white admin-dark:bg-[#111114] rounded-3xl border border-red-200 admin-dark:border-rose-500/30 p-8">
           <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
-          <h3 className="text-base font-black text-zinc-800">Não foi possível carregar os pontos</h3>
-          <p className="text-xs text-zinc-500 mt-1 max-w-sm mx-auto">
+          <h3 className="text-base font-black text-zinc-800 admin-dark:text-white">Não foi possível carregar os pontos</h3>
+          <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 max-w-sm mx-auto">
             {error}
           </p>
           <button
@@ -270,10 +270,10 @@ export const AdminSpots: React.FC = () => {
           </button>
         </div>
       ) : filteredSpots.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-3xl border border-zinc-200 p-8">
-          <Compass className="w-12 h-12 text-zinc-300 mx-auto mb-3" />
-          <h3 className="text-base font-black text-zinc-800">Nenhum ponto turístico encontrado</h3>
-          <p className="text-xs text-zinc-500 mt-1 max-w-sm mx-auto">
+        <div className="text-center py-16 bg-white admin-dark:bg-[#111114] rounded-3xl border border-zinc-200 admin-dark:border-white/[0.09] p-8">
+          <Compass className="w-12 h-12 text-zinc-300 admin-dark:text-zinc-600 mx-auto mb-3" />
+          <h3 className="text-base font-black text-zinc-800 admin-dark:text-white">Nenhum ponto turístico encontrado</h3>
+          <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 max-w-sm mx-auto">
             Tente mudar o termo de busca ou cadastre um novo destino turístico.
           </p>
           <button
@@ -292,10 +292,10 @@ export const AdminSpots: React.FC = () => {
           {filteredSpots.map((spot) => (
             <div
               key={spot.id}
-              className="bg-white rounded-2xl border border-zinc-200/90 shadow-xs hover:shadow-md transition-all overflow-hidden flex flex-col group"
+              className="bg-white admin-dark:bg-[#111114] rounded-2xl border border-zinc-200/90 admin-dark:border-white/[0.09] shadow-xs hover:shadow-md admin-dark:shadow-none admin-dark:hover:border-white/[0.16] transition-all overflow-hidden flex flex-col group"
             >
               {/* Card Image Banner */}
-              <div className="relative h-44 w-full bg-zinc-100 overflow-hidden">
+              <div className="relative h-44 w-full bg-zinc-100 admin-dark:bg-[#18181D] overflow-hidden">
                 <img
                   src={spot.image}
                   alt={spot.name}
@@ -311,7 +311,7 @@ export const AdminSpots: React.FC = () => {
                         VERIFICADO
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-zinc-800 text-[10px] font-black shadow-xs">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-zinc-800 admin-dark:bg-black/75 admin-dark:text-zinc-200 text-[10px] font-black shadow-xs">
                         PADRÃO
                       </span>
                     )}
@@ -355,18 +355,18 @@ export const AdminSpots: React.FC = () => {
               {/* Card Body */}
               <div className="p-4 flex-1 flex flex-col justify-between">
                 <div>
-                  <h3 className="text-base font-black text-zinc-900 group-hover:text-blue-600 transition-colors line-clamp-1">
+                  <h3 className="text-base font-black text-zinc-900 admin-dark:text-white group-hover:text-blue-600 admin-dark:group-hover:text-blue-400 transition-colors line-clamp-1">
                     {spot.name}
                   </h3>
-                  <p className="text-xs text-zinc-500 mt-1 line-clamp-2 leading-relaxed">
+                  <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
                     {spot.description || 'Ponto turístico localizado nas montanhas de Campos do Jordão.'}
                   </p>
                 </div>
 
                 {/* Address & Actions */}
-                <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 text-[11px] text-zinc-400 truncate max-w-[160px]">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-blue-500" />
+                <div className="mt-4 pt-3 border-t border-zinc-100 admin-dark:border-white/[0.08] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 text-[11px] text-zinc-400 admin-dark:text-zinc-400 truncate max-w-[160px]">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 text-blue-500 admin-dark:text-blue-400" />
                     <span className="truncate">{spot.address || 'Campos do Jordão'}</span>
                   </div>
 
@@ -377,7 +377,7 @@ export const AdminSpots: React.FC = () => {
                         setSpotToEdit(spot);
                         setIsModalOpen(true);
                       }}
-                      className="p-1.5 rounded-lg text-zinc-600 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-zinc-600 hover:text-blue-600 hover:bg-blue-50 admin-dark:text-zinc-400 admin-dark:hover:text-blue-400 admin-dark:hover:bg-[#1668FF]/15 transition-colors cursor-pointer"
                       title="Editar Ponto"
                     >
                       <Edit className="w-4 h-4" />
@@ -385,7 +385,7 @@ export const AdminSpots: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleDelete(spot)}
-                      className="p-1.5 rounded-lg text-zinc-600 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg text-zinc-600 hover:text-rose-600 hover:bg-rose-50 admin-dark:text-zinc-400 admin-dark:hover:text-rose-400 admin-dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
                       title="Excluir Ponto"
                     >
                       <Trash2 className="w-4 h-4" />

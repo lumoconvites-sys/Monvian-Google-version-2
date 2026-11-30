@@ -23,14 +23,16 @@ import {
   googleSignIn,
   checkGoogleRedirectResult,
   setCachedAccessToken,
+  getFreshFirebaseIdToken,
   ensureFirebaseEmailSession,
   signOut,
 } from '../lib/firebase';
 import { mapAuthErrorToUserMessage } from '../utils/authErrorMessages';
-import { persistUserToFirestore, syncPermissionsFromDatabase } from '../services/firestoreSync';
+import { persistUserToFirestore, persistUserOnboardingToFirestore, syncPermissionsFromDatabase } from '../services/firestoreSync';
 import { startPreloadResources } from '../utils/preloadItineraries';
 import { CinematicLandingView } from './CinematicLandingView';
 import { PersistentSiteNavbar } from './PersistentSiteNavbar';
+import { OnboardingFlow, type TravelerOnboardingPreferences } from './OnboardingFlow';
 import { useIOSBackEntry, iosNavigationManager } from '../services/iosNavigationManager';
 import { savePersistentSession } from '../utils/persistentAuthStorage';
 
@@ -108,7 +110,7 @@ export function AuthScreen({
   const [authMode, setAuthMode] = useState<'landing' | 'login' | 'register' | 'recover' | 'resetPassword'>(
     () => (detectedResetCode ? 'resetPassword' : initialAuthMode)
   );
-  const [registerStep, setRegisterStep] = useState<1 | 2 | 3 | 4>(1);
+  const [registerStep, setRegisterStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [landingNavTheme, setLandingNavTheme] = useState<'dark' | 'light'>('dark');
   const pendingScrollToRoteirosRef = useRef<boolean>(false);
 
@@ -188,8 +190,10 @@ export function AuthScreen({
   const [avatarBase64, setAvatarBase64] = useState<string | null>(null);
   const [isCompressingAvatar, setIsCompressingAvatar] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const [includeAvatarOnCreate, setIncludeAvatarOnCreate] = useState<boolean>(true);
+  const [onboardingDraft, setOnboardingDraft] = useState<Partial<TravelerOnboardingPreferences> | null>(null);
 
-  // Etapa 3 de Cadastro — Tela de Carregamento Animado com Etapas Reais
+  // Etapa Final de Cadastro — Tela de Carregamento Animado (após responder a última pergunta)
   const [isAccountCreating, setIsAccountCreating] = useState(false);
   const [creationProgress, setCreationProgress] = useState(0);
   const [creationMessage, setCreationMessage] = useState('Criando sua conta…');
@@ -205,8 +209,12 @@ export function AuthScreen({
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [isGoogleAccountPreparing, setIsGoogleAccountPreparing] = useState(false);
+  const [loginPreparingMessage, setLoginPreparingMessage] = useState('Carregando suas informações…');
+  const [loginPreparingAvatar, setLoginPreparingAvatar] = useState<string | null>(null);
+  const [showLoginPreparingAvatar, setShowLoginPreparingAvatar] = useState(false);
   const [error, setError] = useState('');
   const isSubmittingRef = useRef(false);
+  const pendingGoogleRegistrationRef = useRef<{ email: string; uid: string | null } | null>(null);
 
   // Zoom state & touch pinch handlers for Login / Recover screen
   const [loginZoom, setLoginZoom] = useState(1);
@@ -220,6 +228,26 @@ export function AuthScreen({
         navigator.vibrate(10);
       }
     } catch {}
+  };
+
+  const resolveLoginAvatarUrl = (candidate?: string | null): string => {
+    const trimmed = String(candidate || '').trim();
+    return trimmed ? trimmed : '/fotoperfil.png';
+  };
+
+  const playLoginAvatarReveal = async (avatarUrl?: string | null) => {
+    const resolved = resolveLoginAvatarUrl(avatarUrl);
+    setLoginPreparingAvatar(resolved);
+    setLoginPreparingMessage('Carregando suas informações…');
+    setIsGoogleAccountPreparing(true);
+    setShowLoginPreparingAvatar(true);
+    await new Promise<void>((resolve) =>
+      window.setTimeout(resolve, shouldReduceMotion ? 320 : 900)
+    );
+    setShowLoginPreparingAvatar(false);
+    await new Promise<void>((resolve) =>
+      window.setTimeout(resolve, shouldReduceMotion ? 120 : 300)
+    );
   };
 
   useEffect(() => {
@@ -368,7 +396,7 @@ export function AuthScreen({
   // Ensure input is focused and keyboard is active whenever entering or changing registration steps
   useEffect(() => {
     if (authMode !== 'register') return;
-    if (registerStep === 4) {
+    if (registerStep >= 4) {
       blurRegisterInputs();
       return;
     }
@@ -499,6 +527,8 @@ export function AuthScreen({
     setRegisterStep(1);
     setAvatarPreview(null);
     setAvatarBase64(null);
+    setIncludeAvatarOnCreate(true);
+    setOnboardingDraft(null);
     setAuthMode('register');
     focusStepInputSynchronously(1);
   };
@@ -606,10 +636,40 @@ export function AuthScreen({
     setRegisterStep(4);
   };
 
+  const handleStep4Continue = (withAvatar: boolean) => {
+    setError('');
+    const cleanName = name.trim();
+    const cleanEmail = registerEmail.trim().toLowerCase();
+
+    if (cleanName.length < 2) {
+      setRegisterStep(1);
+      focusStepInputSynchronously(1);
+      return;
+    }
+
+    if (!validateEmailFormat(cleanEmail).valid) {
+      setRegisterStep(2);
+      focusStepInputSynchronously(2);
+      return;
+    }
+
+    if (registerPassword.length < 6 || registerPassword !== confirmPassword) {
+      setRegisterStep(3);
+      focusStepInputSynchronously(3);
+      return;
+    }
+
+    blurRegisterInputs();
+    setIncludeAvatarOnCreate(withAvatar);
+    setRegisterStep(5);
+  };
+
   const handleStepBack = () => {
     if (loading || isAccountCreating) return;
     setError('');
-    if (registerStep === 4) {
+    if (registerStep === 5) {
+      setRegisterStep(4);
+    } else if (registerStep === 4) {
       setRegisterStep(3);
       focusStepInputSynchronously(3);
     } else if (registerStep === 3) {
@@ -704,6 +764,7 @@ export function AuthScreen({
 
       const res = await fetch('/api/auth/login', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           email: cleanIdentifier,
@@ -713,14 +774,27 @@ export function AuthScreen({
           firebase_id_token: firebaseIdToken,
         }),
       });
-      const data = await res.json();
+      const rawLoginText = await res.text();
+      let data: any = null;
+      try {
+        data = rawLoginText ? JSON.parse(rawLoginText) : null;
+      } catch {
+        console.error('[Monvian Auth HTTP Diagnostic]', {
+          endpoint: '/api/auth/login',
+          status: res.status,
+          snippet: rawLoginText.slice(0, 200),
+        });
+      }
 
-      if (res.ok && data.success && data.user) {
+      if (res.ok && data?.success && data?.user) {
         // If authenticated via existing DB credentials and Firebase account was not linked yet, enroll silently
         if (!firebaseUid && cleanIdentifier.includes('@')) {
           ensureFirebaseEmailSession(cleanIdentifier, password).catch(() => {});
         }
-        await savePersistentSession(data.token, data.user);
+        await Promise.all([
+          savePersistentSession(data.token, data.user),
+          playLoginAvatarReveal(data.user.avatar_url),
+        ]);
         iosNavigationManager.clearAuthEntries();
         onSuccess(data.token, data.user, false);
       } else {
@@ -733,6 +807,9 @@ export function AuthScreen({
         setError(mapped);
       }
     } catch (err) {
+      setShowLoginPreparingAvatar(false);
+      setLoginPreparingAvatar(null);
+      setIsGoogleAccountPreparing(false);
       setError(mapAuthErrorToUserMessage(err, 'login'));
     } finally {
       setLoading(false);
@@ -812,8 +889,11 @@ export function AuthScreen({
     }
   };
 
-  // 2. Submit Progressive Registration com Criação Imediata e Sem Retornos Indevidos
-  const executeAccountCreation = async (withAvatar: boolean) => {
+  // 2. Submit Progressive Registration ONLY AFTER the user answers the last onboarding question
+  const executeAccountCreation = async (
+    withAvatar: boolean,
+    onboardingPreferences?: TravelerOnboardingPreferences
+  ) => {
     if (isSubmittingRef.current || isAccountCreating) return;
     setError('');
 
@@ -835,6 +915,11 @@ export function AuthScreen({
       return;
     }
 
+    const waitStage = (ms: number) =>
+      new Promise<void>((resolve) =>
+        window.setTimeout(resolve, shouldReduceMotion ? Math.min(120, ms) : ms)
+      );
+
     isSubmittingRef.current = true;
     setIsAccountCreating(true);
 
@@ -842,8 +927,13 @@ export function AuthScreen({
       // 1. “Criando sua conta…” -> tentar vínculo no Firebase Auth sem bloquear o cadastro no backend oficial
       setCreationMessage('Criando sua conta…');
       setCreationProgress(25);
+      const stage1MinDelay = waitStage(520);
 
-      let firebaseUid: string | null = null;
+      let firebaseUid: string | null =
+        pendingGoogleRegistrationRef.current &&
+        pendingGoogleRegistrationRef.current.email === cleanEmail
+          ? pendingGoogleRegistrationRef.current.uid
+          : null;
       let firebaseIdToken: string | null = null;
 
       try {
@@ -852,27 +942,32 @@ export function AuthScreen({
         firebaseIdToken = fbSignUp.idToken;
       } catch (fbErr: any) {
         const fbCode = String(fbErr?.code || '');
-        const fbMsg = String(fbErr?.message || '').toLowerCase();
-        if (
-          fbCode === 'auth/email-already-in-use' ||
-          fbMsg.includes('email-already-in-use') ||
-          fbMsg.includes('already registered')
-        ) {
-          throw new Error('Este e-mail já está cadastrado. Utilize outro endereço de e-mail ou faça login na sua conta.');
-        }
         if (fbCode === 'auth/invalid-email' || fbCode === 'auth/weak-password') {
           throw fbErr;
         }
+        // If Firebase Auth reports email-already-in-use (e.g. user first attempted Google login
+        // with an unregistered email), let /api/auth/register verify the actual database.
       }
+      await stage1MinDelay;
 
-      // 2. “Adicionando suas informações…” -> salvar perfil e criar sessão imediatamente via API
+      // 2. “Adicionando suas informações…” -> salvar perfil + respostas do questionário e criar sessão via API
       setCreationMessage('Adicionando suas informações…');
       setCreationProgress(55);
+      const stage2MinDelay = waitStage(620);
 
       const chosenAvatar = withAvatar && avatarBase64 ? avatarBase64 : undefined;
+      const completedOnboardingPayload: TravelerOnboardingPreferences | undefined =
+        onboardingPreferences
+          ? {
+              ...onboardingPreferences,
+              onboarding_step: 3,
+              onboarding_completed: 1,
+            }
+          : undefined;
 
       const res = await fetch('/api/auth/register', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           firebase_uid: firebaseUid,
@@ -881,23 +976,40 @@ export function AuthScreen({
           email: cleanEmail,
           password: registerPassword,
           avatar_url: chosenAvatar,
+          onboarding: completedOnboardingPayload,
         }),
       });
 
+      const rawRegisterText = await res.text();
       let data: any = null;
       try {
-        data = await res.json();
-      } catch {}
+        data = rawRegisterText ? JSON.parse(rawRegisterText) : null;
+      } catch {
+        console.error('[Monvian Auth HTTP Diagnostic]', {
+          endpoint: '/api/auth/register',
+          status: res.status,
+          snippet: rawRegisterText.slice(0, 200),
+        });
+      }
 
       if (!res.ok || !data?.success || !data?.user || !data?.token) {
+        if (!data?.error) {
+          console.error('[Monvian Auth HTTP Diagnostic]', {
+            endpoint: '/api/auth/register',
+            status: res.status,
+            data,
+          });
+        }
         const errObj = new Error(data?.error || 'Não foi possível concluir o cadastro.');
         (errObj as any).status = res.status;
         throw errObj;
       }
+      await stage2MinDelay;
 
-      // 3. “Preparando seu perfil…” -> salvar sessão persistente e foto localmente/nuvem
+      // 3. “Preparando seu perfil…” -> salvar sessão persistente, preferências e foto localmente/nuvem
       setCreationMessage('Preparando seu perfil…');
       setCreationProgress(85);
+      const stage3MinDelay = waitStage(480);
 
       const userObj = data.user;
       const finalAvatar = chosenAvatar || userObj.avatar_url || '/fotoperfil.png';
@@ -912,22 +1024,48 @@ export function AuthScreen({
         } catch {}
       }
 
-      const finalUserPayload = { ...userObj, avatar_url: finalAvatar };
+      const finalUserPayload = {
+        ...userObj,
+        ...(completedOnboardingPayload || {}),
+        avatar_url: finalAvatar,
+        onboarding_completed: completedOnboardingPayload ? 1 : (userObj.onboarding_completed ?? 0),
+        onboarding_step: completedOnboardingPayload ? 3 : (userObj.onboarding_step ?? 1),
+      };
+
+      try {
+        if (cleanEmail && completedOnboardingPayload) {
+          localStorage.setItem(
+            `monvian_onboarding_prefs_${cleanEmail}`,
+            JSON.stringify(completedOnboardingPayload)
+          );
+          localStorage.removeItem(`monvian_smart_onboarding_pending_${cleanEmail}`);
+          localStorage.setItem(`monvian_first_welcome_pending_${cleanEmail}`, '1');
+          localStorage.removeItem(`monvian_first_welcome_seen_${cleanEmail}`);
+          localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
+          localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
+        }
+      } catch {}
 
       await savePersistentSession(data.token, finalUserPayload);
 
       // Persistir no Firestore e pré-carregar recursos em segundo plano sem travar a entrada do usuário
       persistUserToFirestore({
-        ...userObj,
+        ...finalUserPayload,
         name: cleanName,
         email: cleanEmail,
         avatar_url: finalAvatar,
         auth_id: userObj.auth_id || firebaseUid,
         firebase_uid: firebaseUid,
         role: userObj.role || 'user',
-        onboarding_completed: userObj.onboarding_completed ?? 0,
-        onboarding_step: userObj.onboarding_step ?? 1,
       }).catch(() => {});
+
+      if (completedOnboardingPayload) {
+        persistUserOnboardingToFirestore({
+          user_id: userObj?.id ? String(userObj.id) : '',
+          user_email: cleanEmail,
+          ...completedOnboardingPayload,
+        }).catch(() => {});
+      }
 
       void startPreloadResources();
 
@@ -936,9 +1074,12 @@ export function AuthScreen({
         sessionStorage.removeItem('monvian_signup_draft_email');
       } catch {}
 
-      // 4. “Quase tudo pronto…” -> concluir imediatamente
+      await stage3MinDelay;
+
+      // 4. “Quase tudo pronto…” -> concluir e entregar diretamente para a tela Bem-vindo (sem flash intermediário)
       setCreationMessage('Quase tudo pronto…');
       setCreationProgress(100);
+      await waitStage(360);
 
       iosNavigationManager.clearAuthEntries();
       onSuccess(data.token, finalUserPayload, true);
@@ -961,11 +1102,14 @@ export function AuthScreen({
         errCode === 'auth/invalid-email' ||
         status === 409 ||
         lowerMsg.includes('já possui uma conta') ||
+        lowerMsg.includes('já está cadastrado') ||
         lowerMsg.includes('e-mail válido')
       ) {
         setRegisterStep(2);
       } else if (errCode === 'auth/weak-password' || lowerMsg.includes('caracteres')) {
         setRegisterStep(3);
+      } else {
+        setRegisterStep(4);
       }
     }
   };
@@ -975,26 +1119,110 @@ export function AuthScreen({
     accessToken?: string | null,
     idToken?: string
   ) => {
+    setLoginPreparingMessage('Carregando suas informações…');
+    const providerPhoto =
+      gUser?.photoURL ||
+      (Array.isArray(gUser?.providerData)
+        ? gUser.providerData.find((p: any) => p?.photoURL)?.photoURL
+        : null);
+    setLoginPreparingAvatar(providerPhoto ? String(providerPhoto) : null);
+    setShowLoginPreparingAvatar(false);
     setIsGoogleAccountPreparing(true);
     setCachedAccessToken(accessToken || null);
 
+    let resolvedIdToken = idToken || '';
+    if (!resolvedIdToken && typeof gUser?.getIdToken === 'function') {
+      try {
+        resolvedIdToken = await gUser.getIdToken();
+      } catch {}
+    }
+    if (!resolvedIdToken) {
+      resolvedIdToken = (await getFreshFirebaseIdToken(true)) || '';
+    }
+
+    const resolvedEmail = String(
+      gUser?.email ||
+        (Array.isArray(gUser?.providerData)
+          ? gUser.providerData.find((p: any) => p?.email)?.email
+          : '') ||
+        ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const resolvedDisplayName =
+      gUser?.displayName ||
+      (Array.isArray(gUser?.providerData)
+        ? gUser.providerData.find((p: any) => p?.displayName)?.displayName
+        : '') ||
+      (resolvedEmail ? resolvedEmail.split('@')[0] : 'Usuário');
+
     const res = await fetch('/api/auth/google', {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: gUser.email,
-        name: gUser.displayName || (gUser.email ? gUser.email.split('@')[0] : 'Usuário'),
-        avatar_url: gUser.photoURL || undefined,
-        google_uid: gUser.uid || undefined,
-        idToken: idToken || undefined,
+        email: resolvedEmail || gUser?.email,
+        name: resolvedDisplayName,
+        avatar_url: providerPhoto || undefined,
+        google_uid: gUser?.uid || undefined,
+        idToken: resolvedIdToken || undefined,
       }),
     });
 
+    const rawGoogleText = await res.text();
     let data: any = null;
     try {
-      data = await res.json();
+      data = rawGoogleText ? JSON.parse(rawGoogleText) : null;
     } catch {
+      console.error('[Monvian Auth HTTP Diagnostic]', {
+        endpoint: '/api/auth/google',
+        status: res.status,
+        snippet: rawGoogleText.slice(0, 200),
+      });
       throw new Error('Resposta inválida do servidor ao autenticar sua conta.');
+    }
+
+    if (
+      data?.requiresRegistration ||
+      data?.code === 'ACCOUNT_NOT_REGISTERED' ||
+      (res.status === 404 && data?.registered === false)
+    ) {
+      const attemptedEmail = String(data?.email || gUser?.email || '')
+        .trim()
+        .toLowerCase();
+
+      pendingGoogleRegistrationRef.current = {
+        email: attemptedEmail,
+        uid: gUser?.uid || data?.google_uid || null,
+      };
+
+      if (auth.currentUser) {
+        signOut(auth).catch(() => {});
+      }
+
+      setShowLoginPreparingAvatar(false);
+      setLoginPreparingAvatar(null);
+      setIsGoogleAccountPreparing(false);
+      setGoogleLoading(false);
+      setError('');
+      setRecoverSent(false);
+      setLoginZoom(1);
+
+      if (attemptedEmail) {
+        setRegisterEmail(attemptedEmail);
+        setEmailTouched(false);
+        try {
+          sessionStorage.setItem('monvian_signup_draft_email', attemptedEmail);
+        } catch {}
+      }
+
+      setAvatarPreview(null);
+      setAvatarBase64(null);
+      setRegisterStep(1);
+      setAuthMode('register');
+      focusStepInputSynchronously(1);
+      return;
     }
 
     if (!res.ok || !data?.success || !data?.token || !data?.user) {
@@ -1007,6 +1235,7 @@ export function AuthScreen({
 
     const [meResult] = await Promise.allSettled([
       fetch('/api/auth/me', {
+        credentials: 'include',
         headers: {
           Authorization: `Bearer ${token}`,
           ...(cleanEmail ? { 'x-user-email': cleanEmail } : {}),
@@ -1047,7 +1276,10 @@ export function AuthScreen({
       onboarding_step: verifiedUser.onboarding_step ?? 1,
     }).catch(() => {});
 
-    await savePersistentSession(token, verifiedUser);
+    await Promise.all([
+      savePersistentSession(token, verifiedUser),
+      playLoginAvatarReveal(verifiedUser?.avatar_url || gUser?.photoURL),
+    ]);
     iosNavigationManager.clearAuthEntries();
 
     onSuccess(token, verifiedUser, isNewAccount);
@@ -1082,6 +1314,8 @@ export function AuthScreen({
             redirectResult.idToken
           );
         } else if (hadPendingRedirect) {
+          setShowLoginPreparingAvatar(false);
+          setLoginPreparingAvatar(null);
           setIsGoogleAccountPreparing(false);
           setGoogleLoading(false);
         }
@@ -1091,6 +1325,8 @@ export function AuthScreen({
           sessionStorage.removeItem('monvian_google_redirect_pending');
         } catch {}
         if (!active) return;
+        setShowLoginPreparingAvatar(false);
+        setLoginPreparingAvatar(null);
         setIsGoogleAccountPreparing(false);
         setGoogleLoading(false);
         setAuthMode('login');
@@ -1123,6 +1359,8 @@ export function AuthScreen({
         authResult.idToken
       );
     } catch (err: any) {
+      setShowLoginPreparingAvatar(false);
+      setLoginPreparingAvatar(null);
       setIsGoogleAccountPreparing(false);
       setGoogleLoading(false);
       setError(mapAuthErrorToUserMessage(err, 'google'));
@@ -1761,7 +1999,7 @@ export function AuthScreen({
               {/* Opção de pular "Fazer isso depois" */}
               <button
                 type="button"
-                onClick={() => executeAccountCreation(false)}
+                onClick={() => handleStep4Continue(false)}
                 disabled={isCompressingAvatar}
                 className={`mt-4 sm:mt-5 text-[14.5px] sm:text-[15px] font-medium active:opacity-70 transition-colors cursor-pointer select-none bg-transparent border-0 p-1 ${
                   isDark ? 'text-[#A1A1AA] hover:text-[#FFFFFF]' : 'text-[#8A8D95] hover:text-[#000000]'
@@ -1854,7 +2092,7 @@ export function AuthScreen({
               id="btn-register-step4-continue"
               type="button"
               whileTap={{ scale: 0.985 }}
-              onClick={() => executeAccountCreation(true)}
+              onClick={() => handleStep4Continue(true)}
               disabled={isCompressingAvatar}
               className={`w-full h-[54px] sm:h-[56px] min-h-[54px] rounded-full text-[16px] font-semibold flex items-center justify-center transition-all cursor-pointer shadow-none border-0 select-none disabled:opacity-50 ${
                 isDark
@@ -1869,8 +2107,30 @@ export function AuthScreen({
       </div>
 
       {/* =========================================================================
-          TERCEIRA ETAPA — CRIAÇÃO DA CONTA E CARREGAMENTO ANIMADO
-          Identidade Monvian (Logo oficial, respiração suave, indicador real das 5 etapas)
+          ETAPA 5 — PERGUNTAS DE PERSONALIZAÇÃO ANTES DA CRIAÇÃO DA CONTA
+          A conta só é criada após responder a última pergunta ("O que você gosta de descobrir?").
+         ========================================================================= */}
+      <AnimatePresence>
+        {authMode === 'register' && registerStep === 5 && (
+          <OnboardingFlow
+            key="pre-register-onboarding-questions"
+            mode="pre-register"
+            user={{ name: name.trim(), email: registerEmail.trim().toLowerCase() }}
+            theme={theme}
+            initialStep={1}
+            initialPreferences={onboardingDraft}
+            onExitBack={() => setRegisterStep(4)}
+            onComplete={(_, prefs) => {
+              setOnboardingDraft(prefs || null);
+              void executeAccountCreation(includeAvatarOnCreate, prefs);
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* =========================================================================
+          ETAPA FINAL — CRIAÇÃO DA CONTA E CARREGAMENTO ANIMADO
+          Identidade Monvian (Logo oficial, respiração suave, indicador real das etapas)
          ========================================================================= */}
       <AnimatePresence>
         {isAccountCreating && (
@@ -1881,7 +2141,7 @@ export function AuthScreen({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-            className={`fixed inset-0 z-[200] flex flex-col items-center justify-center px-6 pointer-events-auto transition-colors duration-200 ${
+            className={`fixed inset-0 z-[300] flex flex-col items-center justify-center px-6 pointer-events-auto transition-colors duration-200 ${
               isDark ? 'bg-[#000000] text-[#FFFFFF]' : 'bg-[#FFFFFF] text-[#080808]'
             }`}
             style={{
@@ -1921,6 +2181,48 @@ export function AuthScreen({
                   className="h-full w-auto max-w-[210px] object-contain select-none pointer-events-none"
                 />
               </motion.div>
+
+              {/* Foto de perfil pequena animada durante a etapa de informações */}
+              <div className="h-12 mb-3 flex items-center justify-center">
+                <AnimatePresence>
+                  {creationMessage === 'Adicionando suas informações…' && (
+                    <motion.div
+                      key="signup-info-avatar"
+                      initial={
+                        shouldReduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, scale: 0.68, y: 8, filter: 'blur(4px)' }
+                      }
+                      animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                      exit={
+                        shouldReduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, scale: 0.74, y: -6, filter: 'blur(4px)' }
+                      }
+                      transition={{
+                        duration: shouldReduceMotion ? 0.16 : 0.34,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      className={`w-11 h-11 rounded-full overflow-hidden shrink-0 ${
+                        isDark
+                          ? 'ring-1 ring-white/20 bg-[#171717] shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
+                          : 'ring-1 ring-black/10 bg-[#F2F2F2] shadow-[0_6px_18px_rgba(0,0,0,0.12)]'
+                      }`}
+                    >
+                      <img
+                        src={resolveLoginAvatarUrl(avatarPreview)}
+                        alt=""
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = '/fotoperfil.png';
+                        }}
+                        className="w-full h-full object-cover select-none pointer-events-none"
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
 
               {/* Indicador circular de carregamento animado */}
               <div
@@ -2532,6 +2834,48 @@ export function AuthScreen({
               />
             </motion.div>
 
+            {/* Foto de perfil pequena da conta com entrada e saída suaves */}
+            <div className="h-12 mb-3.5 flex items-center justify-center">
+              <AnimatePresence>
+                {showLoginPreparingAvatar && loginPreparingAvatar && (
+                  <motion.div
+                    key="login-preparing-user-avatar"
+                    initial={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, scale: 0.65, y: 8, filter: 'blur(5px)' }
+                    }
+                    animate={{ opacity: 1, scale: 1, y: 0, filter: 'blur(0px)' }}
+                    exit={
+                      shouldReduceMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, scale: 0.72, y: -6, filter: 'blur(5px)' }
+                    }
+                    transition={{
+                      duration: shouldReduceMotion ? 0.15 : 0.34,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className={`w-11 h-11 rounded-full overflow-hidden shrink-0 ${
+                      isDark
+                        ? 'ring-1 ring-white/20 bg-[#171717] shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
+                        : 'ring-1 ring-black/10 bg-[#F2F2F2] shadow-[0_6px_18px_rgba(0,0,0,0.12)]'
+                    }`}
+                  >
+                    <img
+                      src={loginPreparingAvatar}
+                      alt=""
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = '/fotoperfil.png';
+                      }}
+                      className="w-full h-full object-cover select-none pointer-events-none"
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
             {/* Indicador Circular de Carregamento (Loading Spinner) */}
             <div className="relative w-6 h-6 flex items-center justify-center">
               <motion.svg
@@ -2567,6 +2911,7 @@ export function AuthScreen({
 
             {/* Mensagem de Carregamento */}
             <motion.p
+              key={loginPreparingMessage}
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.28, delay: 0.04, ease: [0.22, 1, 0.36, 1] }}
@@ -2578,7 +2923,7 @@ export function AuthScreen({
                   "'SF Pro Text', -apple-system, BlinkMacSystemFont, sans-serif",
               }}
             >
-              Conectando sua conta…
+              {loginPreparingMessage}
             </motion.p>
           </motion.div>
         )}

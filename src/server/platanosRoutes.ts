@@ -3,8 +3,20 @@ import Stripe from 'stripe';
 import type Database from 'better-sqlite3';
 import crypto from 'crypto';
 import { firestore, isPrimaryAdmin } from '../services/firestoreSync.ts';
-import { supabase } from '../services/supabaseClient.ts';
 import { doc, setDoc } from 'firebase/firestore';
+import {
+  processStripeDashboardWebhookEvent,
+  upsertCanonicalStripeTransaction,
+  refreshStripeBalanceCache,
+  broadcastDashboardUpdate,
+} from './stripeDashboardService.ts';
+import {
+  createStripeClientSafe,
+  isValidStripeSecretKey,
+  resolveStripeSecretKeyFromEnv,
+  resolveStripeWebhookSecretFromEnv,
+  sanitizeStripeCredential,
+} from './stripeEnv.ts';
 
 export interface PlatanoPackageRow {
   id: string;
@@ -353,20 +365,6 @@ async function syncWalletToFirestore(db: Database.Database, userId: number, user
       },
       { merge: true }
     );
-  } catch {}
-
-  try {
-    if (supabase && snap) {
-      const keyEmail = (snap.userEmail || userEmail || `uid_${userId}`).trim().toLowerCase();
-      await supabase.from('system_settings').upsert(
-        {
-          key: `platanos_wallet_${keyEmail}`,
-          value: JSON.stringify(snap),
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'key' }
-      );
-    }
   } catch {}
 }
 
@@ -858,110 +856,36 @@ export function registerPlatanosRoutes(
     return false;
   }
   function getStripeKey(): string {
-    const envKey = (process.env.STRIPE_SECRET_KEY || '').trim();
-    if (envKey) return envKey;
+    const envResolved = resolveStripeSecretKeyFromEnv();
+    if (envResolved.key) return envResolved.key;
     try {
       const row = db
         .prepare("SELECT value FROM system_settings WHERE key = 'stripe_secret_key'")
         .get() as { value?: string } | undefined;
-      if (row?.value && row.value.trim()) return row.value.trim();
+      const localKey = sanitizeStripeCredential(row?.value);
+      if (isValidStripeSecretKey(localKey)) return localKey;
     } catch {}
     return '';
   }
 
   function getStripeClient(): Stripe | null {
-    const key = getStripeKey();
-    if (!key) return null;
-    return new Stripe(key);
+    return createStripeClientSafe(getStripeKey());
   }
 
   async function getStripeClientAsync(): Promise<Stripe | null> {
-    const syncClient = getStripeClient();
-    if (syncClient) return syncClient;
-    try {
-      if (supabase) {
-        const { data } = await supabase
-          .from('system_settings')
-          .select('value')
-          .eq('key', 'stripe_secret_key')
-          .maybeSingle();
-        const remoteKey = (data?.value || '').trim();
-        if (remoteKey) {
-          try {
-            db.prepare(
-              "INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('stripe_secret_key', ?, CURRENT_TIMESTAMP)"
-            ).run(remoteKey);
-          } catch {}
-          return new Stripe(remoteKey);
-        }
-      }
-    } catch {}
-    return null;
+    return getStripeClient();
   }
 
-  async function resolvePlatanosUser(req: express.Request, allowGuestProvision = false): Promise<any | null> {
+  async function resolvePlatanosUser(req: express.Request, _allowGuestProvision = false): Promise<any | null> {
+    // Strictly authenticate caller via verified token/session — never trust unauthenticated email headers or body spoofing.
     const authUser = await getAuthUser(req);
     if (authUser && authUser.id) {
       return authUser;
     }
-
-    const rawCandidate = String(
-      req.headers['x-user-email'] ||
-        req.body?.userEmail ||
-        req.body?.email ||
-        req.body?.username ||
-        req.query?.email ||
-        ''
-    )
-      .trim()
-      .toLowerCase();
-
-    if (rawCandidate) {
-      const existing = db
-        .prepare(
-          'SELECT * FROM users WHERE LOWER(email) = ? OR LOWER(whatsapp) = ? OR LOWER(username) = ?'
-        )
-        .get(rawCandidate, rawCandidate, rawCandidate.replace(/^@+/, '')) as any;
-      if (existing) return existing;
-
-      const emailVal = rawCandidate.includes('@') ? rawCandidate : `${rawCandidate.replace(/[^a-z0-9_]/g, '')}@monvian.com`;
-      const unameVal = rawCandidate.split('@')[0].replace(/[^a-z0-9_]/g, '') || 'explorador';
-      const roleVal = isPrimaryAdmin(emailVal) ? 'admin' : 'user';
-      try {
-        const info = db
-          .prepare(
-            `INSERT INTO users (name, username, email, whatsapp, password_hash, role)
-             VALUES (?, ?, ?, ?, 'platanos_auto', ?)`
-          )
-          .run(unameVal, `${unameVal}_${Date.now().toString().slice(-4)}`, emailVal, emailVal, roleVal);
-        const created = db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid) as any;
-        if (created) return created;
-      } catch {
-        const retry = db
-          .prepare('SELECT * FROM users WHERE LOWER(email) = ?')
-          .get(emailVal) as any;
-        if (retry) return retry;
-      }
-    }
-
-    if (allowGuestProvision) {
-      const firstUser = db.prepare('SELECT * FROM users ORDER BY id ASC LIMIT 1').get() as any;
-      if (firstUser) return firstUser;
-      try {
-        const info = db
-          .prepare(
-            `INSERT INTO users (name, username, email, whatsapp, password_hash, role)
-             VALUES ('Explorador Monvian', 'explorador', 'explorador@monvian.com', 'explorador@monvian.com', 'guest', 'user')`
-          )
-          .run();
-        return db.prepare('SELECT * FROM users WHERE id = ?').get(info.lastInsertRowid) as any;
-      } catch {}
-    }
-
     return null;
   }
 
-  const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
+  const stripeWebhookSecret = resolveStripeWebhookSecretFromEnv().secret;
 
   // 1. Public list of closed Plátanos packages and itinerary prices
   app.get('/api/platanos/packages', (_req, res) => {
@@ -1141,21 +1065,24 @@ export function registerPlatanosRoutes(
     const rawBody = req.rawBody;
 
     let event: Stripe.Event;
+    const stripeClient = await getStripeClientAsync();
     try {
-      const stripeClient = getStripeClient();
-      if (stripeWebhookSecret) {
-        if (!sig || !rawBody) {
-          res.status(400).json({ error: 'Assinatura do webhook ausente.' });
-          return;
-        }
-        if (stripeClient) {
-          event = stripeClient.webhooks.constructEvent(rawBody, sig, stripeWebhookSecret);
-        } else {
-          const tempStripe = new Stripe('sk_test_webhook_verifier');
-          event = tempStripe.webhooks.constructEvent(rawBody, sig, stripeWebhookSecret);
-        }
+      const activeWebhookSecret = resolveStripeWebhookSecretFromEnv().secret || stripeWebhookSecret;
+      if (!activeWebhookSecret) {
+        res.status(503).json({
+          error: 'Webhook Stripe não configurado (STRIPE_WEBHOOK_SECRET ausente no servidor).',
+        });
+        return;
+      }
+      if (!sig || !rawBody) {
+        res.status(400).json({ error: 'Assinatura do webhook ausente.' });
+        return;
+      }
+      if (stripeClient) {
+        event = stripeClient.webhooks.constructEvent(rawBody, sig, activeWebhookSecret);
       } else {
-        event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+        const tempStripe = new Stripe('sk_test_webhook_verifier');
+        event = tempStripe.webhooks.constructEvent(rawBody, sig, activeWebhookSecret);
       }
     } catch (err: any) {
       console.error('[Plátanos Webhook] Falha na validação de assinatura:', err.message);
@@ -1165,6 +1092,11 @@ export function registerPlatanosRoutes(
 
     try {
       const result = handlePlatanosStripeWebhookEvent(db, event);
+      try {
+        await processStripeDashboardWebhookEvent(db, event, stripeClient);
+      } catch (dashErr: any) {
+        console.warn('[Plátanos Webhook] Aviso ao atualizar dashboard financeiro:', dashErr?.message);
+      }
       res.json({ received: true, ...result });
     } catch (err: any) {
       console.error('[Plátanos Webhook] Erro ao processar evento:', err);
@@ -1214,6 +1146,33 @@ export function registerPlatanosRoutes(
             packageId: session.metadata?.packageId || existingOrder?.package_id,
             amountTotalCents: session.amount_total ?? undefined,
           });
+          try {
+            upsertCanonicalStripeTransaction(db, {
+              stripePaymentIntentId:
+                typeof session.payment_intent === 'string' ? session.payment_intent : null,
+              stripeSessionId: session.id,
+              customerEmail:
+                session.metadata?.userEmail ||
+                session.customer_details?.email ||
+                existingOrder?.user_email ||
+                null,
+              productName: session.metadata?.platanosAmount
+                ? `Recarga ${session.metadata.platanosAmount} Plátanos`
+                : 'Recarga de Plátanos',
+              productType: 'platanos_topup',
+              packageId: session.metadata?.packageId || existingOrder?.package_id || null,
+              platanosAmount: Number(creditRes.creditedAmount || session.metadata?.platanosAmount || 0),
+              grossAmountCents: session.amount_total ?? 0,
+              currency: session.currency || 'brl',
+              paymentStatus: 'succeeded',
+              source: 'platanos_verify',
+              livemode: session.livemode,
+              metadata: session.metadata || undefined,
+              purchasedAt: new Date((session.created || Math.floor(Date.now() / 1000)) * 1000).toISOString(),
+            });
+            refreshStripeBalanceCache(db, stripeClient).catch(() => {});
+            broadcastDashboardUpdate('platanos_verify_session', 'checkout.session.completed');
+          } catch {}
           const wallet = getUserWalletSnapshot(db, creditRes.userId, existingOrder?.user_email || '');
           res.json({
             success: true,
@@ -1313,6 +1272,10 @@ export function registerPlatanosRoutes(
         itineraryId,
         itineraryTitleFallback: itineraryTitle,
       });
+
+      if (result.success && !result.alreadyUnlocked) {
+        broadcastDashboardUpdate('itinerary_unlocked', 'itinerary_sale');
+      }
 
       const wallet = getUserWalletSnapshot(db, Number(user.id), user.email || user.whatsapp || '');
 

@@ -1,7 +1,13 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Spot } from '../types';
 import { CAMPOS_SPOTS } from '../data/spots';
 import { getSpotImage } from '../utils/spotImages';
+import { getFreshAdminAuthHeaders } from '../utils/adminAuthHeaders';
+import {
+  fetchCloudSpots,
+  persistSpotToFirestore,
+  deleteSpotFromFirestore,
+  subscribeToSpotsInFirestore,
+} from './firestoreSync';
 
 export interface GeoBounds {
   minLat: number;
@@ -127,11 +133,18 @@ export function normalizeSpotRecord(row: any): Spot {
     rating: Number(row.rating ?? 4.8),
     reviewCount: Number(row.review_count ?? row.reviewCount ?? 100),
     review_count: Number(row.review_count ?? row.reviewCount ?? 100),
-    hours: row.hours || '09:00 às 18:00',
+    hours: typeof row.hours === 'string' ? row.hours.trim() : '',
     address: row.address || 'Campos do Jordão, SP',
-    priceRange: row.price_range || row.priceRange || '$$',
-    price_range: row.price_range || row.priceRange || '$$',
-    price: row.price || 'Entrada Franca',
+    priceRange: (row.price_range || row.priceRange || '').trim(),
+    price_range: (row.price_range || row.priceRange || '').trim(),
+    price:
+      typeof row.price === 'string' && row.price.trim()
+        ? row.price.trim()
+        : typeof row.price_range === 'string' &&
+            row.price_range.trim() &&
+            !/^\${1,4}$/.test(row.price_range.trim())
+          ? row.price_range.trim()
+          : '',
     visitorsToday: Number(row.visitors_today ?? row.visitorsToday ?? 120),
     badge:
       row.badge ||
@@ -175,11 +188,23 @@ export function normalizeSpotRecord(row: any): Spot {
  * Loads spots directly from Supabase PostgreSQL (the primary source of truth).
  * Falls back safely to cached spots or initial spots if offline or unconfigured.
  */
-export async function fetchSpotsFromSupabase(options?: { throwOnError?: boolean }): Promise<Spot[]> {
-  // Primary 1: Same-origin backend API (/api/spots) which merges Supabase + live SQLite ratings & reviews
+export async function fetchSpotsFromSupabase(options?: {
+  throwOnError?: boolean;
+  includeInactive?: boolean;
+}): Promise<Spot[]> {
+  const includeInactive = Boolean(options?.includeInactive);
+
+  // Primary 1: Same-origin backend API (/api/admin/spots for admin panel, /api/spots for map)
   try {
     if (typeof window !== 'undefined') {
-      const res = await fetch('/api/spots');
+      const endpoint = includeInactive
+        ? `/api/admin/spots?_t=${Date.now()}`
+        : `/api/spots?_t=${Date.now()}`;
+      const headers = includeInactive ? await getFreshAdminAuthHeaders() : undefined;
+      const res = await fetch(endpoint, {
+        cache: 'no-store',
+        ...(headers ? { headers } : {}),
+      });
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json?.spots) && json.spots.length > 0) {
@@ -193,47 +218,37 @@ export async function fetchSpotsFromSupabase(options?: { throwOnError?: boolean 
     }
   } catch {}
 
-  // Primary 2: Direct Supabase query fallback
+  // Primary 2: Direct Cloud Firestore read (Firebase-first primary database)
   try {
-    if (isSupabaseConfigured && supabase) {
-      let timer: any = null;
-      const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => {
-        timer = setTimeout(() => {
-          resolve({ data: null, error: { message: 'Tempo limite ao consultar Supabase (3.5s)' } });
-        }, 3500);
-      });
-
-      const queryPromise = Promise.resolve(
-        supabase
-          .from('spots')
-          .select('*')
-          .order('name', { ascending: true })
-      ).catch((queryErr: any) => ({
-        data: null,
-        error: { message: queryErr?.message || 'Erro de conexão' },
-      }));
-
-      const { data, error } = await Promise.race([
-        queryPromise.then((res) => {
-          if (timer) clearTimeout(timer);
-          return res;
-        }),
-        timeoutPromise,
-      ]);
-
-      if (timer) clearTimeout(timer);
-
-      if (!error && Array.isArray(data) && data.length > 0) {
-        const normalized = data.map(normalizeSpotRecord);
+    const cloudSpots = await fetchCloudSpots();
+    if (Array.isArray(cloudSpots) && cloudSpots.length > 0) {
+      const byId = new Map<string, Spot>();
+      for (const base of CAMPOS_SPOTS) {
+        const norm = normalizeSpotRecord(base);
+        byId.set(norm.id, norm);
+      }
+      for (const raw of cloudSpots) {
+        if (!raw?.id) continue;
+        if (raw.is_deleted === 1 || raw.isDeleted === true) {
+          byId.delete(String(raw.id));
+          continue;
+        }
+        const merged = normalizeSpotRecord({ ...(byId.get(String(raw.id)) || {}), ...raw });
+        byId.set(merged.id, merged);
+      }
+      const list = Array.from(byId.values())
+        .filter((s) => includeInactive || s.isActive !== false)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      if (list.length > 0) {
         try {
-          localStorage.setItem('monvian_cached_spots', JSON.stringify(normalized));
+          localStorage.setItem('monvian_cached_spots', JSON.stringify(list));
         } catch {}
-        return normalized;
+        return list;
       }
     }
   } catch {}
 
-  // Fallback 2: Local cache in browser
+  // Fallback 4: Local cache in browser
   try {
     const cached = localStorage.getItem('monvian_cached_spots');
     if (cached) {
@@ -244,7 +259,7 @@ export async function fetchSpotsFromSupabase(options?: { throwOnError?: boolean 
     }
   } catch {}
 
-  // Fallback 3: Bundled CAMPOS_SPOTS
+  // Fallback 5: Bundled CAMPOS_SPOTS
   return CAMPOS_SPOTS.map(normalizeSpotRecord);
 }
 
@@ -323,30 +338,18 @@ export async function fetchSpotsInViewport(
     throw new DOMException('Viewport spots request aborted', 'AbortError');
   }
 
-  // Primary 2: Direct Supabase geographic range query fallback
+  // Primary 2: Direct Cloud Firestore bounding-box filter
   try {
-    if (isSupabaseConfigured && supabase) {
-      let query: any = supabase
-        .from('spots')
-        .select('*')
-        .eq('is_active', 1)
-        .gte('lat', queryBounds.minLat)
-        .lte('lat', queryBounds.maxLat)
-        .gte('lng', queryBounds.minLng)
-        .lte('lng', queryBounds.maxLng);
-
-      if (signal && typeof query.abortSignal === 'function') {
-        query = query.abortSignal(signal);
-      }
-
-      const { data, error } = await query;
-      if (signal?.aborted) {
-        throw new DOMException('Viewport spots request aborted', 'AbortError');
-      }
-      if (!error && Array.isArray(data)) {
-        const normalized = data.map(normalizeSpotRecord);
-        return storeRegion(normalized);
-      }
+    const cloudSpots = await fetchCloudSpots();
+    if (signal?.aborted) {
+      throw new DOMException('Viewport spots request aborted', 'AbortError');
+    }
+    if (Array.isArray(cloudSpots) && cloudSpots.length > 0) {
+      const normalized = cloudSpots
+        .filter((s: any) => s.is_deleted !== 1 && s.is_active !== 0)
+        .map(normalizeSpotRecord)
+        .filter((s: Spot) => isPointInBounds(Number(s.lat), Number(s.lng), queryBounds));
+      return storeRegion(normalized);
     }
   } catch (err: any) {
     if (err?.name === 'AbortError' || signal?.aborted) {
@@ -428,10 +431,12 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
     tourist_tip: spotData.tourist_tip || spotData.touristTip || '',
     rating: Number(spotData.rating ?? 4.8),
     review_count: Number(spotData.review_count ?? spotData.reviewCount ?? 120),
-    hours: spotData.hours || '09:00 às 18:00',
+    hours: typeof spotData.hours === 'string' ? spotData.hours.trim() : '',
     address: spotData.address || 'Campos do Jordão, SP',
-    price_range: spotData.price_range || spotData.priceRange || '$$',
-    price: spotData.price || 'Entrada Franca',
+    price_range: String(
+      spotData.price_range || spotData.priceRange || spotData.price || ''
+    ).trim(),
+    price: typeof spotData.price === 'string' ? spotData.price.trim() : '',
     maps_url: spotData.maps_url || spotData.mapsUrl || '',
     is_active: spotData.is_active !== undefined ? Number(spotData.is_active) : spotData.isActive === false ? 0 : 1,
     is_verified: spotData.is_verified !== undefined ? Number(spotData.is_verified) : spotData.isVerified === false ? 0 : 1,
@@ -450,54 +455,57 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
   };
 
   let savedRecord: any = fullPayload;
+  let apiSucceeded = false;
+  let sbSucceeded = false;
+  let fsSucceeded = false;
+  let apiAuthOrValidationError: string | null = null;
 
-  // 1. Sync with local backend SQLite (/api/admin/spots) first so local DB is immediately authoritative
+  // 1. Sync with backend API (/api/admin/spots -> SQLite + Supabase + Cloud Firestore)
   try {
-    const token = localStorage.getItem('monvian_token');
-    const endpoint = isEdit ? `/api/admin/spots/${spotId}` : '/api/admin/spots';
+    const authHeaders = await getFreshAdminAuthHeaders();
+    const endpoint = isEdit ? `/api/admin/spots/${encodeURIComponent(spotId)}` : '/api/admin/spots';
     const method = isEdit ? 'PUT' : 'POST';
     const apiRes = await fetch(endpoint, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authHeaders,
       },
       body: JSON.stringify(fullPayload),
     });
-    if (apiRes.ok) {
-      const apiJson = await apiRes.json();
+    const apiJson = await apiRes.json().catch(() => null);
+    if (apiRes.ok && apiJson?.success) {
+      apiSucceeded = true;
       if (apiJson?.spot) {
         savedRecord = { ...fullPayload, ...apiJson.spot };
       }
+    } else if (apiRes.status === 400 || apiRes.status === 401 || apiRes.status === 403) {
+      apiAuthOrValidationError =
+        apiJson?.error || 'Permissão administrativa ou dados inválidos ao salvar o ponto turístico.';
     }
   } catch {}
 
-  // 2. Direct PostgreSQL Upsert in Supabase if configured
-  if (isSupabaseConfigured && supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('spots')
-        .upsert({ ...payload, badge: resolvedBadge, highlighted: isStarFlag ? 1 : 0 }, { onConflict: 'id' })
-        .select();
+  if (apiAuthOrValidationError) {
+    throw new Error(apiAuthOrValidationError);
+  }
 
-      if (error) {
-        // Fallback if badge/highlighted columns are not present in remote schema
-        const { data: retryData } = await supabase
-          .from('spots')
-          .upsert(payload, { onConflict: 'id' })
-          .select();
-        if (retryData && retryData.length > 0) {
-          savedRecord = { ...retryData[0], is_star: isStarFlag ? 1 : 0, isStar: isStarFlag, badge: resolvedBadge };
-        }
-      } else if (data && data.length > 0) {
-        savedRecord = { ...data[0], is_star: isStarFlag ? 1 : 0, isStar: isStarFlag, badge: resolvedBadge };
-      }
-    } catch {}
+  // 2. Direct Cloud Firestore write (Spark / Starter-Tier authenticated client SDK)
+  try {
+    await persistSpotToFirestore({
+      ...savedRecord,
+      is_deleted: 0,
+      gallery: typeof savedRecord.gallery === 'string' ? savedRecord.gallery : JSON.stringify(savedRecord.gallery || []),
+    });
+    fsSucceeded = true;
+  } catch {}
+
+  if (!apiSucceeded && !fsSucceeded) {
+    throw new Error('Não foi possível salvar o ponto turístico no Firebase. Verifique sua autenticação e tente novamente.');
   }
 
   const normalized = normalizeSpotRecord(savedRecord);
 
-  // 3. Update localStorage cache
+  // 4. Update localStorage cache
   try {
     const cached = localStorage.getItem('monvian_cached_spots');
     let list: Spot[] = cached ? JSON.parse(cached) : [];
@@ -510,7 +518,7 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
     localStorage.setItem('monvian_cached_spots', JSON.stringify(list));
   } catch {}
 
-  // 4. Invalidate spatial region cache & notify app components (Map, Admin, Explore) to update immediately
+  // 5. Invalidate spatial region cache & notify app components (Map, Admin, Explore) to update immediately
   invalidateViewportSpotsCache();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('monvian:spots_updated', { detail: { spot: normalized, action: 'save' } }));
@@ -520,25 +528,36 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
 }
 
 /**
- * Deletes a tourist spot from Supabase PostgreSQL.
- * Throws an Error if the deletion failed.
+ * Deletes a tourist spot from Backend API, Supabase PostgreSQL, and Cloud Firestore.
  */
 export async function deleteSpotFromSupabase(spotId: string): Promise<boolean> {
   if (!spotId) return false;
 
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase.from('spots').delete().eq('id', spotId);
-    } catch {}
+  let apiDeleted = false;
+  let sbDeleted = false;
+
+  try {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    const res = await fetch(`/api/admin/spots/${encodeURIComponent(spotId)}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      apiDeleted = true;
+    } else if (res.status === 401 || res.status === 403) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || 'Acesso administrativo obrigatório para excluir pontos.');
+    }
+  } catch (err: any) {
+    if (err?.message && err.message.includes('administrativo')) {
+      throw err;
+    }
   }
 
-  // Attempt backend API notification (fails silently if on Vercel)
+  let fsDeleted = false;
   try {
-    const token = localStorage.getItem('monvian_token');
-    await fetch(`/api/admin/spots/${spotId}`, {
-      method: 'DELETE',
-      headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    });
+    await deleteSpotFromFirestore(spotId);
+    fsDeleted = true;
   } catch {}
 
   // Update local cache
@@ -557,31 +576,39 @@ export async function deleteSpotFromSupabase(spotId: string): Promise<boolean> {
     window.dispatchEvent(new CustomEvent('monvian:spots_updated', { detail: { spotId, action: 'delete' } }));
   }
 
-  return true;
+  return apiDeleted || fsDeleted;
 }
 
 /**
- * Toggles spot active status in Supabase
+ * Toggles spot active status across Backend API and Cloud Firestore
  */
 export async function toggleSpotActiveInSupabase(spotId: string, isActive: boolean): Promise<boolean> {
-  if (isSupabaseConfigured && supabase) {
-    try {
-      await supabase
-        .from('spots')
-        .update({ is_active: isActive ? 1 : 0, updated_at: new Date().toISOString() })
-        .eq('id', spotId);
-    } catch {}
-  }
-
   try {
-    const token = localStorage.getItem('monvian_token');
-    await fetch(`/api/admin/spots/${spotId}`, {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    const res = await fetch(`/api/admin/spots/${encodeURIComponent(spotId)}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...authHeaders,
       },
       body: JSON.stringify({ is_active: isActive ? 1 : 0, isActive }),
+    });
+    if (res.status === 401 || res.status === 403) {
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || 'Acesso administrativo obrigatório.');
+    }
+  } catch (err: any) {
+    if (err?.message && err.message.includes('administrativo')) {
+      throw err;
+    }
+  }
+
+  try {
+    await persistSpotToFirestore({
+      id: spotId,
+      is_active: isActive ? 1 : 0,
+      isActive,
+      updated_at: new Date().toISOString(),
     });
   } catch {}
 
@@ -594,7 +621,7 @@ export async function toggleSpotActiveInSupabase(spotId: string, isActive: boole
 }
 
 /**
- * Toggles spot Star ("Estrela") famous marker status in SQLite + Supabase + Map
+ * Toggles spot Star ("Estrela") famous marker status in Backend API + Cloud Firestore + Map
  */
 export async function toggleSpotStarInSupabase(spot: any, isStar: boolean): Promise<Spot> {
   const updatedPayload = {
@@ -607,19 +634,28 @@ export async function toggleSpotStarInSupabase(spot: any, isStar: boolean): Prom
 }
 
 /**
- * Toggles spot verified status in Supabase
+ * Toggles spot verified status across Backend API and Cloud Firestore
  */
 export async function toggleSpotVerifiedInSupabase(spotId: string, isVerified: boolean): Promise<boolean> {
-  if (!isSupabaseConfigured || !supabase) return false;
+  try {
+    const authHeaders = await getFreshAdminAuthHeaders();
+    await fetch(`/api/admin/spots/${encodeURIComponent(spotId)}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({ is_verified: isVerified ? 1 : 0, isVerified }),
+    });
+  } catch {}
 
-  const { error } = await supabase
-    .from('spots')
-    .update({ is_verified: isVerified ? 1 : 0, updated_at: new Date().toISOString() })
-    .eq('id', spotId);
-
-  if (error) {
-    throw new Error(error.message);
-  }
+  try {
+    await persistSpotToFirestore({
+      id: spotId,
+      is_verified: isVerified ? 1 : 0,
+      updated_at: new Date().toISOString(),
+    });
+  } catch {}
 
   invalidateViewportSpotsCache();
   if (typeof window !== 'undefined') {
@@ -630,7 +666,7 @@ export async function toggleSpotVerifiedInSupabase(spotId: string, isVerified: b
 }
 
 /**
- * Subscribes to spot updates across the app (Realtime + Local events)
+ * Subscribes to spot updates across the app (Cloud Firestore realtime + Local events)
  */
 export function subscribeToSpotsChanges(onUpdate: () => void): () => void {
   const handleLocalEvent = () => {
@@ -641,31 +677,15 @@ export function subscribeToSpotsChanges(onUpdate: () => void): () => void {
     window.addEventListener('monvian:spots_updated', handleLocalEvent);
   }
 
-  let channel: any = null;
-  try {
-    if (isSupabaseConfigured && supabase) {
-      channel = supabase
-        .channel('realtime:spots')
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'spots' },
-          () => {
-            invalidateViewportSpotsCache();
-            onUpdate();
-          }
-        )
-        .subscribe();
-    }
-  } catch {}
+  const unsubscribeFirestore = subscribeToSpotsInFirestore(() => {
+    invalidateViewportSpotsCache();
+    onUpdate();
+  });
 
   return () => {
     if (typeof window !== 'undefined') {
       window.removeEventListener('monvian:spots_updated', handleLocalEvent);
     }
-    if (channel && supabase) {
-      try {
-        supabase.removeChannel(channel);
-      } catch {}
-    }
+    unsubscribeFirestore();
   };
 }

@@ -1,8 +1,361 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // ===============================================================
+    // Monvian Stage 2A — Hardened Firestore Security Rules
+    // ===============================================================
+    // Global default-deny safety net (first rule block)
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function authEmail() {
+      return isAuthenticated() && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 180;
+    }
+
+    function isEmailOwner(email) {
+      return isAuthenticated() && authEmail() != '' && authEmail() == email.lower();
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (
+          request.auth.token.email_verified == true &&
+          authEmail() in [
+            'lumoconvites@gmail.com',
+            'marioyesk@gmail.com',
+            'empresariomario@gmail.com',
+            'marioempresario@gmail.com'
+          ]
+        ) ||
+        (
+          authEmail() != '' &&
+          exists(/databases/$(database)/documents/users/$(authEmail())) &&
+          get(/databases/$(database)/documents/users/$(authEmail())).data.role == 'admin'
+        )
+      );
+    }
+
+    function isSensitiveSettingKey(key) {
+      return key in [
+        'stripe_secret_key',
+        'stripe_webhook_secret',
+        'cloudinary_api_secret',
+        'supabase_service_role_key',
+        'gemini_api_key'
+      ] ||
+      key.matches('^platanos_wallet_.*') ||
+      key.matches('^platanos_order_.*') ||
+      key.matches('^user_onboarding_flags:.*');
+    }
+
+    function isNonBase64Url(val) {
+      return val is string && val.size() <= 2048 && !val.matches('^data:.*');
+    }
+
+    function isValidSpotData(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 240 &&
+        (!('image' in data) || data.image == null || isNonBase64Url(data.image));
+    }
+
+    function isValidMapVisualIconData(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
+        data.icon is string && data.icon.size() > 0 && data.icon.size() <= 80 &&
+        data.latitude is number && data.longitude is number;
+    }
+
+    function isValidItineraryData(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
+        (!('cover_image' in data) || data.cover_image == null || isNonBase64Url(data.cover_image));
+    }
+
+    function isValidPostData(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
+        data.userName is string && data.userName.size() <= 140 &&
+        isNonBase64Url(data.imageUrl) && data.imageUrl.size() > 0;
+    }
+
+    function isValidCommentData(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
+        data.postId is string && data.postId.size() > 0 && data.postId.size() <= 160 &&
+        data.text is string && data.text.size() > 0 && data.text.size() <= 2000;
+    }
+
+    function isValidStoryData(data) {
+      return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
+        isNonBase64Url(data.mediaUrl) && data.mediaUrl.size() > 0;
+    }
+
+    function matchesUserRecordOwner(data) {
+      return isAuthenticated() && (
+        (data.user_email is string && data.user_email.lower() == authEmail()) ||
+        (data.userEmail is string && data.userEmail.lower() == authEmail()) ||
+        (data.userId is string && (data.userId == request.auth.uid || data.userId.lower() == authEmail())) ||
+        (data.user_id is string && (data.user_id == request.auth.uid || data.user_id.lower() == authEmail()))
+      );
+    }
+
+    // ---------------------------------------------------------------
+    // 1. PUBLIC CATALOG COLLECTIONS (Public Read, Admin-Only Write)
+    // ---------------------------------------------------------------
+    match /spots/{spotId} {
+      allow read: if true;
+      allow create, update: if isValidId(spotId) && isAdmin() && isValidSpotData(request.resource.data);
+      allow delete: if isValidId(spotId) && isAdmin();
+    }
+
+    match /map_visual_icons/{iconId} {
+      allow read: if true;
+      allow create, update: if isValidId(iconId) && isAdmin() && isValidMapVisualIconData(request.resource.data);
+      allow delete: if isValidId(iconId) && isAdmin();
+    }
+
+    match /itineraries/{itineraryId} {
+      allow read: if true;
+      allow create, update: if isValidId(itineraryId) && isAdmin() && isValidItineraryData(request.resource.data);
+      allow delete: if isValidId(itineraryId) && isAdmin();
+    }
+
+    match /itinerary_categories/{catId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(catId) && isAdmin();
+    }
+
+    match /itinerary_days/{dayId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(dayId) && isAdmin();
+    }
+
+    match /itinerary_steps/{stepId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(stepId) && isAdmin();
+    }
+
+    match /services/{serviceId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    match /platanos_packages/{pkgId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(pkgId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(eventId) && isAdmin();
+    }
+
+    match /push_alerts/{alertId} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(alertId) && isAdmin();
+    }
+
+    match /planner_settings/{settingKey} {
+      allow read: if true;
+      allow create, update, delete: if isValidId(settingKey) && isAdmin();
+    }
+
+    // ---------------------------------------------------------------
+    // 2. SYSTEM SETTINGS (Public Non-Sensitive Read, Admin Write)
+    // ---------------------------------------------------------------
+    match /system_settings/{settingKey} {
+      allow get: if isValidId(settingKey) && (!isSensitiveSettingKey(settingKey) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(settingKey) && isAdmin();
+    }
+
+    // ---------------------------------------------------------------
+    // 3. PRESERVED LEGACY MEDIA COLLECTION (Read-Only, Zero New Writes)
+    // ---------------------------------------------------------------
+    match /media_assets/{assetId} {
+      allow get: if isValidId(assetId);
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // 4. COMMUNITY / USER-GENERATED CONTENT
+    // ---------------------------------------------------------------
+    match /posts/{postId} {
+      allow read: if true;
+      allow create: if isValidId(postId) && isAuthenticated() && isValidPostData(request.resource.data) && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update: if isValidId(postId) && isValidPostData(request.resource.data) && (isAdmin() || (matchesUserRecordOwner(resource.data) && matchesUserRecordOwner(request.resource.data)));
+      allow delete: if isValidId(postId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /post_comments/{commentId} {
+      allow read: if true;
+      allow create: if isValidId(commentId) && isAuthenticated() && isValidCommentData(request.resource.data) && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update: if isValidId(commentId) && isValidCommentData(request.resource.data) && (isAdmin() || (matchesUserRecordOwner(resource.data) && matchesUserRecordOwner(request.resource.data)));
+      allow delete: if isValidId(commentId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /post_likes/{likeId} {
+      allow read: if true;
+      allow create: if isValidId(likeId) && isAuthenticated() && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update: if isValidId(likeId) && (isAdmin() || (matchesUserRecordOwner(resource.data) && matchesUserRecordOwner(request.resource.data)));
+      allow delete: if isValidId(likeId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /stories/{storyId} {
+      allow read: if true;
+      allow create: if isValidId(storyId) && isAuthenticated() && isValidStoryData(request.resource.data) && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update: if isValidId(storyId) && isValidStoryData(request.resource.data) && (isAdmin() || (matchesUserRecordOwner(resource.data) && matchesUserRecordOwner(request.resource.data)));
+      allow delete: if isValidId(storyId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isValidId(reviewId) && isAuthenticated() && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update: if isValidId(reviewId) && (isAdmin() || (matchesUserRecordOwner(resource.data) && matchesUserRecordOwner(request.resource.data)));
+      allow delete: if isValidId(reviewId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    // ---------------------------------------------------------------
+    // 5. PRIVATE USER DATA (Strict Owner/Admin Isolation & Privilege Lock)
+    // ---------------------------------------------------------------
+    match /users/{email} {
+      allow get: if isValidId(email) && (isEmailOwner(email) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(email) && (
+        isAdmin() || (
+          isEmailOwner(email) &&
+          (!('role' in request.resource.data) || request.resource.data.role == 'user') &&
+          (!('is_banned' in request.resource.data) || request.resource.data.is_banned == 0) &&
+          (!('is_gold' in request.resource.data) || request.resource.data.is_gold == 0 || request.resource.data.is_gold == false) &&
+          (!('is_premium' in request.resource.data) || request.resource.data.is_premium == 0 || request.resource.data.is_premium == false) &&
+          (!('plan' in request.resource.data) || request.resource.data.plan == 'free')
+        )
+      );
+      allow update: if isValidId(email) && (
+        isAdmin() || (
+          isEmailOwner(email) &&
+          (!('role' in request.resource.data) || request.resource.data.role == resource.data.role) &&
+          (!('is_banned' in request.resource.data) || request.resource.data.is_banned == resource.data.is_banned) &&
+          (!('is_gold' in request.resource.data) || request.resource.data.is_gold == resource.data.is_gold) &&
+          (!('is_premium' in request.resource.data) || request.resource.data.is_premium == resource.data.is_premium) &&
+          (!('plan' in request.resource.data) || request.resource.data.plan == resource.data.plan)
+        )
+      );
+      allow delete: if isValidId(email) && (isAdmin() || isEmailOwner(email));
+    }
+
+    match /user_onboarding/{email} {
+      allow get, write: if isValidId(email) && (isEmailOwner(email) || isAdmin());
+      allow list: if isAdmin();
+    }
+
+    match /user_favorites/{email} {
+      allow get, write: if isValidId(email) && (isEmailOwner(email) || isAdmin());
+      allow list: if isAdmin();
+    }
+
+    match /host_profiles/{email} {
+      allow get: if isValidId(email) && (isEmailOwner(email) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(email) && (
+        isAdmin() || (
+          isEmailOwner(email) &&
+          (!('stripe_onboarding_status' in request.resource.data) || !(request.resource.data.stripe_onboarding_status in ['completed', 'verified']))
+        )
+      );
+      allow update: if isValidId(email) && (
+        isAdmin() || (
+          isEmailOwner(email) &&
+          (!('stripe_onboarding_status' in request.resource.data) || request.resource.data.stripe_onboarding_status == resource.data.stripe_onboarding_status)
+        )
+      );
+      allow delete: if isValidId(email) && (isEmailOwner(email) || isAdmin());
+    }
+
+    match /user_permissions/{key} {
+      allow get, write: if isValidId(key) && (isEmailOwner(key) || isAdmin());
+      allow list: if isAdmin();
+    }
+
+    match /user_itineraries/{itinId} {
+      allow get: if isValidId(itinId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow create: if isValidId(itinId) && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update: if isValidId(itinId) && (isAdmin() || (matchesUserRecordOwner(resource.data) && matchesUserRecordOwner(request.resource.data)));
+      allow delete: if isValidId(itinId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /sessions/{token} {
+      allow get: if isValidId(token) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(token) && isAdmin();
+    }
+
+    match /push_subscriptions/{subId} {
+      allow get: if isValidId(subId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow create: if isValidId(subId) && (isAdmin() || matchesUserRecordOwner(request.resource.data));
+      allow update, delete: if isValidId(subId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /privacy_requests/{reqId} {
+      allow create: if isValidId(reqId) && isAuthenticated() && matchesUserRecordOwner(request.resource.data);
+      allow get: if isValidId(reqId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow update, delete: if isValidId(reqId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    match /support_tickets/{ticketId} {
+      allow create: if isValidId(ticketId) && isAuthenticated() && matchesUserRecordOwner(request.resource.data);
+      allow get: if isValidId(ticketId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow update, delete: if isValidId(ticketId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+    }
+
+    // ---------------------------------------------------------------
+    // 6. FINANCIAL INTEGRITY (Plátanos & Stripe — Admin Write Only)
+    // ---------------------------------------------------------------
+    match /platanos_wallets/{email} {
+      allow get: if isValidId(email) && (isEmailOwner(email) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(email) && isAdmin();
+    }
+
+    match /platanos_transactions/{txId} {
+      allow get: if isValidId(txId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow create, update, delete: if isValidId(txId) && isAdmin();
+    }
+
+    match /platanos_orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow create, update, delete: if isValidId(orderId) && isAdmin();
+    }
+
+    match /platanos_itinerary_unlocks/{unlockId} {
+      allow get: if isValidId(unlockId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow create, update, delete: if isValidId(unlockId) && isAdmin();
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && (isAdmin() || matchesUserRecordOwner(resource.data));
+      allow list: if isAdmin() || matchesUserRecordOwner(resource.data);
+      allow create, update, delete: if isValidId(purchaseId) && isAdmin();
+    }
+
+    match /platanos_admin_audit_logs/{logId} {
+      allow read, write: if isAdmin();
     }
   }
 }

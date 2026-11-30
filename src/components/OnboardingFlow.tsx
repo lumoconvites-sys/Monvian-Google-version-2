@@ -8,7 +8,6 @@ import {
   UtensilsCrossed,
   Coffee,
   Building2,
-  Mountain,
   Trees,
   ShoppingBag,
   Heart,
@@ -18,6 +17,7 @@ import {
   Baby,
   ChevronLeft,
   ChevronRight,
+  Check,
   Pencil,
   Loader2,
   Sparkles,
@@ -26,6 +26,19 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { persistUserOnboardingToFirestore } from '../services/firestoreSync';
+import foldedMapPin3d from '../assets/images/folded_map_pin_3d.png';
+import onboardingIconRestaurants3d from '../assets/images/onboarding_icon_restaurants_3d.png';
+import onboardingIconHotels3d from '../assets/images/onboarding_icon_hotels_3d.png';
+import onboardingIconNature3d from '../assets/images/onboarding_icon_nature_3d.png';
+import onboardingIconShopping3d from '../assets/images/onboarding_icon_shopping_3d.png';
+import favoriteHeart3d from '../assets/images/favorite_heart_3d.png';
+import onboardingPhotoAttractions from '../assets/images/onboarding_photo_attractions.jpg';
+import onboardingPhotoRestaurants from '../assets/images/onboarding_photo_restaurants.jpg';
+import onboardingPhotoCafes from '../assets/images/onboarding_photo_cafes.jpg';
+import onboardingPhotoHotels from '../assets/images/onboarding_photo_hotels.jpg';
+import onboardingPhotoNature from '../assets/images/onboarding_photo_nature_1795984748182.jpg';
+import onboardingPhotoShopping from '../assets/images/onboarding_photo_shopping_1795984748172.jpg';
+import onboardingPhotoRomantic from '../assets/images/onboarding_photo_romantic_1795984750579.jpg';
 
 export interface TravelerOnboardingPreferences {
   campos_relationship: string;
@@ -41,13 +54,6 @@ export interface TravelerOnboardingPreferences {
 
 export const CAMPOS_RELATIONSHIP_OPTIONS = [
   {
-    id: 'visiting',
-    value: 'Estou visitando a cidade.',
-    label: 'Estou visitando a cidade.',
-    subtitle: 'Já estou em Campos do Jordão aproveitando a serra',
-    icon: MapPin,
-  },
-  {
     id: 'planning',
     value: 'Pretendo visitar em breve.',
     label: 'Pretendo visitar em breve.',
@@ -55,11 +61,11 @@ export const CAMPOS_RELATIONSHIP_OPTIONS = [
     icon: Calendar,
   },
   {
-    id: 'resident',
-    value: 'Moro em Campos do Jordão.',
-    label: 'Moro em Campos do Jordão.',
-    subtitle: 'Vivo na cidade e busco novas experiências locais',
-    icon: Home,
+    id: 'visiting',
+    value: 'Estou visitando a cidade.',
+    label: 'Estou visitando a cidade.',
+    subtitle: 'Já estou em Campos do Jordão aproveitando a serra',
+    icon: MapPin,
   },
   {
     id: 'exploring',
@@ -67,6 +73,13 @@ export const CAMPOS_RELATIONSHIP_OPTIONS = [
     label: 'Estou apenas explorando.',
     subtitle: 'Quero conhecer os roteiros e lugares do Monvian',
     icon: Compass,
+  },
+  {
+    id: 'resident',
+    value: 'Moro em Campos do Jordão.',
+    label: 'Moro em Campos do Jordão.',
+    subtitle: 'Vivo na cidade e busco novas experiências locais',
+    icon: Home,
   },
 ] as const;
 
@@ -103,52 +116,74 @@ export const NEXT_TRIP_TIMING_OPTIONS = [
 
 export const INTEREST_CATEGORY_OPTIONS = [
   {
+    id: 'attractions',
+    value: 'Atrações turísticas.',
+    label: 'Atrações turísticas.',
+    displayLines: ['Atrações', 'turísticas.'],
+    icon: Camera,
+    icon3d: foldedMapPin3d,
+    photo: onboardingPhotoAttractions,
+    photoPosition: 'center 38%',
+  },
+  {
     id: 'restaurants',
     value: 'Restaurantes e gastronomia.',
     label: 'Restaurantes e gastronomia.',
+    displayLines: ['Restaurantes e', 'gastronomia.'],
     icon: UtensilsCrossed,
+    icon3d: onboardingIconRestaurants3d,
+    photo: onboardingPhotoRestaurants,
+    photoPosition: 'center 52%',
   },
   {
     id: 'cafes',
     value: 'Cafés e cafeterias.',
     label: 'Cafés e cafeterias.',
+    displayLines: ['Cafés e', 'cafeterias.'],
     icon: Coffee,
+    icon3d: '/cafe.png',
+    photo: onboardingPhotoCafes,
+    photoPosition: 'center 42%',
   },
   {
     id: 'hotels',
     value: 'Hotéis e hospedagens.',
     label: 'Hotéis e hospedagens.',
+    displayLines: ['Hotéis e', 'hospedagens.'],
     icon: Building2,
-  },
-  {
-    id: 'tours',
-    value: 'Passeios e aventuras.',
-    label: 'Passeios e aventuras.',
-    icon: Mountain,
+    icon3d: onboardingIconHotels3d,
+    photo: onboardingPhotoHotels,
+    photoPosition: 'center 50%',
   },
   {
     id: 'nature',
     value: 'Natureza e paisagens.',
     label: 'Natureza e paisagens.',
+    displayLines: ['Natureza e', 'paisagens.'],
     icon: Trees,
+    icon3d: onboardingIconNature3d,
+    photo: onboardingPhotoNature,
+    photoPosition: 'center 48%',
   },
   {
     id: 'shopping',
     value: 'Compras e lojas.',
     label: 'Compras e lojas.',
+    displayLines: ['Compras e lojas.'],
     icon: ShoppingBag,
+    icon3d: onboardingIconShopping3d,
+    photo: onboardingPhotoShopping,
+    photoPosition: 'center 55%',
   },
   {
     id: 'romantic',
     value: 'Experiências românticas.',
     label: 'Experiências românticas.',
+    displayLines: ['Experiências', 'românticas.'],
     icon: Heart,
-  },
-  {
-    id: 'attractions',
-    value: 'Atrações turísticas.',
-    label: 'Atrações turísticas.',
-    icon: Camera,
+    icon3d: favoriteHeart3d,
+    photo: onboardingPhotoRomantic,
+    photoPosition: 'center 36%',
   },
 ] as const;
 
@@ -191,9 +226,12 @@ export const TRAVEL_COMPANY_OPTIONS = [
 ] as const;
 
 interface OnboardingFlowProps {
-  user: any;
+  user?: any;
   theme?: 'dark' | 'light';
   initialStep?: number;
+  mode?: 'post-auth' | 'pre-register';
+  initialPreferences?: Partial<TravelerOnboardingPreferences> | null;
+  onExitBack?: () => void;
   onComplete: (updatedUser?: any, preferences?: TravelerOnboardingPreferences) => void;
 }
 
@@ -256,169 +294,18 @@ function formatTripPeriodSummary(startIso: string, endIso: string): string {
   return `${s.day} de ${MONTH_NAMES_PT[s.monthIndex].slice(0, 3)} a ${e.day} de ${MONTH_NAMES_PT[e.monthIndex]}`;
 }
 
-/**
- * Custom Monochrome 3D-Depth Category & Relationship Icons
- * Matches the tactile sculpted monochrome icons in the reference screenshots
- */
-const Monochrome3DCategoryIcon: React.FC<{
-  categoryId: string;
-  isDark: boolean;
-}> = ({ categoryId, isDark }) => {
-  const color = isDark ? '#FFFFFF' : '#121214';
-  const shadowFilter = isDark
-    ? 'drop-shadow(0 2px 4px rgba(0,0,0,0.55))'
-    : 'drop-shadow(0 2.5px 3.5px rgba(0,0,0,0.22))';
 
-  switch (categoryId) {
-    case 'restaurants':
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[26px] h-[26px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <UtensilsCrossed
-            className="w-full h-full"
-            color={color}
-            strokeWidth={2.2}
-          />
-        </svg>
-      );
-    case 'cafes':
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[26px] h-[26px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <path
-            d="M9.5 5.2C9.5 6.4 10.3 7.0 10.3 8.2M13.5 4.5C13.5 5.9 14.4 6.6 14.4 8.0M17.5 5.2C17.5 6.4 18.3 7.0 18.3 8.2"
-            stroke={color}
-            strokeWidth="2"
-            strokeLinecap="round"
-          />
-          <path
-            d="M6.5 10.5H19.5V16.2C19.5 19.8 16.6 22.5 13 22.5C9.4 22.5 6.5 19.8 6.5 16.2V10.5Z"
-            fill={color}
-          />
-          <path
-            d="M19.5 12H21.2C22.7 12 23.8 13.1 23.8 14.6C23.8 16.1 22.7 17.2 21.2 17.2H19.2"
-            stroke={color}
-            strokeWidth="2.3"
-            strokeLinecap="round"
-          />
-        </svg>
-      );
-    case 'hotels':
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[26px] h-[26px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <Building2 className="w-full h-full" color={color} strokeWidth={2.1} />
-        </svg>
-      );
-    case 'tours':
-      return (
-        <svg
-          viewBox="0 0 30 26"
-          className="w-[28px] h-[25px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <path d="M3 22L11.5 7.5L18.5 22H3Z" fill={color} />
-          <path d="M12.5 22L19.5 9.5L27 22H12.5Z" fill={color} fillOpacity="0.88" />
-          <path
-            d="M11.5 7.5L9.1 11.6L11.2 12.8L13.6 11.2L11.5 7.5Z"
-            fill={isDark ? '#1C1C1E' : '#FFFFFF'}
-          />
-          <path
-            d="M19.5 9.5L17.4 13.1L19.4 14.2L21.5 12.9L19.5 9.5Z"
-            fill={isDark ? '#1C1C1E' : '#FFFFFF'}
-          />
-        </svg>
-      );
-    case 'nature':
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[26px] h-[26px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <Trees className="w-full h-full" color={color} strokeWidth={2.1} />
-        </svg>
-      );
-    case 'shopping':
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[25px] h-[25px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <path
-            d="M10.2 9.5V7.8C10.2 5.7 11.9 4 14 4C16.1 4 17.8 5.7 17.8 7.8V9.5"
-            stroke={color}
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          />
-          <rect
-            x="6.5"
-            y="9"
-            width="15"
-            height="14.5"
-            rx="3.2"
-            fill={color}
-          />
-        </svg>
-      );
-    case 'romantic':
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[25px] h-[25px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <Heart className="w-full h-full" color={color} strokeWidth={2.4} />
-        </svg>
-      );
-    case 'attractions':
-    default:
-      return (
-        <svg
-          viewBox="0 0 28 28"
-          className="w-[25px] h-[25px]"
-          style={{ filter: shadowFilter }}
-          fill="none"
-        >
-          <path
-            d="M4.5 10.5C4.5 8.84315 5.84315 7.5 7.5 7.5H9.2L10.6 5.4C10.95 4.85 11.55 4.5 12.2 4.5H15.8C16.45 4.5 17.05 4.85 17.4 5.4L18.8 7.5H20.5C22.1569 7.5 23.5 8.84315 23.5 10.5V19.5C23.5 21.1569 22.1569 22.5 20.5 22.5H7.5C5.84315 22.5 4.5 21.1569 4.5 19.5V10.5Z"
-            fill={color}
-          />
-          <circle
-            cx="14"
-            cy="14.8"
-            r="4.2"
-            fill={isDark ? '#1C1C1E' : '#FFFFFF'}
-          />
-          <circle cx="14" cy="14.8" r="2.3" fill={color} />
-        </svg>
-      );
-  }
-};
 
 export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   user,
   theme = 'light',
   initialStep = 1,
+  mode = 'post-auth',
+  initialPreferences = null,
+  onExitBack,
   onComplete,
 }) => {
+  const isPreRegister = mode === 'pre-register';
   const isDark = theme === 'dark';
   const prefersReducedMotion = Boolean(useReducedMotion());
 
@@ -430,12 +317,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   // Step 1: Relação com Campos do Jordão
   const [camposRelationship, setCamposRelationship] = useState<string>(
-    () => user?.campos_relationship || 'Estou visitando a cidade.'
+    () =>
+      initialPreferences?.campos_relationship ||
+      user?.campos_relationship ||
+      'Estou visitando a cidade.'
   );
 
   // Step 2: Data da viagem (Calendário funcional com data de chegada e partida)
   const initialDateRange = useMemo(() => {
-    const raw = String(user?.next_trip_date || '').trim();
+    const raw = String(initialPreferences?.next_trip_date || user?.next_trip_date || '').trim();
     if (raw.includes('..')) {
       const [s, e] = raw.split('..');
       return { start: s || '', end: e || s || '' };
@@ -444,12 +334,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       return { start: raw, end: raw };
     }
     return { start: '', end: '' };
-  }, [user?.next_trip_date]);
+  }, [initialPreferences?.next_trip_date, user?.next_trip_date]);
 
   const [arrivalDate, setArrivalDate] = useState<string>(initialDateRange.start);
   const [departureDate, setDepartureDate] = useState<string>(initialDateRange.end);
   const [hasNoDefinedDate, setHasNoDefinedDate] = useState<boolean>(
-    () => user?.next_trip_timing === 'Ainda não tenho uma data.'
+    () =>
+      (initialPreferences?.next_trip_timing || user?.next_trip_timing) ===
+      'Ainda não tenho uma data.'
   );
 
   const [calendarMonth, setCalendarMonth] = useState<{ year: number; monthIndex: number }>(() => {
@@ -461,19 +353,23 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     return { year: now.getFullYear(), monthIndex: now.getMonth() };
   });
 
-  // Step 3: Preferências (8 categorias)
+  // Step 3: Preferências (7 categorias)
   const [interestCategories, setInterestCategories] = useState<string[]>(() =>
-    Array.isArray(user?.interest_categories) ? user.interest_categories : []
+    Array.isArray(initialPreferences?.interest_categories)
+      ? initialPreferences.interest_categories
+      : Array.isArray(user?.interest_categories)
+        ? user.interest_categories
+        : []
   );
 
   // Preserve travel_company if already set or edited in profile
   const [travelCompany, setTravelCompany] = useState<string>(
-    () => user?.travel_company || ''
+    () => initialPreferences?.travel_company || user?.travel_company || ''
   );
 
   // Preserve existing location_preference if already stored on user profile
   const [locationPreference, setLocationPreference] = useState<string>(
-    () => user?.location_preference || ''
+    () => initialPreferences?.location_preference || user?.location_preference || ''
   );
   const [isCompleting, setIsCompleting] = useState<boolean>(false);
 
@@ -481,8 +377,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     .trim()
     .toLowerCase();
 
-  // Load any saved partial onboarding answers on mount
+  // Load any saved partial onboarding answers on mount (post-auth accounts only)
   useEffect(() => {
+    if (isPreRegister) return;
     let isMounted = true;
     const token = localStorage.getItem('monvian_token');
     const headers: Record<string, string> = {};
@@ -538,7 +435,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [cleanEmail]);
+  }, [cleanEmail, isPreRegister]);
 
   const buildTripDateValues = useCallback(() => {
     if (hasNoDefinedDate || !arrivalDate) {
@@ -665,43 +562,56 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       triggerSubtleHaptic();
       setDirection(targetStep >= step ? 1 : -1);
       setStep(targetStep);
-      void persistStepToBackend(targetStep, overrides, false);
+      if (!isPreRegister) {
+        void persistStepToBackend(targetStep, overrides, false);
+      }
     },
-    [step, persistStepToBackend]
+    [step, persistStepToBackend, isPreRegister]
   );
 
   const handleBack = useCallback(() => {
-    if (step <= 1) return;
+    if (step <= 1) {
+      if (onExitBack) {
+        triggerSubtleHaptic();
+        onExitBack();
+      }
+      return;
+    }
     triggerSubtleHaptic();
     const prev = step - 1;
     setDirection(-1);
     setStep(prev);
-  }, [step]);
+  }, [step, onExitBack]);
 
-  // Complete the 3-step onboarding and transition immediately to original Monvian Welcome Screen
+  // Complete the 3-step onboarding (in pre-register mode, hands collected answers to AuthScreen to create the account!)
   const handleCompleteOnboarding = useCallback(async () => {
     if (isCompleting) return;
     triggerSubtleHaptic();
+
+    const tripValues = buildTripDateValues();
+    const preservedLocPref = locationPreference || 'skipped';
+    const preservedLocGranted =
+      preservedLocPref === 'granted' ? 1 : Number(user?.location_permission_granted || 0);
+
+    const finalPreferences: TravelerOnboardingPreferences = {
+      campos_relationship: camposRelationship,
+      next_trip_timing: tripValues.next_trip_timing,
+      next_trip_date: tripValues.next_trip_date,
+      interest_categories: interestCategories,
+      travel_company: travelCompany,
+      location_preference: preservedLocPref,
+      location_permission_granted: preservedLocGranted,
+      onboarding_step: TOTAL_STEPS,
+      onboarding_completed: 1,
+    };
+
+    if (isPreRegister) {
+      onComplete(undefined, finalPreferences);
+      return;
+    }
+
     setIsCompleting(true);
-
     try {
-      const tripValues = buildTripDateValues();
-      const preservedLocPref = locationPreference || 'skipped';
-      const preservedLocGranted =
-        preservedLocPref === 'granted' ? 1 : Number(user?.location_permission_granted || 0);
-
-      const finalPreferences: TravelerOnboardingPreferences = {
-        campos_relationship: camposRelationship,
-        next_trip_timing: tripValues.next_trip_timing,
-        next_trip_date: tripValues.next_trip_date,
-        interest_categories: interestCategories,
-        travel_company: travelCompany,
-        location_preference: preservedLocPref,
-        location_permission_granted: preservedLocGranted,
-        onboarding_step: TOTAL_STEPS,
-        onboarding_completed: 1,
-      };
-
       const result = await persistStepToBackend(TOTAL_STEPS, finalPreferences, true);
       const updatedUser = result?.user || {
         ...(user || {}),
@@ -715,6 +625,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
   }, [
     isCompleting,
+    isPreRegister,
     buildTripDateValues,
     locationPreference,
     camposRelationship,
@@ -813,6 +724,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     return formatTripPeriodSummary(arrivalDate, departureDate || arrivalDate);
   }, [hasNoDefinedDate, arrivalDate, departureDate]);
 
+  const isStep3Light = step === 3;
+  const effectiveDark = isStep3Light ? false : isDark;
+
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.98, filter: 'blur(4px)' }}
@@ -820,47 +734,59 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       exit={{ opacity: 0, scale: 0.98, filter: 'blur(4px)' }}
       transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
       className={`fixed inset-0 z-[260] w-full flex flex-col select-none overflow-hidden ${
-        isDark ? 'bg-[#000000] text-[#FFFFFF]' : 'bg-[#FFFFFF] text-[#080808]'
+        effectiveDark ? 'bg-[#000000] text-[#FFFFFF]' : 'bg-[#FFFFFF] text-[#080808]'
       }`}
       style={{
         height: 'var(--app-height, 100dvh)',
         minHeight: 'var(--app-height, 100dvh)',
-        backgroundColor: isDark ? '#000000' : '#FFFFFF',
+        backgroundColor: effectiveDark ? '#000000' : '#FFFFFF',
         fontFamily:
           "'SF Pro Display', 'SF Pro Text', -apple-system, BlinkMacSystemFont, sans-serif",
       }}
     >
-      {/* Top Bar: Circular Back Button + 4 Horizontal Progress Dots */}
+      {/* Top Bar: Back Button + 3 Horizontal Progress Dots */}
       <header
-        className="sticky top-0 z-50 w-full max-w-md mx-auto px-6 shrink-0 flex items-center justify-between"
+        className={`sticky top-0 z-50 w-full max-w-md mx-auto shrink-0 flex items-center justify-between ${
+          isStep3Light ? 'px-5' : 'px-6'
+        }`}
         style={{
-          paddingTop: 'max(calc(env(safe-area-inset-top, 0px) + 14px), 24px)',
-          paddingBottom: '12px',
-          backgroundColor: isDark ? 'rgba(0, 0, 0, 0.78)' : 'rgba(255, 255, 255, 0.82)',
+          paddingTop: isStep3Light
+            ? 'max(calc(env(safe-area-inset-top, 0px) + 10px), 18px)'
+            : 'max(calc(env(safe-area-inset-top, 0px) + 14px), 24px)',
+          paddingBottom: isStep3Light ? '8px' : '12px',
+          backgroundColor: effectiveDark
+            ? 'rgba(0, 0, 0, 0.78)'
+            : isStep3Light
+              ? 'rgba(255, 255, 255, 0.94)'
+              : 'rgba(255, 255, 255, 0.82)',
         }}
       >
         <div className="w-11 h-11 flex items-center justify-start">
-          {step > 1 ? (
+          {step > 1 || Boolean(onExitBack) ? (
             <button
               type="button"
               onClick={handleBack}
               aria-label="Voltar para a etapa anterior"
-              className={`w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer border ${
-                isDark
-                  ? 'bg-[#1C1C1E] border-white/10 text-white hover:bg-[#2C2C2E]'
-                  : 'bg-[#F7F7F9] border-black/[0.06] text-[#080808] shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#EFEFF2]'
-              }`}
+              className={
+                isStep3Light
+                  ? '-ml-2 w-11 h-11 rounded-full flex items-center justify-center text-[#0A0A0A] hover:bg-black/[0.04] active:scale-95 transition-all cursor-pointer'
+                  : `w-11 h-11 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer border ${
+                      effectiveDark
+                        ? 'bg-[#1C1C1E] border-white/10 text-white hover:bg-[#2C2C2E]'
+                        : 'bg-[#F7F7F9] border-black/[0.06] text-[#080808] shadow-[0_2px_8px_rgba(0,0,0,0.04)] hover:bg-[#EFEFF2]'
+                    }`
+              }
             >
-              <ChevronLeft className="w-5 h-5 stroke-[2.2]" />
+              <ChevronLeft className={isStep3Light ? 'w-[26px] h-[26px] stroke-[2.2]' : 'w-5 h-5 stroke-[2.2]'} />
             </button>
           ) : (
             <div className="w-11 h-11" />
           )}
         </div>
 
-        {/* 3 Bolinhas Alinhadas Horizontalmente (Etapa atual em preto, futuras em cinza-claro) */}
+        {/* 3 Bolinhas Alinhadas Horizontalmente (Etapa atual em preto, outras em cinza-claro) */}
         <div
-          className="flex items-center justify-center gap-3"
+          className={`flex items-center justify-center ${isStep3Light ? 'gap-3.5' : 'gap-3'}`}
           role="progressbar"
           aria-valuenow={step}
           aria-valuemin={1}
@@ -874,14 +800,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 key={dotIdx}
                 layout
                 transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                className={`block w-3 h-3 rounded-full transition-colors duration-300 ${
+                className={`block ${isStep3Light ? 'w-[11px] h-[11px]' : 'w-3 h-3'} rounded-full transition-colors duration-300 ${
                   isCurrent
-                    ? isDark
+                    ? effectiveDark
                       ? 'bg-[#FFFFFF]'
-                      : 'bg-[#080808]'
-                    : isDark
+                      : 'bg-[#0A0A0A]'
+                    : effectiveDark
                       ? 'bg-[#2C2C2E]'
-                      : 'bg-[#E2E2E7]'
+                      : isStep3Light
+                        ? 'bg-[#D8D8DD]'
+                        : 'bg-[#E2E2E7]'
                 }`}
               />
             );
@@ -893,10 +821,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
       {/* Main Step Viewport */}
       <div
-        className="flex-1 w-full max-w-md mx-auto px-6 overflow-y-auto scrollbar-none flex flex-col justify-between py-4"
+        className={`flex-1 w-full max-w-md mx-auto overflow-y-auto scrollbar-none flex flex-col justify-between ${
+          isStep3Light ? 'px-5 pt-1' : 'px-6 py-4'
+        }`}
         style={{
-          paddingBottom: 'calc(max(24px, env(safe-area-inset-bottom, 0px)) + 28px)',
-          backgroundColor: isDark ? '#000000' : '#FFFFFF',
+          paddingBottom: isStep3Light
+            ? 'calc(max(16px, env(safe-area-inset-bottom, 0px)) + 16px)'
+            : 'calc(max(24px, env(safe-area-inset-bottom, 0px)) + 28px)',
+          backgroundColor: effectiveDark ? '#000000' : '#FFFFFF',
         }}
       >
         <AnimatePresence mode="wait" custom={direction}>
@@ -1256,7 +1188,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
           )}
 
           {/* ============================================================== */}
-          {/* TELA 3 — PREFERÊNCIAS (GRADE 2 COLUNAS COM ÍCONES 3D DISCRETOS) */}
+          {/* TELA 3 — PREFERÊNCIAS (BARRAS HORIZONTAIS COM ÍCONES 3D E FOTOS) */}
           {/* ============================================================== */}
           {step === 3 && (
             <motion.div
@@ -1267,107 +1199,126 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               animate="center"
               exit="exit"
               transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 flex flex-col justify-between gap-5"
+              className="flex-1 flex flex-col justify-between gap-4 [@media(max-height:780px)]:gap-3"
             >
-              <div className="space-y-4">
-                <div className="space-y-2 pt-1">
-                  <h1 className="text-[29px] sm:text-[32px] font-bold tracking-[-0.03em] leading-[1.12]">
-                    O que você gosta de descobrir?
+              <div className="flex flex-col">
+                <div className="space-y-1.5 pb-4 [@media(max-height:780px)]:pb-3">
+                  <h1 className="text-[31px] sm:text-[34px] [@media(max-height:780px)]:text-[28px] font-bold tracking-[-0.032em] leading-[1.08] text-[#0A0A0A]">
+                    O que você gosta de
+                    <br />
+                    descobrir?
                   </h1>
-                  <p
-                    className={`text-[15.5px] leading-snug font-normal ${
-                      isDark ? 'text-[#8E8E93]' : 'text-[#6E6E73]'
-                    }`}
-                  >
+                  <p className="text-[15.5px] sm:text-[16.5px] [@media(max-height:780px)]:text-[14.5px] leading-snug font-medium text-[#6E6E73]">
                     Selecione suas experiências favoritas.
                   </p>
                 </div>
 
-                {/* 2-Column Visual Grid Matching Reference Image 4 */}
-                <div className="grid grid-cols-2 gap-3.5 pt-1">
+                {/* 7 Full-Width Rounded Horizontal Category Bars */}
+                <div className="flex flex-col gap-[10px] sm:gap-[11px] [@media(max-height:780px)]:gap-[8px]">
                   {INTEREST_CATEGORY_OPTIONS.map((item) => {
                     const isSelected = interestCategories.includes(item.value);
                     return (
                       <button
                         key={item.id}
                         type="button"
+                        aria-pressed={isSelected}
                         onClick={() => handleToggleInterest(item.value)}
-                        className={`p-4 rounded-[26px] border text-left transition-all duration-200 active:scale-[0.975] cursor-pointer flex flex-col justify-between min-h-[126px] ${
-                          isDark
-                            ? isSelected
-                              ? 'bg-[#1C1C1E] border-white/30 shadow-[0_8px_24px_-8px_rgba(0,0,0,0.65)]'
-                              : 'bg-[#141416] border-white/[0.08] hover:bg-[#1C1C1E]'
-                            : isSelected
-                              ? 'bg-[#F8F8FA] border-black/20 shadow-[0_10px_26px_-10px_rgba(0,0,0,0.09)]'
-                              : 'bg-[#FBFBFD] border-black/[0.06] shadow-[0_6px_18px_-8px_rgba(0,0,0,0.05)] hover:bg-[#F5F5F8]'
+                        className={`group relative w-full h-[66px] sm:h-[72px] [@media(max-height:780px)]:h-[58px] rounded-[24px] sm:rounded-[26px] overflow-hidden text-left bg-[#FFFFFF] border transition-all duration-200 active:scale-[0.985] cursor-pointer ${
+                          isSelected
+                            ? 'border-[#111111]/30 ring-1 ring-[#111111]/10 shadow-[0_8px_22px_rgba(15,23,42,0.10),0_2px_6px_rgba(15,23,42,0.05)]'
+                            : 'border-[#ECECF0] shadow-[0_4px_16px_rgba(15,23,42,0.06),0_1px_3px_rgba(15,23,42,0.03)] hover:border-[#DCDCE2]'
                         }`}
                       >
-                        <div className="w-full flex items-center justify-between">
-                          {/* Circular 3D-Depth Badge */}
+                        {/* Right-side realistic photograph blended seamlessly with a left-to-right white gradient */}
+                        <div
+                          className="absolute inset-y-0 right-0 w-[63%] overflow-hidden pointer-events-none"
+                          aria-hidden="true"
+                        >
+                          <img
+                            src={item.photo}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            style={{ objectPosition: item.photoPosition }}
+                          />
+                          {/* Smooth white fade from left to right for crisp text legibility */}
                           <div
-                            className={`w-[52px] h-[52px] rounded-full flex items-center justify-center border ${
-                              isDark
-                                ? 'bg-gradient-to-b from-[#2C2C2E] to-[#1C1C1E] border-white/10 shadow-[0_6px_12px_rgba(0,0,0,0.45)]'
-                                : 'bg-gradient-to-b from-[#FFFFFF] to-[#EFEFF4] border-white shadow-[0_6px_14px_rgba(0,0,0,0.07),inset_0_1px_1px_rgba(255,255,255,0.95)]'
-                            }`}
-                          >
-                            <Monochrome3DCategoryIcon
-                              categoryId={item.id}
-                              isDark={isDark}
+                            className="absolute inset-0"
+                            style={{
+                              background:
+                                'linear-gradient(90deg, #FFFFFF 0%, #FFFFFF 12%, rgba(255,255,255,0.92) 24%, rgba(255,255,255,0.52) 44%, rgba(255,255,255,0.12) 62%, rgba(255,255,255,0) 76%)',
+                            }}
+                          />
+                          {/* Subtle far-right scrim so the white selection ring stays legible over bright photo areas */}
+                          <div
+                            className="absolute inset-y-0 right-0 w-[32%]"
+                            style={{
+                              background:
+                                'linear-gradient(270deg, rgba(0,0,0,0.24) 0%, rgba(0,0,0,0.06) 55%, rgba(0,0,0,0) 100%)',
+                            }}
+                          />
+                        </div>
+
+                        {/* Foreground content: Left 3D illustration + bold black title + right circular selector */}
+                        <div className="relative z-10 w-full h-full flex items-center justify-between pl-3 sm:pl-3.5 pr-4 gap-3">
+                          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                            <img
+                              src={item.icon3d}
+                              alt=""
+                              aria-hidden="true"
+                              className="w-[48px] h-[48px] sm:w-[54px] sm:h-[54px] [@media(max-height:780px)]:w-[42px] [@media(max-height:780px)]:h-[42px] shrink-0 object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.10)]"
                             />
+                            <span className="text-[14.5px] sm:text-[15.5px] [@media(max-height:780px)]:text-[14px] font-bold tracking-[-0.022em] leading-[1.16] text-[#111111]">
+                              {item.displayLines.map((line, idx) => (
+                                <React.Fragment key={line}>
+                                  {idx > 0 && <br />}
+                                  {line}
+                                </React.Fragment>
+                              ))}
+                            </span>
                           </div>
 
-                          {/* Selection Circle */}
+                          {/* Right circular selection control */}
                           <div
-                            className={`w-[23px] h-[23px] rounded-full flex items-center justify-center transition-all ${
+                            className={`w-[25px] h-[25px] sm:w-[26px] sm:h-[26px] rounded-full shrink-0 flex items-center justify-center transition-all duration-200 ${
                               isSelected
-                                ? isDark
-                                  ? 'border-[2px] border-[#FFFFFF]'
-                                  : 'border-[2px] border-[#080808]'
-                                : isDark
-                                  ? 'border-[1.5px] border-white/20'
-                                  : 'border-[1.5px] border-[#D1D1D6]'
+                                ? 'border-[2px] border-white bg-[#111111] shadow-[0_2px_8px_rgba(0,0,0,0.28)]'
+                                : 'border-[2px] border-white/95 bg-black/15 shadow-[0_1px_4px_rgba(0,0,0,0.22)]'
                             }`}
                           >
                             {isSelected && (
                               <motion.span
-                                initial={{ scale: 0.4, opacity: 0 }}
+                                initial={{ scale: 0.45, opacity: 0 }}
                                 animate={{ scale: 1, opacity: 1 }}
-                                className={`w-[12px] h-[12px] rounded-full ${
-                                  isDark ? 'bg-[#FFFFFF]' : 'bg-[#080808]'
-                                }`}
-                              />
+                                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                                className="flex items-center justify-center"
+                              >
+                                <Check className="w-3.5 h-3.5 text-white stroke-[3]" />
+                              </motion.span>
                             )}
                           </div>
                         </div>
-
-                        <p className="text-[15px] font-bold tracking-[-0.02em] leading-[1.22] mt-3">
-                          {item.label}
-                        </p>
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="pt-1">
+              <div className="pt-2 [@media(max-height:780px)]:pt-1">
                 <button
                   type="button"
                   disabled={isCompleting}
                   onClick={handleCompleteOnboarding}
-                  className={`w-full h-[56px] rounded-full font-semibold text-[16.5px] tracking-[-0.015em] flex items-center justify-center gap-2 transition-all active:scale-[0.985] cursor-pointer disabled:opacity-70 ${
-                    isDark
-                      ? 'bg-[#FFFFFF] text-[#080808] hover:bg-zinc-200'
-                      : 'bg-[#080808] text-[#FFFFFF] hover:bg-zinc-900'
-                  }`}
+                  className="w-full h-[56px] [@media(max-height:780px)]:h-[52px] rounded-full bg-[#111111] hover:bg-[#000000] text-[#FFFFFF] font-semibold text-[17.5px] tracking-[-0.015em] flex items-center justify-center gap-2 shadow-[0_12px_26px_-10px_rgba(0,0,0,0.38)] transition-all active:scale-[0.985] cursor-pointer disabled:opacity-70"
                 >
                   {isCompleting ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
-                    <>
-                      <span>Próximo</span>
-                      <ChevronRight className="w-5 h-5 stroke-[2.4]" />
-                    </>
+                    <span>
+                      {interestCategories.length > 0
+                        ? `Continuar (${interestCategories.length})`
+                        : 'Continuar'}
+                    </span>
                   )}
                 </button>
               </div>

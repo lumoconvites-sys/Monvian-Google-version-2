@@ -23,6 +23,8 @@
         "motion_permission_granted": { "type": "number", "description": "Whether motion/orientation permission was granted (0 or 1)" },
         "welcome_card_seen": { "type": "number", "description": "Whether post-signup welcome screen was completed (0 or 1)" },
         "globe_intro_seen": { "type": "number", "description": "Whether post-onboarding 3D globe intro flight was completed (0 or 1)" },
+        "map_tutorial_status": { "type": "string", "description": "Interactive map onboarding tutorial status ('pending', 'completed', or 'skipped')" },
+        "map_tutorial_updated_at": { "type": "string", "description": "ISO timestamp of last map tutorial status update" },
         "last_access": { "type": "string", "description": "Timestamp of last access" },
         "created_at": { "type": "string", "description": "Creation timestamp" }
       },
@@ -82,12 +84,14 @@
     },
     "MapVisualIcon": {
       "title": "MapVisualIcon",
-      "description": "Visual non-interactive icon marker firmly anchored to GPS position",
+      "description": "Visual utility stop icon marker firmly anchored to GPS position",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "description": "Visual icon ID" },
-        "category": { "type": "string", "description": "Icon category identifier" },
-        "icon": { "type": "string", "description": "Icon type identifier" },
+        "id": { "type": "string", "maxLength": 120, "description": "Visual icon ID" },
+        "name": { "type": "string", "maxLength": 120, "description": "Stop point display name" },
+        "category": { "type": "string", "maxLength": 80, "description": "Icon category identifier or custom label" },
+        "icon": { "type": "string", "maxLength": 80, "description": "Lucide icon name identifier" },
+        "color": { "type": "string", "maxLength": 16, "pattern": "^#[0-9A-Fa-f]{6}$", "description": "Hex marker background color" },
         "latitude": { "type": "number", "description": "Latitude coordinate" },
         "longitude": { "type": "number", "description": "Longitude coordinate" },
         "is_active": { "type": "number", "description": "Active flag (0 or 1)" },
@@ -386,6 +390,140 @@
         "updated_at": { "type": "string", "description": "ISO timestamp of last update" }
       },
       "required": ["user_email"]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "FCM Web Push device token and user topic notification preferences",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Deterministic subscription document ID" },
+        "token": { "type": "string", "description": "FCM device registration token" },
+        "user_id": { "type": "string", "description": "Authenticated user ID" },
+        "user_email": { "type": "string", "description": "Normalized user email" },
+        "platform": { "type": "string", "description": "Client platform (web, ios-pwa, android-pwa)" },
+        "enabled": { "type": "number", "description": "Master push enabled flag (0 or 1)" },
+        "notify_new_spots": { "type": "number", "description": "Subscribe to new tourist spot alerts (0 or 1)" },
+        "notify_itinerary_updates": { "type": "number", "description": "Subscribe to itinerary update alerts (0 or 1)" },
+        "created_at": { "type": "string", "description": "ISO creation timestamp" },
+        "updated_at": { "type": "string", "description": "ISO update timestamp" }
+      },
+      "required": ["id", "user_email", "enabled"]
+    },
+    "PushAlert": {
+      "title": "PushAlert",
+      "description": "Dispatched push notification alert for new spots or itinerary updates",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique push alert ID" },
+        "type": { "type": "string", "description": "Alert category ('new_spot' or 'itinerary_update')" },
+        "title": { "type": "string", "description": "Notification title" },
+        "body": { "type": "string", "description": "Notification body message" },
+        "spot_id": { "type": "string", "description": "Optional target tourist spot ID" },
+        "itinerary_id": { "type": "string", "description": "Optional target itinerary ID" },
+        "image_url": { "type": "string", "description": "Optional cover image URL" },
+        "sent_count": { "type": "number", "description": "Number of FCM tokens delivered" },
+        "delivery_mode": { "type": "string", "description": "Delivery mode ('fcm', 'realtime', or 'hybrid')" },
+        "created_at": { "type": "string", "description": "ISO creation timestamp" }
+      },
+      "required": ["id", "type", "title", "body", "created_at"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "Local partner service or utility displayed in the city guide",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Service ID" },
+        "name": { "type": "string", "description": "Service title" },
+        "category": { "type": "string", "description": "Service category" },
+        "description": { "type": "string", "description": "Service description" },
+        "phone": { "type": "string", "description": "Contact phone or WhatsApp" },
+        "is_active": { "type": "number", "description": "Active flag (0 or 1)" }
+      },
+      "required": ["id", "name"]
+    },
+    "PlatanosPackage": {
+      "title": "PlatanosPackage",
+      "description": "Purchasable Plátanos credit bundle configured by admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Package ID" },
+        "name": { "type": "string", "description": "Package title" },
+        "platanos": { "type": "number", "description": "Credit quantity" },
+        "price_cents": { "type": "number", "description": "Price in BRL cents" },
+        "currency": { "type": "string", "description": "ISO currency code" },
+        "is_active": { "type": "number", "description": "Active flag (0 or 1)" },
+        "sort_order": { "type": "number", "description": "Display order" }
+      },
+      "required": ["id", "name", "platanos", "price_cents"]
+    },
+    "PlatanosWallet": {
+      "title": "PlatanosWallet",
+      "description": "User Plátanos balance and unlocked itineraries ledger (owner read, admin/server write only)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "number", "description": "User numeric ID" },
+        "userEmail": { "type": "string", "description": "Normalized user email" },
+        "balance": { "type": "number", "description": "Current Plátanos balance" },
+        "totalCredited": { "type": "number", "description": "Lifetime credited Plátanos" },
+        "totalSpent": { "type": "number", "description": "Lifetime spent Plátanos" },
+        "unlockedItineraryIds": { "type": "array", "description": "Unlocked premium itinerary IDs" },
+        "updated_at": { "type": "string", "description": "ISO update timestamp" }
+      },
+      "required": ["userEmail", "balance"]
+    },
+    "PlatanosOrder": {
+      "title": "PlatanosOrder",
+      "description": "Stripe Checkout order record for Plátanos credits",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Order ID" },
+        "userEmail": { "type": "string", "description": "Customer email" },
+        "packageId": { "type": "string", "description": "Purchased package ID" },
+        "platanosAmount": { "type": "number", "description": "Plátanos quantity" },
+        "amountCents": { "type": "number", "description": "Charged amount in cents" },
+        "stripeSessionId": { "type": "string", "description": "Stripe Checkout session ID" },
+        "status": { "type": "string", "description": "Order status (pending, paid, refunded)" }
+      },
+      "required": ["stripeSessionId", "userEmail", "status"]
+    },
+    "PlatanosTransaction": {
+      "title": "PlatanosTransaction",
+      "description": "Immutable Plátanos credit/debit ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Transaction ID" },
+        "userEmail": { "type": "string", "description": "Customer email" },
+        "type": { "type": "string", "description": "Transaction type" },
+        "amount": { "type": "number", "description": "Signed credit delta" },
+        "balanceBefore": { "type": "number", "description": "Balance before transaction" },
+        "balanceAfter": { "type": "number", "description": "Balance after transaction" },
+        "status": { "type": "string", "description": "Status" },
+        "createdAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["id", "userEmail", "type", "amount"]
+    },
+    "PlatanosAdminAuditLog": {
+      "title": "PlatanosAdminAuditLog",
+      "description": "Admin financial action audit entry",
+      "type": "object",
+      "properties": {
+        "adminEmail": { "type": "string", "description": "Admin email" },
+        "action": { "type": "string", "description": "Audit action code" },
+        "targetType": { "type": "string", "description": "Target entity type" },
+        "targetId": { "type": "string", "description": "Target entity ID" },
+        "createdAt": { "type": "string", "description": "ISO timestamp" }
+      },
+      "required": ["adminEmail", "action"]
+    },
+    "LegacyMediaAsset": {
+      "title": "LegacyMediaAsset",
+      "description": "Read-only preserved legacy media collection (new uploads go exclusively to Cloudinary)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Asset ID" },
+        "content_type": { "type": "string", "description": "MIME type" }
+      },
+      "required": ["id"]
     }
   },
   "firestore": {
@@ -403,7 +541,7 @@
     },
     "/user_permissions/{key}": {
       "schema": "UserPermission",
-      "description": "Persistent location and motion permissions indexed by user email or global_device"
+      "description": "Persistent location and motion permissions indexed by user email"
     },
     "/host_profiles/{email}": {
       "schema": "HostProfile",
@@ -423,11 +561,15 @@
     },
     "/system_settings/{key}": {
       "schema": "SystemSetting",
-      "description": "Persistent system and map settings"
+      "description": "Persistent non-sensitive system and map settings"
     },
     "/events/{id}": {
       "schema": "Event",
       "description": "Persistent city events"
+    },
+    "/services/{id}": {
+      "schema": "ServiceItem",
+      "description": "Persistent city services"
     },
     "/reviews/{id}": {
       "schema": "Review",
@@ -440,6 +582,14 @@
     "/itineraries/{id}": {
       "schema": "Itinerary",
       "description": "Persistent curated routes"
+    },
+    "/itinerary_days/{id}": {
+      "schema": "ItineraryDay",
+      "description": "Persistent curated itinerary day segments"
+    },
+    "/itinerary_steps/{id}": {
+      "schema": "ItineraryStep",
+      "description": "Persistent curated itinerary stops"
     },
     "/user_itineraries/{id}": {
       "schema": "UserItinerary",
@@ -464,6 +614,46 @@
     "/stories/{id}": {
       "schema": "Story",
       "description": "Persistent 24-hour stories"
+    },
+    "/push_subscriptions/{id}": {
+      "schema": "PushSubscription",
+      "description": "FCM Web Push device tokens and topic subscriptions"
+    },
+    "/push_alerts/{id}": {
+      "schema": "PushAlert",
+      "description": "Published alerts for new tourist spots and itinerary updates"
+    },
+    "/platanos_packages/{id}": {
+      "schema": "PlatanosPackage",
+      "description": "Purchasable Plátanos credit packages"
+    },
+    "/platanos_wallets/{email}": {
+      "schema": "PlatanosWallet",
+      "description": "Protected user Plátanos wallets (owner read, admin write only)"
+    },
+    "/platanos_orders/{id}": {
+      "schema": "PlatanosOrder",
+      "description": "Stripe Checkout orders for Plátanos (owner read, admin write only)"
+    },
+    "/platanos_transactions/{id}": {
+      "schema": "PlatanosTransaction",
+      "description": "Plátanos financial ledger transactions (owner read, admin write only)"
+    },
+    "/platanos_itinerary_unlocks/{id}": {
+      "schema": "PlatanosTransaction",
+      "description": "Premium itinerary unlock records (owner read, admin write only)"
+    },
+    "/platanos_admin_audit_logs/{id}": {
+      "schema": "PlatanosAdminAuditLog",
+      "description": "Admin financial audit logs (admin only)"
+    },
+    "/purchases/{id}": {
+      "schema": "PlatanosOrder",
+      "description": "Stripe purchase records (owner read, admin write only)"
+    },
+    "/media_assets/{id}": {
+      "schema": "LegacyMediaAsset",
+      "description": "Preserved legacy read-only media collection (new writes disabled)"
     }
   }
 }

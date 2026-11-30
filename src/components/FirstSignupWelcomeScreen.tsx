@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -6,6 +6,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 interface FirstSignupWelcomeScreenProps {
   onComplete: () => void;
   theme?: 'dark' | 'light';
+  userName?: string | null;
 }
 
 const PinFeatureIcon: React.FC<{ isDark?: boolean }> = ({ isDark = false }) => (
@@ -133,11 +134,38 @@ const MinimalWavingHandIcon: React.FC<{ isDark?: boolean }> = ({ isDark = false 
 export const FirstSignupWelcomeScreen: React.FC<FirstSignupWelcomeScreenProps> = ({
   onComplete,
   theme = 'light',
+  userName,
 }) => {
   const isDark = false;
   const { tr } = useLanguage();
   const prefersReducedMotion = useReducedMotion();
   const [isClosing, setIsClosing] = useState(false);
+
+  // Immediately clear boot preloader so the Welcome Screen animates in crisply on first PWA launch
+  useEffect(() => {
+    try {
+      const hidePreloader = (window as unknown as { __monvianHidePreloaderImmediately?: () => void })
+        .__monvianHidePreloaderImmediately;
+      if (typeof hidePreloader === 'function') {
+        hidePreloader();
+      } else {
+        const preloader = document.getElementById('monvian-app-preloader');
+        if (preloader) {
+          preloader.style.display = 'none';
+          preloader.style.opacity = '0';
+          preloader.style.pointerEvents = 'none';
+        }
+      }
+    } catch {}
+  }, []);
+
+  const firstName = useMemo(() => {
+    const raw = String(userName || '').trim();
+    if (!raw) return '';
+    const firstToken = raw.split(/\s+/)[0] || '';
+    if (!firstToken) return '';
+    return firstToken.charAt(0).toUpperCase() + firstToken.slice(1);
+  }, [userName]);
 
   const handleDismiss = useCallback(() => {
     if (isClosing) return;
@@ -186,7 +214,7 @@ export const FirstSignupWelcomeScreen: React.FC<FirstSignupWelcomeScreenProps> =
       role="dialog"
       aria-modal="true"
       aria-labelledby="first-welcome-title"
-      initial={{ opacity: 0 }}
+      initial={{ opacity: 1 }}
       animate={{ opacity: 1 }}
       exit={
         prefersReducedMotion
@@ -198,8 +226,8 @@ export const FirstSignupWelcomeScreen: React.FC<FirstSignupWelcomeScreenProps> =
               transition: { duration: 0.38, ease: baseEase },
             }
       }
-      transition={{ duration: prefersReducedMotion ? 0.18 : 0.48, ease: baseEase }}
-      className="fixed inset-0 z-[260] w-full select-none overflow-hidden"
+      transition={{ duration: prefersReducedMotion ? 0.16 : 0.38, ease: baseEase }}
+      className="fixed inset-0 z-[280] w-full select-none overflow-hidden"
       style={{
         top: 0,
         bottom: 0,
@@ -250,11 +278,13 @@ export const FirstSignupWelcomeScreen: React.FC<FirstSignupWelcomeScreenProps> =
                     ? { duration: 0.16 }
                     : { ...iosSpring, delay: 0.22 }
                 }
-                className={`inline-flex items-center justify-center gap-2.5 text-[35px] sm:text-[41px] font-bold tracking-[-0.025em] leading-[1.08] ${
+                className={`inline-flex flex-wrap items-center justify-center gap-2 text-[32px] sm:text-[38px] font-bold tracking-[-0.025em] leading-[1.1] ${
                   isDark ? 'text-[#FFFFFF]' : 'text-[#000000]'
                 }`}
               >
-                <span>{tr('Bem-vindo')}</span>
+                <span>
+                  {firstName ? `${tr('Bem-vindo')} ${firstName}` : tr('Bem-vindo')}
+                </span>
                 <motion.span
                   initial={prefersReducedMotion ? { opacity: 1 } : { scale: 0.6, rotate: -18 }}
                   animate={

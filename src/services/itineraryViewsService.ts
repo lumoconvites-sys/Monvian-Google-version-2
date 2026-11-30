@@ -1,13 +1,12 @@
 /**
  * Real-time Itinerary View Counting Service
  * Automatically tracks and increments itinerary views (+1) when a user clicks Play,
- * synchronizing across clients via Cloud Firestore, Supabase, Server-Sent Events (SSE), and LocalStorage.
+ * synchronizing across clients via Cloud Firestore, Server-Sent Events (SSE), and LocalStorage.
  */
 
 import { useState, useEffect } from 'react';
 import { collection, doc, getDoc, setDoc, onSnapshot, increment } from 'firebase/firestore';
 import { firestore } from './firestoreSync';
-import { supabase } from '../lib/supabase';
 
 // Baseline view counts matching the user's example (e.g. 16.200 views for top itinerary)
 export const INITIAL_ITINERARY_VIEW_COUNTS: Record<string, number> = {
@@ -154,18 +153,7 @@ export async function recordItineraryPlayView(itinerary: any): Promise<number> {
     }, { merge: true }).catch(() => {});
   } catch (e) {}
 
-  // 3. Send to Supabase
-  if (supabase) {
-    try {
-      supabase
-        .from('itineraries')
-        .update({ usage_count: nextViews })
-        .eq('id', canonicalId)
-        .then(() => {});
-    } catch (e) {}
-  }
-
-  // 4. Broadcast to other tabs via BroadcastChannel
+  // 3. Broadcast to other tabs via BroadcastChannel
   try {
     if (typeof window !== 'undefined' && window.BroadcastChannel) {
       const channel = new BroadcastChannel('monvian_itinerary_views_sync');

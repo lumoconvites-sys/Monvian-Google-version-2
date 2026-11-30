@@ -20,6 +20,7 @@ import {
   Heart,
   MapPin,
 } from 'lucide-react';
+import { useAdminTheme } from './adminTheme';
 
 const CARD_SHADOW =
   '0 6px 22px -6px rgba(15, 23, 42, 0.055), 0 1px 4px rgba(15, 23, 42, 0.025)';
@@ -87,11 +88,11 @@ const AdminUserAvatar: React.FC<AdminUserAvatarProps> = ({
   return (
     <div
       aria-hidden="true"
-      className={`${sizeClass} rounded-full bg-[#E6E8EC] flex items-end justify-center overflow-hidden shrink-0 ${ringClass}`}
+      className={`${sizeClass} rounded-full bg-[#E6E8EC] admin-dark:bg-[#1E1E24] flex items-end justify-center overflow-hidden shrink-0 ${ringClass}`}
     >
       <svg
         viewBox="0 0 48 48"
-        className="w-[78%] h-[78%] text-[#BFC5D0]"
+        className="w-[78%] h-[78%] text-[#BFC5D0] admin-dark:text-zinc-600"
         fill="currentColor"
       >
         <circle cx="24" cy="17" r="9.5" />
@@ -182,6 +183,9 @@ function resolveUserRegionPreference(user: any): string {
 }
 
 export const AdminUsers: React.FC = () => {
+  const { isDark } = useAdminTheme();
+  const cardShadow = isDark ? 'none' : CARD_SHADOW;
+  const pillShadow = isDark ? 'none' : PILL_SHADOW;
   const prefersReducedMotion = useReducedMotion() ?? false;
   const [users, setUsers] = useState<any[]>([]);
   const [stats, setStats] = useState<{
@@ -430,13 +434,13 @@ export const AdminUsers: React.FC = () => {
   };
 
   const getReferralBadgeStyle = (source?: string) => {
-    if (!source) return 'bg-[#F3F4F6] text-[#4B5563] border-black/[0.05]';
+    if (!source) return 'bg-[#F3F4F6] text-[#4B5563] border-black/[0.05] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 admin-dark:border-white/[0.09]';
     const s = source.toLowerCase();
-    if (s.includes('tiktok')) return 'bg-rose-50 text-rose-700 border-rose-200/80';
-    if (s.includes('instagram')) return 'bg-purple-50 text-purple-700 border-purple-200/80';
-    if (s.includes('indica') || s.includes('amigo')) return 'bg-blue-50 text-blue-700 border-blue-200/80';
-    if (s.includes('google')) return 'bg-sky-50 text-sky-700 border-sky-200/80';
-    return 'bg-[#F3F4F6] text-[#374151] border-black/[0.06]';
+    if (s.includes('tiktok')) return 'bg-rose-50 text-rose-700 border-rose-200/80 admin-dark:bg-rose-500/15 admin-dark:text-rose-300 admin-dark:border-rose-500/30';
+    if (s.includes('instagram')) return 'bg-purple-50 text-purple-700 border-purple-200/80 admin-dark:bg-purple-500/15 admin-dark:text-purple-300 admin-dark:border-purple-500/30';
+    if (s.includes('indica') || s.includes('amigo')) return 'bg-blue-50 text-blue-700 border-blue-200/80 admin-dark:bg-[#1668FF]/18 admin-dark:text-[#60A5FA] admin-dark:border-[#1668FF]/30';
+    if (s.includes('google')) return 'bg-sky-50 text-sky-700 border-sky-200/80 admin-dark:bg-sky-500/15 admin-dark:text-sky-300 admin-dark:border-sky-500/30';
+    return 'bg-[#F3F4F6] text-[#374151] border-black/[0.06] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 admin-dark:border-white/[0.09]';
   };
 
   return (
@@ -460,10 +464,10 @@ export const AdminUsers: React.FC = () => {
       {/* Clean Minimal Title & Subtitle Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 pt-0.5">
         <div className="max-w-xl">
-          <h1 className="text-[31px] sm:text-[36px] font-bold text-[#181C23] tracking-[-0.035em] leading-[1.08]">
+          <h1 className="text-[31px] sm:text-[36px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.035em] leading-[1.08]">
             Usuários &amp; Comunidade
           </h1>
-          <p className="text-[14.5px] sm:text-[15.5px] font-normal text-[#6B7280] leading-[1.4] mt-2">
+          <p className="text-[14.5px] sm:text-[15.5px] font-normal text-[#6B7280] admin-dark:text-zinc-400 leading-[1.4] mt-2">
             Gerencie os usuários da plataforma e acompanhe a comunidade.
           </p>
         </div>
@@ -474,8 +478,8 @@ export const AdminUsers: React.FC = () => {
             value={selectedReferral}
             onChange={(e) => setSelectedReferral(e.target.value)}
             aria-label="Filtrar por canal de origem"
-            className="h-10 px-3.5 bg-white border border-black/[0.06] rounded-full text-[13px] font-medium text-[#232730] focus:outline-none focus:ring-2 focus:ring-[#1C1F26]/15 cursor-pointer"
-            style={{ boxShadow: PILL_SHADOW }}
+            className="h-10 px-3.5 bg-white border border-black/[0.06] rounded-full text-[13px] font-medium text-[#232730] admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white focus:outline-none focus:ring-2 focus:ring-[#1C1F26]/15 cursor-pointer"
+            style={{ boxShadow: pillShadow }}
           >
             {REFERRAL_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -488,10 +492,10 @@ export const AdminUsers: React.FC = () => {
             type="button"
             onClick={() => fetchUsers(true)}
             disabled={refreshing}
-            className="h-10 inline-flex items-center gap-2 px-4 rounded-full bg-white border border-black/[0.06] text-[13px] font-semibold text-[#181C23] cursor-pointer active:scale-[0.97] transition-all disabled:opacity-60"
-            style={{ boxShadow: PILL_SHADOW }}
+            className="h-10 inline-flex items-center gap-2 px-4 rounded-full bg-white border border-black/[0.06] text-[13px] font-semibold text-[#181C23] admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:hover:bg-[#18181D] cursor-pointer active:scale-[0.97] transition-all disabled:opacity-60"
+            style={{ boxShadow: pillShadow }}
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#374151] ${refreshing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#374151] admin-dark:text-zinc-300 ${refreshing ? 'animate-spin' : ''}`} />
             <span>{refreshing ? 'Atualizando...' : 'Atualizar'}</span>
           </button>
         </div>
@@ -501,25 +505,25 @@ export const AdminUsers: React.FC = () => {
       <div className="grid grid-cols-2 gap-3 sm:gap-4">
         {/* Card 1: Total Users */}
         <div
-          className="rounded-[22px] bg-white border border-black/[0.04] p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5"
-          style={{ boxShadow: CARD_SHADOW }}
+          className="rounded-[22px] bg-white border border-black/[0.04] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5"
+          style={{ boxShadow: cardShadow }}
         >
-          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#F2F3F5] flex items-center justify-center shrink-0 text-[#1F242D]">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#F2F3F5] admin-dark:bg-[#18181D] flex items-center justify-center shrink-0 text-[#1F242D] admin-dark:text-zinc-200">
             <Users className="w-[17px] h-[17px] sm:w-[20px] sm:h-[20px] stroke-[1.9]" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[20px] sm:text-[24px] font-bold text-[#181C23] tracking-[-0.03em] leading-none tabular-nums">
+              <span className="text-[20px] sm:text-[24px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.03em] leading-none tabular-nums">
                 {loading ? '—' : totalUsersCount.toLocaleString('pt-BR')}
               </span>
               <span
                 aria-hidden="true"
-                className="w-[19px] h-[19px] sm:w-[20px] sm:h-[20px] rounded-full bg-[#E9F5EE] text-[#339362] flex items-center justify-center shrink-0"
+                className="w-[19px] h-[19px] sm:w-[20px] sm:h-[20px] rounded-full bg-[#E9F5EE] text-[#339362] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-400 flex items-center justify-center shrink-0"
               >
                 <ArrowUp className="w-3 h-3 stroke-[2.4]" />
               </span>
             </div>
-            <p className="text-[10.5px] sm:text-[12.5px] font-medium text-[#6B7280] leading-[1.2] mt-1">
+            <p className="text-[10.5px] sm:text-[12.5px] font-medium text-[#6B7280] admin-dark:text-zinc-400 leading-[1.2] mt-1">
               Usuários cadastrados
             </p>
           </div>
@@ -527,25 +531,25 @@ export const AdminUsers: React.FC = () => {
 
         {/* Card 2: Completed Onboarding */}
         <div
-          className="rounded-[22px] bg-white border border-black/[0.04] p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5"
-          style={{ boxShadow: CARD_SHADOW }}
+          className="rounded-[22px] bg-white border border-black/[0.04] admin-dark:bg-[#111114] admin-dark:border-white/[0.09] p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3.5"
+          style={{ boxShadow: cardShadow }}
         >
-          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#F2F3F5] flex items-center justify-center shrink-0 text-[#1F242D]">
+          <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#F2F3F5] admin-dark:bg-[#18181D] flex items-center justify-center shrink-0 text-[#1F242D] admin-dark:text-zinc-200">
             <Check className="w-[17px] h-[17px] sm:w-[20px] sm:h-[20px] stroke-[2.2]" />
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[20px] sm:text-[24px] font-bold text-[#181C23] tracking-[-0.03em] leading-none tabular-nums">
+              <span className="text-[20px] sm:text-[24px] font-bold text-[#181C23] admin-dark:text-white tracking-[-0.03em] leading-none tabular-nums">
                 {loading ? '—' : completedOnboardingCount.toLocaleString('pt-BR')}
               </span>
               <span
                 aria-hidden="true"
-                className="w-[19px] h-[19px] sm:w-[20px] sm:h-[20px] rounded-full bg-[#E9F5EE] text-[#339362] flex items-center justify-center shrink-0"
+                className="w-[19px] h-[19px] sm:w-[20px] sm:h-[20px] rounded-full bg-[#E9F5EE] text-[#339362] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-400 flex items-center justify-center shrink-0"
               >
                 <ArrowUp className="w-3 h-3 stroke-[2.4]" />
               </span>
             </div>
-            <p className="text-[10.5px] sm:text-[12.5px] font-medium text-[#6B7280] leading-[1.2] mt-1">
+            <p className="text-[10.5px] sm:text-[12.5px] font-medium text-[#6B7280] admin-dark:text-zinc-400 leading-[1.2] mt-1">
               Onboarding concluído
             </p>
           </div>
@@ -556,24 +560,24 @@ export const AdminUsers: React.FC = () => {
       <div ref={filterContainerRef} className="relative z-20">
         <div className="flex items-center gap-2.5">
           <div
-            className="flex-1 h-[48px] rounded-full bg-white border border-black/[0.045] px-4 flex items-center gap-2.5 transition-shadow focus-within:ring-2 focus-within:ring-[#1C1F26]/10"
-            style={{ boxShadow: CARD_SHADOW }}
+            className="flex-1 h-[48px] rounded-full bg-white border border-black/[0.045] admin-dark:bg-[#111114] admin-dark:border-white/[0.10] px-4 flex items-center gap-2.5 transition-shadow focus-within:ring-2 focus-within:ring-[#1C1F26]/10 admin-dark:focus-within:ring-[#1668FF]/30"
+            style={{ boxShadow: cardShadow }}
           >
-            <Search className="w-[18px] h-[18px] text-[#374151] shrink-0 stroke-[2]" />
+            <Search className="w-[18px] h-[18px] text-[#374151] admin-dark:text-zinc-400 shrink-0 stroke-[2]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar usuário…"
               aria-label="Buscar usuário"
-              className="w-full bg-transparent border-none outline-none text-[14.5px] text-[#181C23] placeholder:text-[#8E95A2]"
+              className="w-full bg-transparent border-none outline-none text-[14.5px] text-[#181C23] placeholder:text-[#8E95A2] admin-dark:text-white admin-dark:placeholder:text-zinc-500"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Limpar busca"
-                className="w-7 h-7 rounded-full flex items-center justify-center text-[#6B7280] hover:text-[#181C23] hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
+                className="w-7 h-7 rounded-full flex items-center justify-center text-[#6B7280] hover:text-[#181C23] hover:bg-[#F3F4F6] admin-dark:text-zinc-400 admin-dark:hover:text-white admin-dark:hover:bg-[#18181D] transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -587,16 +591,16 @@ export const AdminUsers: React.FC = () => {
             aria-expanded={isFilterOpen}
             className={`relative w-[48px] h-[48px] rounded-full border flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all ${
               isFilterOpen
-                ? 'bg-[#1C1F26] text-white border-[#1C1F26]'
-                : 'bg-white text-[#1F242D] border-black/[0.045]'
+                ? 'bg-[#1C1F26] text-white border-[#1C1F26] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF]'
+                : 'bg-white text-[#1F242D] border-black/[0.045] admin-dark:bg-[#111114] admin-dark:text-zinc-200 admin-dark:border-white/[0.10] admin-dark:hover:bg-[#18181D]'
             }`}
-            style={{ boxShadow: CARD_SHADOW }}
+            style={{ boxShadow: cardShadow }}
           >
             <SlidersHorizontal className="w-[18px] h-[18px] stroke-[2]" />
             {selectedReferral !== 'all' && !isFilterOpen && (
               <span
                 aria-hidden="true"
-                className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#1C1F26] ring-2 ring-white"
+                className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#1C1F26] ring-2 ring-white admin-dark:bg-[#60A5FA] admin-dark:ring-[#111114]"
               />
             )}
           </button>
@@ -610,14 +614,15 @@ export const AdminUsers: React.FC = () => {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.98 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute right-0 mt-2.5 w-full sm:w-[340px] rounded-[24px] bg-white border border-black/[0.06] p-4 z-30"
+              className="absolute right-0 mt-2.5 w-full sm:w-[340px] rounded-[24px] bg-white admin-dark:bg-[#111114] border border-black/[0.06] admin-dark:border-white/[0.10] p-4 z-30"
               style={{
-                boxShadow:
-                  '0 18px 40px -12px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.05)',
+                boxShadow: isDark
+                  ? '0 22px 48px -12px rgba(0, 0, 0, 0.85)'
+                  : '0 18px 40px -12px rgba(15, 23, 42, 0.16), 0 4px 12px rgba(15, 23, 42, 0.05)',
               }}
             >
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[13px] font-semibold text-[#181C23]">
+                <span className="text-[13px] font-semibold text-[#181C23] admin-dark:text-white">
                   Origem do Cadastro
                 </span>
                 <div className="flex items-center gap-2">
@@ -625,7 +630,7 @@ export const AdminUsers: React.FC = () => {
                     <button
                       type="button"
                       onClick={clearAllFilters}
-                      className="text-[12px] font-medium text-[#6B7280] hover:text-[#181C23] cursor-pointer"
+                      className="text-[12px] font-medium text-[#6B7280] hover:text-[#181C23] admin-dark:text-zinc-400 admin-dark:hover:text-white cursor-pointer"
                     >
                       Limpar
                     </button>
@@ -634,7 +639,7 @@ export const AdminUsers: React.FC = () => {
                     type="button"
                     onClick={() => fetchUsers(true)}
                     disabled={refreshing}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[11.5px] font-medium text-[#181C23] cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[11.5px] font-medium text-[#181C23] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-200 cursor-pointer transition-colors"
                   >
                     <RefreshCw className={`w-3 h-3 ${refreshing ? 'animate-spin' : ''}`} />
                     <span>Atualizar</span>
@@ -655,8 +660,8 @@ export const AdminUsers: React.FC = () => {
                       }}
                       className={`h-[34px] px-3.5 rounded-full text-[12.5px] font-medium transition-all cursor-pointer active:scale-[0.97] ${
                         active
-                          ? 'bg-[#1C1F26] text-white'
-                          : 'bg-[#F4F5F7] text-[#374151] hover:bg-[#E8EAEE]'
+                          ? 'bg-[#1C1F26] text-white admin-dark:bg-[#1668FF]'
+                          : 'bg-[#F4F5F7] text-[#374151] hover:bg-[#E8EAEE] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 admin-dark:hover:bg-[#23232A]'
                       }`}
                     >
                       {opt.label}
@@ -693,10 +698,10 @@ export const AdminUsers: React.FC = () => {
               onClick={() => setSelectedStatus(item.id)}
               className={`h-[36px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer select-none active:scale-[0.96] ${
                 isSelected
-                  ? 'bg-[#1C1F26] text-white border border-[#1C1F26]'
-                  : 'bg-white text-[#232730] border border-black/[0.04] hover:bg-[#FAFAFB]'
+                  ? 'bg-[#1C1F26] text-white border border-[#1C1F26] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF]'
+                  : 'bg-white text-[#232730] border border-black/[0.04] hover:bg-[#FAFAFB] admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:hover:bg-[#18181D]'
               }`}
-              style={!isSelected ? { boxShadow: PILL_SHADOW } : undefined}
+              style={!isSelected ? { boxShadow: pillShadow } : undefined}
             >
               {item.label}
             </button>
@@ -706,7 +711,7 @@ export const AdminUsers: React.FC = () => {
         {/* Subtle Vertical Divider */}
         <span
           aria-hidden="true"
-          className="w-px h-5 bg-[#D4D8E0] shrink-0 mx-0.5"
+          className="w-px h-5 bg-[#D4D8E0] admin-dark:bg-white/[0.14] shrink-0 mx-0.5"
         />
 
         {/* Onboarding Pills */}
@@ -727,10 +732,10 @@ export const AdminUsers: React.FC = () => {
               onClick={() => setSelectedOnboarding(item.id)}
               className={`h-[36px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer select-none active:scale-[0.96] ${
                 isSelected
-                  ? 'bg-[#1C1F26] text-white border border-[#1C1F26]'
-                  : 'bg-white text-[#232730] border border-black/[0.04] hover:bg-[#FAFAFB]'
+                  ? 'bg-[#1C1F26] text-white border border-[#1C1F26] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF]'
+                  : 'bg-white text-[#232730] border border-black/[0.04] hover:bg-[#FAFAFB] admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:hover:bg-[#18181D]'
               }`}
-              style={!isSelected ? { boxShadow: PILL_SHADOW } : undefined}
+              style={!isSelected ? { boxShadow: pillShadow } : undefined}
             >
               {item.label}
             </button>
@@ -745,34 +750,34 @@ export const AdminUsers: React.FC = () => {
             {[0, 1, 2, 3].map((idx) => (
               <div
                 key={idx}
-                className="rounded-[24px] bg-white border border-black/[0.04] p-4 flex items-center gap-3.5 animate-pulse"
-                style={{ boxShadow: CARD_SHADOW }}
+                className="rounded-[24px] bg-white admin-dark:bg-[#111114] border border-black/[0.04] admin-dark:border-white/[0.09] p-4 flex items-center gap-3.5 animate-pulse"
+                style={{ boxShadow: cardShadow }}
               >
-                <div className="w-[52px] h-[52px] rounded-full bg-[#ECEEF2] shrink-0" />
+                <div className="w-[52px] h-[52px] rounded-full bg-[#ECEEF2] admin-dark:bg-[#18181D] shrink-0" />
                 <div className="flex-1 space-y-2">
-                  <div className="h-4 w-32 rounded-full bg-[#ECEEF2]" />
-                  <div className="h-3 w-48 rounded-full bg-[#F2F4F7]" />
-                  <div className="h-3 w-12 rounded-full bg-[#F2F4F7]" />
+                  <div className="h-4 w-32 rounded-full bg-[#ECEEF2] admin-dark:bg-[#18181D]" />
+                  <div className="h-3 w-48 rounded-full bg-[#F2F4F7] admin-dark:bg-[#18181D]" />
+                  <div className="h-3 w-12 rounded-full bg-[#F2F4F7] admin-dark:bg-[#18181D]" />
                 </div>
               </div>
             ))}
           </div>
         ) : filteredUsers.length === 0 ? (
           <div
-            className="rounded-[24px] bg-white border border-black/[0.04] py-10 px-6 text-center"
-            style={{ boxShadow: CARD_SHADOW }}
+            className="rounded-[24px] bg-white admin-dark:bg-[#111114] border border-black/[0.04] admin-dark:border-white/[0.09] py-10 px-6 text-center"
+            style={{ boxShadow: cardShadow }}
           >
-            <p className="text-[14px] font-semibold text-[#181C23]">
+            <p className="text-[14px] font-semibold text-[#181C23] admin-dark:text-white">
               Nenhum usuário encontrado
             </p>
-            <p className="text-[12.5px] text-[#6B7280] mt-1">
+            <p className="text-[12.5px] text-[#6B7280] admin-dark:text-zinc-400 mt-1">
               Ajuste a busca ou os filtros aplicados para visualizar os membros.
             </p>
             {hasActiveFilters && (
               <button
                 type="button"
                 onClick={clearAllFilters}
-                className="mt-4 h-9 px-4 rounded-full bg-[#1C1F26] text-white text-[12.5px] font-medium cursor-pointer active:scale-[0.97]"
+                className="mt-4 h-9 px-4 rounded-full bg-[#1C1F26] admin-dark:bg-[#1668FF] text-white text-[12.5px] font-medium cursor-pointer active:scale-[0.97]"
               >
                 Limpar filtros
               </button>
@@ -792,25 +797,25 @@ export const AdminUsers: React.FC = () => {
                   key={user.id}
                   type="button"
                   onClick={() => setSelectedUserDetail(user)}
-                  className="w-full text-left rounded-[24px] bg-white border border-black/[0.04] px-4 py-3.5 flex items-center gap-3.5 cursor-pointer active:scale-[0.985] transition-transform"
-                  style={{ boxShadow: CARD_SHADOW }}
+                  className="w-full text-left rounded-[24px] bg-white admin-dark:bg-[#111114] border border-black/[0.04] admin-dark:border-white/[0.09] px-4 py-3.5 flex items-center gap-3.5 cursor-pointer active:scale-[0.985] transition-transform"
+                  style={{ boxShadow: cardShadow }}
                 >
                   <AdminUserAvatar user={user} sizeClass="w-[52px] h-[52px]" />
 
                   <div className="flex-1 min-w-0">
                     {/* Row 1: Name + Status Pill */}
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-[15.5px] text-[#181C23] tracking-[-0.015em] truncate">
+                      <span className="font-semibold text-[15.5px] text-[#181C23] admin-dark:text-white tracking-[-0.015em] truncate">
                         {user.name || 'Membro Monvian'}
                       </span>
 
                       {isBanned ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFF1F4] text-[#4B5563] text-[11.5px] font-medium shrink-0">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EFF1F4] text-[#4B5563] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 text-[11.5px] font-medium shrink-0">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#64748B]" />
                           Banido
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E7F6EC] text-[#1F7A47] text-[11.5px] font-medium shrink-0">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E7F6EC] text-[#1F7A47] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300 text-[11.5px] font-medium shrink-0">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#22A05B]" />
                           Ativo
                         </span>
@@ -818,7 +823,7 @@ export const AdminUsers: React.FC = () => {
                     </div>
 
                     {/* Row 2: ID • Email */}
-                    <p className="text-[12.5px] text-[#6B7280] truncate mt-0.5 tabular-nums">
+                    <p className="text-[12.5px] text-[#6B7280] admin-dark:text-zinc-400 truncate mt-0.5 tabular-nums">
                       ID: {user.id} <span aria-hidden="true">•</span>{' '}
                       {user.email || user.whatsapp || 'Sem e-mail'}
                     </p>
@@ -834,7 +839,7 @@ export const AdminUsers: React.FC = () => {
                         )}
                         {isCompleted && (
                           <Check
-                            className="w-[14px] h-[14px] text-[#2F3540] stroke-[2.5] shrink-0"
+                            className="w-[14px] h-[14px] text-[#2F3540] admin-dark:text-zinc-300 stroke-[2.5] shrink-0"
                             aria-label="Onboarding concluído"
                           />
                         )}
@@ -842,7 +847,7 @@ export const AdminUsers: React.FC = () => {
                     )}
                   </div>
 
-                  <ChevronRight className="w-[18px] h-[18px] text-[#374151] shrink-0" />
+                  <ChevronRight className="w-[18px] h-[18px] text-[#374151] admin-dark:text-zinc-500 shrink-0" />
                 </button>
               );
             })}
@@ -852,8 +857,8 @@ export const AdminUsers: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((prev) => prev + PAGE_BATCH_SIZE)}
-                  className="h-10 px-5 rounded-full bg-white border border-black/[0.05] text-[13px] font-medium text-[#181C23] cursor-pointer active:scale-[0.97] transition-transform"
-                  style={{ boxShadow: PILL_SHADOW }}
+                  className="h-10 px-5 rounded-full bg-white border border-black/[0.05] text-[13px] font-medium text-[#181C23] admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:hover:bg-[#18181D] cursor-pointer active:scale-[0.97] transition-transform"
+                  style={{ boxShadow: pillShadow }}
                 >
                   Carregar mais ({filteredUsers.length - visibleUsers.length} restantes)
                 </button>
@@ -865,13 +870,13 @@ export const AdminUsers: React.FC = () => {
 
       {/* DESKTOP: Preserved Administrative Table */}
       <div
-        className="hidden md:block bg-white rounded-[24px] border border-black/[0.05] overflow-hidden"
-        style={{ boxShadow: CARD_SHADOW }}
+        className="hidden md:block bg-white admin-dark:bg-[#111114] rounded-[24px] border border-black/[0.05] admin-dark:border-white/[0.09] overflow-hidden"
+        style={{ boxShadow: cardShadow }}
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 bg-[#FAFBFD] text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider">
+              <tr className="border-b border-slate-100 admin-dark:border-white/[0.08] bg-[#FAFBFD] admin-dark:bg-[#16161A] text-[11px] font-semibold text-[#6B7280] admin-dark:text-zinc-400 uppercase tracking-wider">
                 <th className="py-3.5 px-6">Usuário</th>
                 <th className="py-3.5 px-6">Origem / Onboarding</th>
                 <th className="py-3.5 px-6">Status</th>
@@ -879,17 +884,17 @@ export const AdminUsers: React.FC = () => {
                 <th className="py-3.5 px-6 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+            <tbody className="divide-y divide-slate-100 admin-dark:divide-white/[0.07] text-xs sm:text-sm">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-[#6B7280] font-medium">
-                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#1C1F26]" />
+                  <td colSpan={5} className="py-12 text-center text-[#6B7280] admin-dark:text-zinc-400 font-medium">
+                    <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#1C1F26] admin-dark:text-[#60A5FA]" />
                     Carregando base de usuários...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-[#6B7280]">
+                  <td colSpan={5} className="py-12 text-center text-[#6B7280] admin-dark:text-zinc-400">
                     Nenhum usuário localizado com os filtros selecionados.
                   </td>
                 </tr>
@@ -902,23 +907,23 @@ export const AdminUsers: React.FC = () => {
                     !rawOrigin || rawOrigin.toLowerCase().includes('direto');
 
                   return (
-                    <tr key={user.id} className="hover:bg-[#FAFBFD] transition-colors">
+                    <tr key={user.id} className="hover:bg-[#FAFBFD] admin-dark:hover:bg-[#18181D]/60 transition-colors">
                       {/* Column 1: User details */}
                       <td className="py-3.5 px-6">
                         <div className="flex items-center gap-3">
                           <AdminUserAvatar user={user} sizeClass="w-10 h-10" />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-semibold text-[#181C23] text-sm truncate">
+                              <span className="font-semibold text-[#181C23] admin-dark:text-white text-sm truncate">
                                 {user.name || 'Membro Monvian'}
                               </span>
                               {user.role === 'admin' && (
-                                <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[#F2F3F5] text-[#374151]">
+                                <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[#F2F3F5] text-[#374151] admin-dark:bg-[#18181D] admin-dark:text-zinc-300">
                                   Gerente
                                 </span>
                               )}
                             </div>
-                            <span className="text-[12px] text-[#6B7280] block tabular-nums">
+                            <span className="text-[12px] text-[#6B7280] admin-dark:text-zinc-400 block tabular-nums">
                               ID: {user.id} • {user.email || user.whatsapp || 'Sem e-mail'}
                             </span>
                           </div>
@@ -944,11 +949,11 @@ export const AdminUsers: React.FC = () => {
                           )}
                           {isCompleted ? (
                             <Check
-                              className="w-4 h-4 text-[#2F3540] stroke-[2.5] shrink-0"
+                              className="w-4 h-4 text-[#2F3540] admin-dark:text-zinc-300 stroke-[2.5] shrink-0"
                               aria-label="Onboarding concluído"
                             />
                           ) : (
-                            <span className="text-[11px] font-medium text-[#6B7280]">
+                            <span className="text-[11px] font-medium text-[#6B7280] admin-dark:text-zinc-400">
                               Passo {user.onboarding_step || 1}/5
                             </span>
                           )}
@@ -958,12 +963,12 @@ export const AdminUsers: React.FC = () => {
                       {/* Column 3: Status Pill */}
                       <td className="py-3.5 px-6 whitespace-nowrap">
                         {isBanned ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EFF1F4] text-[#4B5563] text-[12px] font-medium">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EFF1F4] text-[#4B5563] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 text-[12px] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#64748B]" />
                             Banido
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E7F6EC] text-[#1F7A47] text-[12px] font-medium">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E7F6EC] text-[#1F7A47] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300 text-[12px] font-medium">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#22A05B]" />
                             Ativo
                           </span>
@@ -971,7 +976,7 @@ export const AdminUsers: React.FC = () => {
                       </td>
 
                       {/* Column 4: Created date */}
-                      <td className="py-3.5 px-6 text-[#4B5563] font-medium whitespace-nowrap text-xs tabular-nums">
+                      <td className="py-3.5 px-6 text-[#4B5563] admin-dark:text-zinc-400 font-medium whitespace-nowrap text-xs tabular-nums">
                         {formatDate(user.created_at)}
                       </td>
 
@@ -981,7 +986,7 @@ export const AdminUsers: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setSelectedUserDetail(user)}
-                            className="p-2 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#1F242D] transition-colors cursor-pointer"
+                            className="p-2 rounded-full bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#1F242D] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-200 transition-colors cursor-pointer"
                             title="Ver Respostas & Perfil"
                             aria-label="Ver detalhes do usuário"
                           >
@@ -992,7 +997,7 @@ export const AdminUsers: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setUserToBan(user)}
-                              className="px-3.5 py-1.5 rounded-full bg-[#E7F6EC] hover:bg-[#D5EEDF] text-[#1F7A47] text-xs font-semibold transition-colors cursor-pointer"
+                              className="px-3.5 py-1.5 rounded-full bg-[#E7F6EC] hover:bg-[#D5EEDF] text-[#1F7A47] admin-dark:bg-emerald-500/15 admin-dark:hover:bg-emerald-500/25 admin-dark:text-emerald-300 text-xs font-semibold transition-colors cursor-pointer"
                             >
                               Desbanir
                             </button>
@@ -1000,7 +1005,7 @@ export const AdminUsers: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setUserToBan(user)}
-                              className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
+                              className="px-3.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 admin-dark:bg-rose-500/15 admin-dark:hover:bg-rose-500/25 admin-dark:text-rose-400 text-xs font-semibold transition-colors cursor-pointer"
                             >
                               Banir
                             </button>
@@ -1016,14 +1021,14 @@ export const AdminUsers: React.FC = () => {
         </div>
 
         {filteredUsers.length > visibleUsers.length && (
-          <div className="py-3.5 px-6 border-t border-slate-100 flex items-center justify-between bg-[#FAFBFD]">
-            <span className="text-xs text-[#6B7280] tabular-nums">
+          <div className="py-3.5 px-6 border-t border-slate-100 admin-dark:border-white/[0.08] flex items-center justify-between bg-[#FAFBFD] admin-dark:bg-[#16161A]">
+            <span className="text-xs text-[#6B7280] admin-dark:text-zinc-400 tabular-nums">
               Exibindo {visibleUsers.length} de {filteredUsers.length} usuários
             </span>
             <button
               type="button"
               onClick={() => setVisibleLimit((prev) => prev + PAGE_BATCH_SIZE)}
-              className="h-9 px-4 rounded-full bg-white border border-black/[0.06] text-xs font-semibold text-[#181C23] cursor-pointer hover:bg-[#F3F4F6] transition-colors"
+              className="h-9 px-4 rounded-full bg-white border border-black/[0.06] text-xs font-semibold text-[#181C23] cursor-pointer hover:bg-[#F3F4F6] admin-dark:bg-[#18181D] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:hover:bg-[#23232A] transition-colors"
             >
               Carregar mais
             </button>
@@ -1053,7 +1058,7 @@ export const AdminUsers: React.FC = () => {
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: prefersReducedMotion ? 0.1 : 0.22, ease: 'easeOut' }}
-                  className="fixed inset-0 z-[9990] flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[8px] sm:p-4"
+                  className={`${isDark ? 'admin-dark' : 'admin-light'} fixed inset-0 z-[9990] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-[8px] sm:p-4`}
                   onClick={() => setSelectedUserDetail(null)}
                   role="dialog"
                   aria-modal="true"
@@ -1080,16 +1085,16 @@ export const AdminUsers: React.FC = () => {
                       }
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="w-full sm:max-w-[460px] h-[91dvh] sm:h-auto sm:max-h-[90dvh] bg-[#FFFFFF] rounded-t-[34px] sm:rounded-[34px] shadow-[0_-12px_40px_rgba(0,0,0,0.16)] border border-black/[0.05] flex flex-col overflow-hidden"
+                    className="w-full sm:max-w-[460px] h-[91dvh] sm:h-auto sm:max-h-[90dvh] bg-[#FFFFFF] admin-dark:bg-[#111114] rounded-t-[34px] sm:rounded-[34px] shadow-[0_-12px_40px_rgba(0,0,0,0.16)] border border-black/[0.05] admin-dark:border-white/[0.10] flex flex-col overflow-hidden"
                   >
                     {/* Drag Handle & Sheet Top Header */}
                     <div
                       onPointerDown={(e) => sheetDragControls.start(e)}
                       className="shrink-0 touch-none select-none cursor-grab active:cursor-grabbing px-6 pt-3 pb-3"
                     >
-                      <div className="w-11 h-[5px] rounded-full bg-[#C7CBD4] mx-auto mb-3.5" />
+                      <div className="w-11 h-[5px] rounded-full bg-[#C7CBD4] admin-dark:bg-white/20 mx-auto mb-3.5" />
                       <div className="flex items-center justify-between gap-3">
-                        <h2 className="text-[22px] font-bold text-[#111827] tracking-[-0.025em] leading-tight">
+                        <h2 className="text-[22px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.025em] leading-tight">
                           Perfil do Usuário
                         </h2>
                         <button
@@ -1097,7 +1102,7 @@ export const AdminUsers: React.FC = () => {
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={() => setSelectedUserDetail(null)}
                           aria-label="Fechar perfil do usuário"
-                          className="w-10 h-10 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] active:scale-95 text-[#374151] flex items-center justify-center transition-all cursor-pointer shrink-0"
+                          className="w-10 h-10 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] active:scale-95 text-[#374151] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer shrink-0"
                         >
                           <X className="w-[18px] h-[18px] stroke-[2]" />
                         </button>
@@ -1108,7 +1113,7 @@ export const AdminUsers: React.FC = () => {
                     <div className="flex-1 overflow-y-auto overscroll-contain px-6 pb-6">
                       {/* Horizontal Profile Header */}
                       <div className="flex items-center gap-4 pt-2 pb-6">
-                        <div className="p-[3px] rounded-full bg-white shadow-[0_6px_20px_rgba(15,23,42,0.11)] ring-1 ring-black/[0.04] shrink-0">
+                        <div className="p-[3px] rounded-full bg-white admin-dark:bg-[#18181D] shadow-[0_6px_20px_rgba(15,23,42,0.11)] ring-1 ring-black/[0.04] admin-dark:ring-white/[0.08] shrink-0">
                           <AdminUserAvatar
                             user={selectedUserDetail}
                             sizeClass="w-[82px] h-[82px]"
@@ -1118,41 +1123,41 @@ export const AdminUsers: React.FC = () => {
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <h3 className="text-[21px] font-bold text-[#111827] tracking-[-0.02em] leading-snug truncate">
+                            <h3 className="text-[21px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.02em] leading-snug truncate">
                               {selectedUserDetail.name || 'Membro Monvian'}
                             </h3>
                             {selectedUserDetail.role === 'admin' && (
-                              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[#F2F3F5] text-[#374151] shrink-0">
+                              <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[#F2F3F5] text-[#374151] admin-dark:bg-[#18181D] admin-dark:text-zinc-300 shrink-0">
                                 Gerente
                               </span>
                             )}
                           </div>
 
-                          <p className="text-[13.5px] text-[#6B7280] mt-0.5 truncate tabular-nums">
+                          <p className="text-[13.5px] text-[#6B7280] admin-dark:text-zinc-400 mt-0.5 truncate tabular-nums">
                             ID: {selectedUserDetail.id} •{' '}
                             {selectedUserDetail.email || selectedUserDetail.whatsapp || 'Sem e-mail'}
                           </p>
 
                           <div className="flex flex-wrap items-center gap-2 mt-2.5">
                             {isBanned ? (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FCECEC] text-[#B91C1C] text-[12.5px] font-semibold leading-none">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FCECEC] text-[#B91C1C] admin-dark:bg-rose-500/15 admin-dark:text-rose-400 text-[12.5px] font-semibold leading-none">
                                 <span className="w-2 h-2 rounded-full bg-[#DC2626]" />
                                 Banido
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E7F6EC] text-[#15803D] text-[12.5px] font-semibold leading-none">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#E7F6EC] text-[#15803D] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300 text-[12.5px] font-semibold leading-none">
                                 <span className="w-2 h-2 rounded-full bg-[#22C55E]" />
                                 Ativo
                               </span>
                             )}
 
                             {isOnboardingDone ? (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2F3F5] text-[#1F2937] text-[12.5px] font-semibold leading-none">
-                                <Check className="w-3.5 h-3.5 text-[#1F2937] stroke-[2.4]" />
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2F3F5] text-[#1F2937] admin-dark:bg-[#18181D] admin-dark:text-zinc-200 text-[12.5px] font-semibold leading-none">
+                                <Check className="w-3.5 h-3.5 text-[#1F2937] admin-dark:text-zinc-200 stroke-[2.4]" />
                                 Onboarding concluído
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2F3F5] text-[#6B7280] text-[12.5px] font-semibold leading-none">
+                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F2F3F5] text-[#6B7280] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 text-[12.5px] font-semibold leading-none">
                                 Onboarding pendente
                               </span>
                             )}
@@ -1162,65 +1167,66 @@ export const AdminUsers: React.FC = () => {
 
                       {/* Main Card — Informações da Viagem */}
                       <div
-                        className="rounded-[26px] bg-[#FFFFFF] border border-black/[0.05] px-5 py-5"
+                        className="rounded-[26px] bg-[#FFFFFF] admin-dark:bg-[#18181D] border border-black/[0.05] admin-dark:border-white/[0.08] px-5 py-5"
                         style={{
-                          boxShadow:
-                            '0 8px 30px -8px rgba(15, 23, 42, 0.065), 0 1px 4px rgba(15, 23, 42, 0.025)',
+                          boxShadow: isDark
+                            ? 'none'
+                            : '0 8px 30px -8px rgba(15, 23, 42, 0.065), 0 1px 4px rgba(15, 23, 42, 0.025)',
                         }}
                       >
                         {/* Card Title */}
                         <div className="flex items-center gap-3.5 mb-5">
-                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] flex items-center justify-center shrink-0 text-[#1F242D]">
+                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] admin-dark:bg-[#23232A] flex items-center justify-center shrink-0 text-[#1F242D] admin-dark:text-zinc-200">
                             <Plane className="w-[18px] h-[18px] stroke-[1.85]" />
                           </div>
-                          <h4 className="text-[17px] font-bold text-[#111827] tracking-[-0.015em]">
+                          <h4 className="text-[17px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.015em]">
                             Informações da Viagem
                           </h4>
                         </div>
 
                         {/* Row 1: Two-Column Split (Origem | Frequência de Visita) */}
-                        <div className="grid grid-cols-2 pb-4 border-b border-[#F0F1F4]">
-                          <div className="pr-3.5 border-r border-[#ECEEF2] min-w-0">
-                            <span className="text-[13px] font-normal text-[#6B7280] block leading-snug">
+                        <div className="grid grid-cols-2 pb-4 border-b border-[#F0F1F4] admin-dark:border-white/[0.08]">
+                          <div className="pr-3.5 border-r border-[#ECEEF2] admin-dark:border-white/[0.08] min-w-0">
+                            <span className="text-[13px] font-normal text-[#6B7280] admin-dark:text-zinc-400 block leading-snug">
                               Origem
                             </span>
-                            <p className="text-[15px] font-bold text-[#111827] mt-1 leading-snug break-words">
+                            <p className="text-[15px] font-bold text-[#111827] admin-dark:text-white mt-1 leading-snug break-words">
                               {originText}
                             </p>
                           </div>
 
                           <div className="pl-4 min-w-0">
-                            <span className="text-[13px] font-normal text-[#6B7280] block leading-snug">
+                            <span className="text-[13px] font-normal text-[#6B7280] admin-dark:text-zinc-400 block leading-snug">
                               Frequência de Visita
                             </span>
-                            <p className="text-[15px] font-bold text-[#111827] mt-1 leading-snug break-words">
+                            <p className="text-[15px] font-bold text-[#111827] admin-dark:text-white mt-1 leading-snug break-words">
                               {frequencyText}
                             </p>
                           </div>
                         </div>
 
                         {/* Row 2: Companhia / Estilo de Viagem */}
-                        <div className="flex items-start gap-3.5 py-4 border-b border-[#F0F1F4]">
-                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] flex items-center justify-center shrink-0 text-[#1F242D] mt-0.5">
+                        <div className="flex items-start gap-3.5 py-4 border-b border-[#F0F1F4] admin-dark:border-white/[0.08]">
+                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] admin-dark:bg-[#23232A] flex items-center justify-center shrink-0 text-[#1F242D] admin-dark:text-zinc-200 mt-0.5">
                             <Briefcase className="w-[18px] h-[18px] stroke-[1.85]" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <span className="text-[13px] font-normal text-[#6B7280] block leading-snug">
+                            <span className="text-[13px] font-normal text-[#6B7280] admin-dark:text-zinc-400 block leading-snug">
                               Companhia / Estilo de Viagem
                             </span>
-                            <p className="text-[15px] font-bold text-[#111827] mt-0.5 leading-snug break-words">
+                            <p className="text-[15px] font-bold text-[#111827] admin-dark:text-white mt-0.5 leading-snug break-words">
                               {companyStyleText}
                             </p>
                           </div>
                         </div>
 
                         {/* Row 3: Interesses Principais */}
-                        <div className="flex items-start gap-3.5 py-4 border-b border-[#F0F1F4]">
-                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] flex items-center justify-center shrink-0 text-[#1F242D] mt-0.5">
+                        <div className="flex items-start gap-3.5 py-4 border-b border-[#F0F1F4] admin-dark:border-white/[0.08]">
+                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] admin-dark:bg-[#23232A] flex items-center justify-center shrink-0 text-[#1F242D] admin-dark:text-zinc-200 mt-0.5">
                             <Heart className="w-[18px] h-[18px] stroke-[1.85]" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <span className="text-[13px] font-normal text-[#6B7280] block leading-snug">
+                            <span className="text-[13px] font-normal text-[#6B7280] admin-dark:text-zinc-400 block leading-snug">
                               Interesses Principais
                             </span>
                             {interestsList.length > 0 ? (
@@ -1228,14 +1234,14 @@ export const AdminUsers: React.FC = () => {
                                 {interestsList.map((interest, idx) => (
                                   <span
                                     key={`${interest}-${idx}`}
-                                    className="px-2.5 py-1 rounded-full bg-[#F2F3F5] text-[#111827] text-[12.5px] font-semibold leading-tight"
+                                    className="px-2.5 py-1 rounded-full bg-[#F2F3F5] text-[#111827] admin-dark:bg-[#23232A] admin-dark:text-zinc-200 text-[12.5px] font-semibold leading-tight"
                                   >
                                     {interest}
                                   </span>
                                 ))}
                               </div>
                             ) : (
-                              <p className="text-[15px] font-bold text-[#111827] mt-0.5 leading-snug">
+                              <p className="text-[15px] font-bold text-[#111827] admin-dark:text-white mt-0.5 leading-snug">
                                 Não informado
                               </p>
                             )}
@@ -1244,14 +1250,14 @@ export const AdminUsers: React.FC = () => {
 
                         {/* Row 4: Preferência de Região / Cadastro */}
                         <div className="flex items-start gap-3.5 pt-4">
-                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] flex items-center justify-center shrink-0 text-[#1F242D] mt-0.5">
+                          <div className="w-10 h-10 rounded-full bg-[#F2F3F5] admin-dark:bg-[#23232A] flex items-center justify-center shrink-0 text-[#1F242D] admin-dark:text-zinc-200 mt-0.5">
                             <MapPin className="w-[18px] h-[18px] stroke-[1.85]" />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <span className="text-[13px] font-normal text-[#6B7280] block leading-snug">
+                            <span className="text-[13px] font-normal text-[#6B7280] admin-dark:text-zinc-400 block leading-snug">
                               Preferência de Região / Cadastro
                             </span>
-                            <p className="text-[15px] font-bold text-[#111827] mt-0.5 leading-snug tabular-nums break-words">
+                            <p className="text-[15px] font-bold text-[#111827] admin-dark:text-white mt-0.5 leading-snug tabular-nums break-words">
                               {regionText} • {registeredAtText}
                             </p>
                           </div>
@@ -1261,7 +1267,7 @@ export const AdminUsers: React.FC = () => {
 
                     {/* Fixed Bottom Action Footer */}
                     <div
-                      className="shrink-0 bg-[#FFFFFF] px-6 pt-3.5 border-t border-black/[0.04]"
+                      className="shrink-0 bg-[#FFFFFF] admin-dark:bg-[#111114] px-6 pt-3.5 border-t border-black/[0.04] admin-dark:border-white/[0.08]"
                       style={{
                         paddingBottom: 'max(22px, calc(env(safe-area-inset-bottom, 0px) + 14px))',
                       }}
@@ -1271,7 +1277,7 @@ export const AdminUsers: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setUserToBan(selectedUserDetail)}
-                            className="h-[52px] px-4 rounded-full bg-[#E7F6EC] hover:bg-[#D5EEDF] active:scale-[0.98] text-[#15803D] font-semibold text-[15px] flex items-center justify-center gap-2 transition-all cursor-pointer"
+                            className="h-[52px] px-4 rounded-full bg-[#E7F6EC] hover:bg-[#D5EEDF] active:scale-[0.98] text-[#15803D] admin-dark:bg-emerald-500/15 admin-dark:hover:bg-emerald-500/25 admin-dark:text-emerald-300 font-semibold text-[15px] flex items-center justify-center gap-2 transition-all cursor-pointer"
                           >
                             <UserCheck className="w-[18px] h-[18px] stroke-[2]" />
                             <span>Desbanir Usuário</span>
@@ -1280,7 +1286,7 @@ export const AdminUsers: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setUserToBan(selectedUserDetail)}
-                            className="h-[52px] px-4 rounded-full bg-[#FCECEC] hover:bg-[#FADADA] active:scale-[0.98] text-[#B91C1C] font-semibold text-[15px] flex items-center justify-center gap-2 transition-all cursor-pointer"
+                            className="h-[52px] px-4 rounded-full bg-[#FCECEC] hover:bg-[#FADADA] active:scale-[0.98] text-[#B91C1C] admin-dark:bg-rose-500/15 admin-dark:hover:bg-rose-500/25 admin-dark:text-rose-400 font-semibold text-[15px] flex items-center justify-center gap-2 transition-all cursor-pointer"
                           >
                             <Ban className="w-[18px] h-[18px] stroke-[2]" />
                             <span>Banir Usuário</span>
@@ -1290,7 +1296,7 @@ export const AdminUsers: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSelectedUserDetail(null)}
-                          className="h-[52px] px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] active:scale-[0.98] text-white font-semibold text-[15px] flex items-center justify-center transition-all cursor-pointer"
+                          className="h-[52px] px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] active:scale-[0.98] text-white font-semibold text-[15px] flex items-center justify-center transition-all cursor-pointer"
                         >
                           Fechar
                         </button>
@@ -1309,18 +1315,18 @@ export const AdminUsers: React.FC = () => {
         userToBan &&
         createPortal(
           <div
-            className="fixed inset-0 z-[9995] flex items-center justify-center p-4 bg-black/50 backdrop-blur-[4px]"
+            className={`${isDark ? 'admin-dark' : 'admin-light'} fixed inset-0 z-[9995] flex items-center justify-center p-4 bg-black/55 backdrop-blur-[4px]`}
             onClick={() => setUserToBan(null)}
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white rounded-[28px] p-6 shadow-2xl border border-black/[0.06]"
+              className="w-full max-w-md bg-white admin-dark:bg-[#111114] rounded-[28px] p-6 shadow-2xl border border-black/[0.06] admin-dark:border-white/[0.10]"
             >
               <div
                 className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-4 ${
                   Number(userToBan.is_banned) === 1
-                    ? 'bg-[#E7F6EC] text-[#1F7A47]'
-                    : 'bg-rose-50 text-rose-600'
+                    ? 'bg-[#E7F6EC] text-[#1F7A47] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-400'
+                    : 'bg-rose-50 text-rose-600 admin-dark:bg-rose-500/15 admin-dark:text-rose-400'
                 }`}
               >
                 {Number(userToBan.is_banned) === 1 ? (
@@ -1330,11 +1336,11 @@ export const AdminUsers: React.FC = () => {
                 )}
               </div>
 
-              <h3 className="text-lg font-bold text-[#181C23]">
+              <h3 className="text-lg font-bold text-[#181C23] admin-dark:text-white">
                 {Number(userToBan.is_banned) === 1 ? 'Desbanir Usuário' : 'Banir Usuário'}
               </h3>
 
-              <p className="text-xs text-[#6B7280] mt-2 leading-relaxed">
+              <p className="text-xs text-[#6B7280] admin-dark:text-zinc-400 mt-2 leading-relaxed">
                 {Number(userToBan.is_banned) === 1
                   ? `Deseja restabelecer o acesso do usuário ${userToBan.name || userToBan.email || userToBan.whatsapp}? Ele poderá entrar novamente no aplicativo.`
                   : `Tem certeza que deseja banir o usuário ${userToBan.name || userToBan.email || userToBan.whatsapp}? Suas sessões ativas serão encerradas imediatamente e ele não poderá acessar o Monvian.`}
@@ -1344,7 +1350,7 @@ export const AdminUsers: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setUserToBan(null)}
-                  className="h-10 px-4 rounded-full border border-black/[0.08] text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] transition-colors cursor-pointer"
+                  className="h-10 px-4 rounded-full border border-black/[0.08] text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] admin-dark:border-white/[0.12] admin-dark:text-zinc-300 admin-dark:hover:bg-[#18181D] transition-colors cursor-pointer"
                 >
                   Cancelar
                 </button>

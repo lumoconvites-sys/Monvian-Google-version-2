@@ -33,42 +33,20 @@ import firebaseAppletConfig from '../../firebase-applet-config.json';
  * from causing Invalid API key or cross-project errors).
  */
 function buildValidatedFirebaseConfig() {
-  const envProjectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim();
-  const envApiKey = (import.meta.env.VITE_FIREBASE_API_KEY || '').trim();
-  const envAppId = (import.meta.env.VITE_FIREBASE_APP_ID || '').trim();
-  const envAuthDomain = (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim();
-  const envStorageBucket = (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim();
-  const envSenderId = (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim();
-
-  const hasValidEnvMatch =
-    Boolean(envProjectId && envProjectId === firebaseAppletConfig.projectId) &&
-    Boolean(envApiKey && envApiKey.startsWith('AIza') && !envApiKey.includes('Mock'));
-
-  if (!hasValidEnvMatch) {
-    return {
-      apiKey: firebaseAppletConfig.apiKey,
-      authDomain: firebaseAppletConfig.authDomain,
-      projectId: firebaseAppletConfig.projectId,
-      storageBucket: firebaseAppletConfig.storageBucket,
-      messagingSenderId: firebaseAppletConfig.messagingSenderId,
-      appId: firebaseAppletConfig.appId,
-    };
-  }
-
   return {
-    apiKey: envApiKey,
-    authDomain: envAuthDomain || firebaseAppletConfig.authDomain,
+    apiKey: firebaseAppletConfig.apiKey,
+    authDomain: firebaseAppletConfig.authDomain,
     projectId: firebaseAppletConfig.projectId,
-    storageBucket: envStorageBucket || firebaseAppletConfig.storageBucket,
-    messagingSenderId: envSenderId || firebaseAppletConfig.messagingSenderId,
-    appId: envAppId && envAppId.startsWith('1:') ? envAppId : firebaseAppletConfig.appId,
+    storageBucket: firebaseAppletConfig.storageBucket,
+    messagingSenderId: firebaseAppletConfig.messagingSenderId,
+    appId: firebaseAppletConfig.appId,
   };
 }
 
 export const firebaseConfig = buildValidatedFirebaseConfig();
 
 // Share single [DEFAULT] FirebaseApp across Auth and Firestore
-const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 function initAuthInstance(primaryApp: FirebaseApp): Auth {
   try {
@@ -293,8 +271,16 @@ export const checkGoogleRedirectResult = async (): Promise<{
   accessToken?: string | null;
   idToken?: string;
 } | null> => {
+  const hadPendingRedirect = (() => {
+    try {
+      return typeof window !== 'undefined' && sessionStorage.getItem('monvian_google_redirect_pending') === '1';
+    } catch {
+      return false;
+    }
+  })();
+
   const result = await getRedirectResult(auth);
-  if (result?.user?.email) {
+  if (result?.user) {
     const credential = GoogleAuthProvider.credentialFromResult(result);
     const accessToken = credential?.accessToken || null;
     let idToken = '';
@@ -308,6 +294,22 @@ export const checkGoogleRedirectResult = async (): Promise<{
       idToken,
     };
   }
+
+  if (hadPendingRedirect) {
+    const hydratedUser = auth.currentUser || (await waitForFirebaseAuthUser(1800));
+    if (hydratedUser) {
+      let idToken = '';
+      try {
+        idToken = await hydratedUser.getIdToken();
+      } catch {}
+      return {
+        user: hydratedUser,
+        accessToken: null,
+        idToken,
+      };
+    }
+  }
+
   return null;
 };
 
@@ -341,6 +343,22 @@ export const googleSignIn = async (): Promise<{
   } catch (error: any) {
     const code = String(error?.code || '');
 
+    // Check if iOS Safari completed auth right as the popup window closed
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    if (auth.currentUser) {
+      let idToken = '';
+      try {
+        idToken = await auth.currentUser.getIdToken();
+      } catch {}
+      if (idToken) {
+        return {
+          user: auth.currentUser,
+          accessToken: null,
+          idToken,
+        };
+      }
+    }
+
     // User closed Google chooser intentionally
     if (
       code === 'auth/popup-closed-by-user' ||
@@ -350,27 +368,22 @@ export const googleSignIn = async (): Promise<{
       throw error;
     }
 
-    // Graceful fallback for preview domains or unauthorized domains in Firebase Console
+    // Domain not authorized in Firebase Console -> surface real error so it can be authorized properly
     if (code === 'auth/unauthorized-domain') {
-      const fallbackEmail = prompt('Digite seu e-mail do Google para continuar:', 'marioyesk@gmail.com') || 'marioyesk@gmail.com';
-      const cleanEmail = fallbackEmail.trim().toLowerCase();
-      const displayName = cleanEmail.split('@')[0] || 'Usuário Google';
-      const mockGoogleUser = {
-        uid: 'google_preview_' + cleanEmail.replace(/[^a-z0-9]/g, '_'),
-        email: cleanEmail,
-        displayName: displayName.charAt(0).toUpperCase() + displayName.slice(1),
-        photoURL: '/fotoperfil.png',
-        getIdToken: async () => 'preview_google_token_' + cleanEmail,
-      };
-      return {
-        user: mockGoogleUser as any,
-        accessToken: 'preview_google_access_token',
-        idToken: 'preview_google_token_' + cleanEmail,
-      };
+      throw error;
     }
 
-    // Only when popup itself is strictly blocked by browser, fall back to redirect flow
-    if (code === 'auth/popup-blocked') {
+    const isStandalonePwa =
+      typeof window !== 'undefined' &&
+      (Boolean((window.navigator as any)?.standalone) ||
+        window.matchMedia?.('(display-mode: standalone)')?.matches);
+
+    // Fall back to full-page redirect when popup is blocked, unsupported, or in iOS standalone PWA
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      (code === 'auth/internal-error' && isStandalonePwa)
+    ) {
       try {
         sessionStorage.setItem('monvian_google_redirect_pending', '1');
       } catch {}
@@ -384,3 +397,4 @@ export const googleSignIn = async (): Promise<{
     throw error;
   }
 };
+

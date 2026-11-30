@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion, useDragControls } from 'motion/react';
-import { uploadMediaToSupabaseStorage } from '../../lib/supabase';
+import { uploadMediaToCloudinary } from '../../services/mediaUpload';
 import {
   X,
   Plus,
@@ -33,8 +33,15 @@ import {
 } from 'lucide-react';
 import { PlatanoLeafIcon } from '../platanos/PlatanoLeafIcon';
 import { fetchSpotsFromSupabase } from '../../services/supabaseSpots';
-import { saveItineraryToSupabase } from '../../services/supabaseItineraries';
+import {
+  saveItineraryToSupabase,
+  STORE_SECTION_OPTIONS,
+  extractStoreSectionsFromItinerary,
+  buildCategoriesForStoreSections,
+  type StoreSectionId,
+} from '../../services/supabaseItineraries';
 import { Spot, Itinerary, ItineraryCategory, ItineraryStatus } from '../../types';
+import { useAdminTheme } from './adminTheme';
 
 interface AdminItineraryModalProps {
   isOpen: boolean;
@@ -64,10 +71,10 @@ interface SectionHeadingProps {
 const SectionHeading: React.FC<SectionHeadingProps> = ({ icon, title, rightSlot }) => (
   <div className="flex items-center justify-between gap-2 mb-2.5">
     <div className="flex items-center gap-2.5 min-w-0">
-      <span className="w-8 h-8 rounded-full bg-[#F2F3F5] text-[#111827] flex items-center justify-center shrink-0">
+      <span className="w-8 h-8 rounded-full bg-[#F2F3F5] text-[#111827] admin-dark:bg-[#1E1E25] admin-dark:text-zinc-200 flex items-center justify-center shrink-0">
         {icon}
       </span>
-      <span className="text-[14.5px] font-bold text-[#111827] tracking-[-0.015em] truncate">
+      <span className="text-[14.5px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.015em] truncate">
         {title}
       </span>
     </div>
@@ -89,7 +96,7 @@ const IOSToggle: React.FC<IOSToggleProps> = ({ checked, onChange, ariaLabel }) =
     aria-label={ariaLabel}
     onClick={() => onChange(!checked)}
     className={`w-[46px] h-[27px] rounded-full transition-colors duration-200 relative shrink-0 cursor-pointer ${
-      checked ? 'bg-[#22C55E]' : 'bg-[#E2E5EA]'
+      checked ? 'bg-[#22C55E]' : 'bg-[#E2E5EA] admin-dark:bg-zinc-700'
     }`}
   >
     <span
@@ -101,7 +108,7 @@ const IOSToggle: React.FC<IOSToggleProps> = ({ checked, onChange, ariaLabel }) =
 );
 
 const INPUT_BASE_CLASS =
-  'w-full px-4 bg-[#F7F8FA] border border-[#E6E8EC] rounded-[18px] text-[14.5px] text-[#111827] font-medium placeholder:text-[#9CA3AF] focus:outline-none focus:bg-white focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/12 transition-all';
+  'w-full px-4 bg-[#F7F8FA] admin-dark:bg-[#18181D] border border-[#E6E8EC] admin-dark:border-white/[0.10] rounded-[18px] text-[14.5px] text-[#111827] admin-dark:text-white font-medium placeholder:text-[#9CA3AF] admin-dark:placeholder:text-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/12 transition-all';
 
 export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
   isOpen,
@@ -111,6 +118,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
   categories,
 }) => {
   const prefersReducedMotion = useReducedMotion() ?? false;
+  const { isDark } = useAdminTheme();
   const sheetDragControls = useDragControls();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -129,6 +137,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
   const [coverImage, setCoverImage] = useState(COVER_PRESETS[0].url);
   const [daysCount, setDaysCount] = useState(2);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedStoreSections, setSelectedStoreSections] = useState<StoreSectionId[]>(['all']);
   const [price, setPrice] = useState('Grátis');
   const [status, setStatus] = useState<ItineraryStatus>('published');
   const [isFeatured, setIsFeatured] = useState(false);
@@ -228,12 +237,14 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
       setCoverImage(itineraryToEdit.coverImage || COVER_PRESETS[0].url);
       setDaysCount(itineraryToEdit.daysCount || 1);
       setSelectedCategories(itineraryToEdit.categories || []);
+      const extractedSections = extractStoreSectionsFromItinerary(itineraryToEdit);
+      setSelectedStoreSections(extractedSections);
 
       const hasPaidAccess = Boolean(itineraryToEdit.isPremium);
       setIsPremium(hasPaidAccess);
       setPrice(itineraryToEdit.price || (hasPaidAccess ? '15 Plátanos' : 'Grátis'));
       setStatus(itineraryToEdit.status || (itineraryToEdit.isActive !== false ? 'published' : 'draft'));
-      setIsFeatured(Boolean(itineraryToEdit.isFeatured || itineraryToEdit.isRecommended));
+      setIsFeatured(extractedSections.includes('destaque') || Boolean(itineraryToEdit.isFeatured || itineraryToEdit.isRecommended));
       setBadgeText(itineraryToEdit.badgeText || (hasPaidAccess ? '15 Plátanos' : ''));
       setShowPrice(itineraryToEdit.showPrice !== false);
       setShowStopsCount(itineraryToEdit.showStopsCount !== false);
@@ -269,6 +280,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
       setCoverImage(COVER_PRESETS[0].url);
       setDaysCount(2);
       setSelectedCategories([]);
+      setSelectedStoreSections(['all']);
       setPrice('Grátis');
       setStatus('published');
       setIsFeatured(false);
@@ -322,15 +334,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
     }
   };
 
-  const toggleCategory = (catId: string) => {
-    if (selectedCategories.includes(catId)) {
-      setSelectedCategories(selectedCategories.filter((c) => c !== catId));
-    } else {
-      setSelectedCategories([...selectedCategories, catId]);
-    }
-  };
-
-  // Automated WebP optimization + upload to Supabase Storage ('monvian-media/itineraries')
+  // Automated WebP optimization + upload via backend Cloudinary proxy
   const handleCoverFileUpload = async (file: File) => {
     if (!file.type.startsWith('image/')) {
       setCoverUploadError('Por favor, selecione um arquivo de imagem válido (JPG, PNG, WEBP).');
@@ -339,13 +343,13 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
     setIsUploadingCover(true);
     setCoverUploadError('');
     try {
-      const publicUrl = await uploadMediaToSupabaseStorage(file, 'itineraries', {
+      const publicUrl = await uploadMediaToCloudinary(file, 'itineraries', {
         maxDimension: 1280,
         quality: 0.82,
         filename: file.name,
       });
       if (!publicUrl) {
-        throw new Error('Não foi possível enviar a imagem para o Supabase Storage. Tente novamente.');
+        throw new Error('Não foi possível enviar a imagem para o Cloudinary. Tente novamente.');
       }
       setCoverImage(publicUrl);
     } catch (err: any) {
@@ -361,13 +365,13 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
 
     const target = { ...uploadingStepIdx };
     try {
-      const publicUrl = await uploadMediaToSupabaseStorage(file, 'itineraries', {
+      const publicUrl = await uploadMediaToCloudinary(file, 'itineraries', {
         maxDimension: 1280,
         quality: 0.82,
         filename: file.name,
       });
       if (!publicUrl) {
-        setCoverUploadError('Não foi possível enviar a imagem da etapa para o Supabase Storage.');
+        setCoverUploadError('Não foi possível enviar a imagem da etapa para o Cloudinary.');
         return;
       }
       updateStepField(target.dayIdx, target.stepIdx, 'customImage', publicUrl);
@@ -483,9 +487,41 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
     return Array.from(set);
   }, [availableSpots]);
 
+  const toggleStoreSection = (sectionId: StoreSectionId) => {
+    setSelectedStoreSections((prev) => {
+      const exists = prev.includes(sectionId);
+      // Keep at least one location selected so the itinerary always lives somewhere in the store
+      if (exists && prev.length === 1) {
+        return prev;
+      }
+      const next = exists ? prev.filter((id) => id !== sectionId) : [...prev, sectionId];
+      if (sectionId === 'destaque') {
+        setIsFeatured(!exists);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleFeatured = (nextFeatured: boolean) => {
+    setIsFeatured(nextFeatured);
+    setSelectedStoreSections((prev) => {
+      if (nextFeatured) {
+        return prev.includes('destaque') ? prev : [...prev, 'destaque'];
+      }
+      const filtered = prev.filter((id) => id !== 'destaque');
+      return filtered.length > 0 ? filtered : ['all'];
+    });
+  };
+
   const handleSaveWithStatus = async (chosenStatus: ItineraryStatus) => {
     if (!title.trim()) {
       setErrorMsg('Por favor, informe o nome do roteiro.');
+      setActiveTab('info');
+      return;
+    }
+
+    if (selectedStoreSections.length === 0) {
+      setErrorMsg('Selecione pelo menos um local na Loja de Roteiros.');
       setActiveTab('info');
       return;
     }
@@ -500,19 +536,22 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
     setIsSubmitting(true);
     setErrorMsg('');
 
+    const finalCategories = buildCategoriesForStoreSections(selectedStoreSections, selectedCategories);
+    const finalIsFeatured = selectedStoreSections.includes('destaque');
+
     const payload = {
       title: title.trim(),
       description: description.trim(),
       tips: tips.trim(),
       coverImage: coverImage.trim() || (itineraryToEdit ? itineraryToEdit.coverImage : COVER_PRESETS[0].url),
       daysCount,
-      categories: selectedCategories,
+      categories: finalCategories,
       price: isPremium ? '15 Plátanos' : 'Grátis',
       platanosPrice: isPremium ? 15 : 0,
       status: chosenStatus,
       isActive: chosenStatus === 'published',
-      isFeatured,
-      isRecommended: isFeatured,
+      isFeatured: finalIsFeatured,
+      isRecommended: finalIsFeatured,
       isPremium,
       badgeText: isPremium ? '15 Plátanos' : badgeText || '',
       showPrice: showPrice !== false,
@@ -528,7 +567,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
         id: itineraryToEdit?.id,
       };
 
-      // 1. Persist directly and authoritatively to Supabase PostgreSQL (Single Source of Truth)
+      // 1. Persist directly and authoritatively to Cloud Firestore
       await saveItineraryToSupabase(fullPayload, Boolean(itineraryToEdit?.id));
 
       try {
@@ -542,8 +581,8 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
       onSaved();
       onClose();
     } catch (err: any) {
-      console.error('Error saving itinerary to Supabase:', err);
-      setErrorMsg(err.message || 'Erro ao salvar roteiro no Supabase.');
+      console.error('Error saving itinerary to Firebase:', err);
+      setErrorMsg(err.message || 'Erro ao salvar roteiro no Firebase.');
     } finally {
       setIsSubmitting(false);
     }
@@ -589,8 +628,8 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
         <span
           className={`px-1.5 py-0.5 rounded-full text-[10.5px] font-bold leading-none tabular-nums ${
             activeTab === 'builder'
-              ? 'bg-[#2563EB]/12 text-[#2563EB]'
-              : 'bg-[#F0F1F4] text-[#4B5563]'
+              ? 'bg-[#2563EB]/12 text-[#2563EB] admin-dark:bg-[#1668FF]/22 admin-dark:text-[#60A5FA]'
+              : 'bg-[#F0F1F4] text-[#4B5563] admin-dark:bg-white/[0.08] admin-dark:text-zinc-400'
           }`}
         >
           {totalPlaces}
@@ -622,7 +661,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={headerTitle}
-          className="fixed inset-0 z-[9990] flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[8px] sm:p-4"
+          className={`${isDark ? 'admin-dark' : 'admin-light'} fixed inset-0 z-[9990] flex items-end sm:items-center justify-center bg-black/45 admin-dark:bg-black/80 backdrop-blur-[8px] sm:p-4`}
         >
           <motion.div
             key="admin-itinerary-sheet"
@@ -645,34 +684,34 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-[700px] lg:max-w-[860px] h-[94dvh] sm:h-[90dvh] sm:max-h-[860px] bg-[#FFFFFF] rounded-t-[34px] sm:rounded-[32px] shadow-[0_-14px_44px_rgba(0,0,0,0.18)] border border-black/[0.06] flex flex-col overflow-hidden"
+            className="w-full sm:max-w-[700px] lg:max-w-[860px] h-[94dvh] sm:h-[90dvh] sm:max-h-[860px] bg-[#FFFFFF] admin-dark:bg-[#111114] rounded-t-[34px] sm:rounded-[32px] shadow-[0_-14px_44px_rgba(0,0,0,0.18)] admin-dark:shadow-[0_-14px_48px_rgba(0,0,0,0.9)] border border-black/[0.06] admin-dark:border-white/[0.10] flex flex-col overflow-hidden"
             style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" }}
           >
             {/* 1. FIXED STANDARDIZED HEADER (Drag Handle + Title + Meta + Status + Close) */}
             <div
               onPointerDown={(e) => sheetDragControls.start(e)}
-              className="shrink-0 bg-[#FFFFFF] px-5 sm:px-6 pt-3 pb-3.5 touch-none select-none cursor-grab active:cursor-grabbing"
+              className="shrink-0 bg-[#FFFFFF] admin-dark:bg-[#111114] px-5 sm:px-6 pt-3 pb-3.5 touch-none select-none cursor-grab active:cursor-grabbing"
             >
-              <div className="w-11 h-[5px] rounded-full bg-[#D1D5DB] mx-auto mb-3.5" />
+              <div className="w-11 h-[5px] rounded-full bg-[#D1D5DB] admin-dark:bg-white/[0.18] mx-auto mb-3.5" />
 
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#111827] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#111827] admin-dark:bg-[#1E1E25] admin-dark:text-white flex items-center justify-center shrink-0">
                     <Compass className="w-[19px] h-[19px] stroke-[1.9]" />
                   </div>
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 min-w-0">
-                      <h2 className="text-[17px] sm:text-[18px] font-bold text-[#111827] tracking-[-0.02em] leading-tight truncate">
+                      <h2 className="text-[17px] sm:text-[18px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.02em] leading-tight truncate">
                         {headerTitle}
                       </h2>
                       <span
                         className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 leading-tight ${
                           status === 'published'
-                            ? 'bg-[#E7F6EC] text-[#15803D]'
+                            ? 'bg-[#E7F6EC] text-[#15803D] admin-dark:bg-emerald-500/15 admin-dark:text-emerald-300'
                             : status === 'draft'
-                              ? 'bg-[#FEF3C7] text-[#92400E]'
-                              : 'bg-[#F2F3F5] text-[#4B5563]'
+                              ? 'bg-[#FEF3C7] text-[#92400E] admin-dark:bg-amber-500/15 admin-dark:text-amber-300'
+                              : 'bg-[#F2F3F5] text-[#4B5563] admin-dark:bg-white/[0.08] admin-dark:text-zinc-300'
                         }`}
                       >
                         <span
@@ -681,7 +720,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               ? 'bg-[#22C55E]'
                               : status === 'draft'
                                 ? 'bg-[#D97706]'
-                                : 'bg-[#6B7280]'
+                                : 'bg-[#6B7280] admin-dark:bg-zinc-400'
                           }`}
                         />
                         {status === 'published'
@@ -692,7 +731,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                       </span>
                     </div>
 
-                    <p className="text-[12.5px] font-medium text-[#6B7280] mt-0.5 tabular-nums truncate">
+                    <p className="text-[12.5px] font-medium text-[#6B7280] admin-dark:text-zinc-400 mt-0.5 tabular-nums truncate">
                       {totalPlaces} {totalPlaces === 1 ? 'parada' : 'paradas'} · {daysCount}{' '}
                       {daysCount === 1 ? 'dia' : 'dias'} · {isPremium ? '15 Plátanos' : 'Grátis'}
                     </p>
@@ -704,7 +743,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={onClose}
                   aria-label="Fechar janela de roteiro"
-                  className="w-9 h-9 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] active:scale-95 text-[#374151] flex items-center justify-center transition-all cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] active:scale-95 text-[#374151] admin-dark:bg-white/[0.08] admin-dark:hover:bg-white/[0.14] admin-dark:text-zinc-300 flex items-center justify-center transition-all cursor-pointer shrink-0"
                 >
                   <X className="w-[17px] h-[17px] stroke-[2]" />
                 </button>
@@ -712,7 +751,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
             </div>
 
             {/* 2. HORIZONTAL STEP NAVIGATION (Standardized across all 4 steps) */}
-            <div className="shrink-0 bg-[#FFFFFF] border-b border-[#EFEFF2] px-4 sm:px-6">
+            <div className="shrink-0 bg-[#FFFFFF] admin-dark:bg-[#111114] border-b border-[#EFEFF2] admin-dark:border-white/[0.08] px-4 sm:px-6">
               <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar">
                 {tabs.map((tab) => {
                   const isSelected = activeTab === tab.id;
@@ -723,11 +762,17 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                       onClick={() => setActiveTab(tab.id)}
                       className={`relative px-3 py-3 text-[13px] font-semibold transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 whitespace-nowrap ${
                         isSelected
-                          ? 'text-[#111827]'
-                          : 'text-[#858585] hover:text-[#374151]'
+                          ? 'text-[#111827] admin-dark:text-white'
+                          : 'text-[#858585] hover:text-[#374151] admin-dark:text-zinc-500 admin-dark:hover:text-zinc-200'
                       }`}
                     >
-                      <span className={isSelected ? 'text-[#2563EB]' : 'text-[#9CA3AF]'}>
+                      <span
+                        className={
+                          isSelected
+                            ? 'text-[#2563EB] admin-dark:text-[#60A5FA]'
+                            : 'text-[#9CA3AF] admin-dark:text-zinc-500'
+                        }
+                      >
                         {tab.icon}
                       </span>
                       <span>{tab.label}</span>
@@ -736,7 +781,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         <motion.span
                           layoutId="admin-itinerary-active-tab-line"
                           transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                          className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-[#2563EB]"
+                          className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-[#2563EB] admin-dark:bg-[#3B82F6]"
                         />
                       )}
                     </button>
@@ -748,10 +793,10 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
             {/* 3. INDEPENDENT SCROLLABLE CONTENT AREA */}
             <div
               ref={scrollContainerRef}
-              className="flex-1 overflow-y-auto overscroll-contain bg-[#FFFFFF] px-5 sm:px-6 py-5"
+              className="flex-1 overflow-y-auto overscroll-contain bg-[#FFFFFF] admin-dark:bg-[#111114] px-5 sm:px-6 py-5"
             >
               {errorMsg && (
-                <div className="mb-4 px-3.5 py-3 bg-[#FEF2F2] border border-[#FECACA] rounded-[16px] flex items-center gap-2.5 text-[13px] text-[#B91C1C] font-medium">
+                <div className="mb-4 px-3.5 py-3 bg-[#FEF2F2] border border-[#FECACA] admin-dark:bg-rose-500/15 admin-dark:border-rose-500/30 rounded-[16px] flex items-center gap-2.5 text-[13px] text-[#B91C1C] admin-dark:text-rose-300 font-medium">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{errorMsg}</span>
                 </div>
@@ -801,7 +846,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                             icon: (selected: boolean) => (
                               <CheckCircle2
                                 className={`w-[18px] h-[18px] stroke-[2] ${
-                                  selected ? 'text-[#16A34A]' : 'text-[#6B7280]'
+                                  selected
+                                    ? 'text-[#16A34A] admin-dark:text-emerald-400'
+                                    : 'text-[#6B7280] admin-dark:text-zinc-500'
                                 }`}
                               />
                             ),
@@ -813,7 +860,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                             icon: (selected: boolean) => (
                               <Clock
                                 className={`w-[18px] h-[18px] stroke-[2] ${
-                                  selected ? 'text-[#111827]' : 'text-[#6B7280]'
+                                  selected
+                                    ? 'text-[#111827] admin-dark:text-white'
+                                    : 'text-[#6B7280] admin-dark:text-zinc-500'
                                 }`}
                               />
                             ),
@@ -825,7 +874,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                             icon: (selected: boolean) => (
                               <EyeOff
                                 className={`w-[18px] h-[18px] stroke-[2] ${
-                                  selected ? 'text-[#111827]' : 'text-[#6B7280]'
+                                  selected
+                                    ? 'text-[#111827] admin-dark:text-white'
+                                    : 'text-[#6B7280] admin-dark:text-zinc-500'
                                 }`}
                               />
                             ),
@@ -839,19 +890,21 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               onClick={() => setStatus(opt.value)}
                               className={`py-3 px-2 rounded-[18px] border text-center flex flex-col items-center justify-center gap-1 transition-all cursor-pointer active:scale-[0.98] ${
                                 selected
-                                  ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/10 shadow-[0_4px_14px_-4px_rgba(17,24,39,0.12)]'
-                                  : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB]'
+                                  ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/10 shadow-[0_4px_14px_-4px_rgba(17,24,39,0.12)] admin-dark:bg-[#1E1E25] admin-dark:border-[#3B82F6] admin-dark:ring-[#3B82F6]/30 admin-dark:shadow-none'
+                                  : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB] admin-dark:bg-[#16161B] admin-dark:border-white/[0.08] admin-dark:hover:border-white/[0.16]'
                               }`}
                             >
                               {opt.icon(selected)}
                               <span
                                 className={`text-[13px] font-bold leading-tight mt-0.5 ${
-                                  selected ? 'text-[#111827]' : 'text-[#374151]'
+                                  selected
+                                    ? 'text-[#111827] admin-dark:text-white'
+                                    : 'text-[#374151] admin-dark:text-zinc-300'
                                 }`}
                               >
                                 {opt.label}
                               </span>
-                              <span className="text-[11px] text-[#6B7280] leading-tight">
+                              <span className="text-[11px] text-[#6B7280] admin-dark:text-zinc-400 leading-tight">
                                 {opt.desc}
                               </span>
                             </button>
@@ -875,24 +928,24 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           }}
                           className={`p-3 rounded-[18px] border text-left flex items-center gap-3 transition-all cursor-pointer active:scale-[0.98] ${
                             !isPremium
-                              ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/10 shadow-[0_4px_14px_-4px_rgba(17,24,39,0.12)]'
-                              : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB]'
+                              ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/10 shadow-[0_4px_14px_-4px_rgba(17,24,39,0.12)] admin-dark:bg-[#1E1E25] admin-dark:border-[#3B82F6] admin-dark:ring-[#3B82F6]/30 admin-dark:shadow-none'
+                              : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB] admin-dark:bg-[#16161B] admin-dark:border-white/[0.08] admin-dark:hover:border-white/[0.16]'
                           }`}
                         >
                           <div
                             className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
                               !isPremium
-                                ? 'bg-[#E7F6EC] text-[#15803D]'
-                                : 'bg-[#ECEEF2] text-[#6B7280]'
+                                ? 'bg-[#E7F6EC] text-[#15803D] admin-dark:bg-emerald-500/18 admin-dark:text-emerald-400'
+                                : 'bg-[#ECEEF2] text-[#6B7280] admin-dark:bg-white/[0.08] admin-dark:text-zinc-400'
                             }`}
                           >
                             <Sparkles className="w-[17px] h-[17px] stroke-[2]" />
                           </div>
                           <div className="min-w-0">
-                            <span className="block text-[13.5px] font-bold text-[#111827] leading-tight">
+                            <span className="block text-[13.5px] font-bold text-[#111827] admin-dark:text-white leading-tight">
                               Grátis
                             </span>
-                            <span className="block text-[11.5px] text-[#6B7280] leading-tight mt-0.5 truncate">
+                            <span className="block text-[11.5px] text-[#6B7280] admin-dark:text-zinc-400 leading-tight mt-0.5 truncate">
                               Acesso livre
                             </span>
                           </div>
@@ -906,22 +959,24 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           }}
                           className={`p-3 rounded-[18px] border text-left flex items-center gap-3 transition-all cursor-pointer active:scale-[0.98] ${
                             isPremium
-                              ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/10 shadow-[0_4px_14px_-4px_rgba(17,24,39,0.12)]'
-                              : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB]'
+                              ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/10 shadow-[0_4px_14px_-4px_rgba(17,24,39,0.12)] admin-dark:bg-[#1E1E25] admin-dark:border-[#3B82F6] admin-dark:ring-[#3B82F6]/30 admin-dark:shadow-none'
+                              : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB] admin-dark:bg-[#16161B] admin-dark:border-white/[0.08] admin-dark:hover:border-white/[0.16]'
                           }`}
                         >
                           <div
                             className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                              isPremium ? 'bg-[#111318] text-white' : 'bg-[#ECEEF2] text-[#4B5563]'
+                              isPremium
+                                ? 'bg-[#111318] text-white admin-dark:bg-[#1668FF]'
+                                : 'bg-[#ECEEF2] text-[#4B5563] admin-dark:bg-white/[0.08] admin-dark:text-zinc-400'
                             }`}
                           >
                             <PlatanoLeafIcon className="w-5 h-5" variant="monochrome" />
                           </div>
                           <div className="min-w-0">
-                            <span className="block text-[13.5px] font-bold text-[#111827] leading-tight">
+                            <span className="block text-[13.5px] font-bold text-[#111827] admin-dark:text-white leading-tight">
                               Pago · 15 Plátanos
                             </span>
-                            <span className="block text-[11.5px] text-[#6B7280] leading-tight mt-0.5 truncate">
+                            <span className="block text-[11.5px] text-[#6B7280] admin-dark:text-zinc-400 leading-tight mt-0.5 truncate">
                               R$ 29,90 via Stripe
                             </span>
                           </div>
@@ -936,7 +991,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         title="Duração em Dias"
                       />
                       <div className="relative flex items-center">
-                        <span className="w-7 h-7 rounded-full bg-white border border-black/[0.06] text-[#111827] flex items-center justify-center absolute left-3 pointer-events-none">
+                        <span className="w-7 h-7 rounded-full bg-white admin-dark:bg-[#23232A] border border-black/[0.06] admin-dark:border-white/[0.08] text-[#111827] admin-dark:text-zinc-200 flex items-center justify-center absolute left-3 pointer-events-none">
                           <Calendar className="w-3.5 h-3.5 stroke-[2]" />
                         </span>
                         <select
@@ -944,44 +999,71 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           onChange={(e) => handleDaysCountChange(Number(e.target.value))}
                           className={`${INPUT_BASE_CLASS} h-[48px] pl-12 pr-10 appearance-none cursor-pointer`}
                         >
-                          <option value={1}>1 Dia · Bate e Volta / Expresso</option>
-                          <option value={2}>2 Dias · Fim de Semana</option>
-                          <option value={3}>3 Dias · Feriado Prolongado</option>
-                          <option value={4}>4 Dias · Experiência Completa</option>
+                          <option value={1} className="admin-dark:bg-[#18181D]">1 Dia · Bate e Volta / Expresso</option>
+                          <option value={2} className="admin-dark:bg-[#18181D]">2 Dias · Fim de Semana</option>
+                          <option value={3} className="admin-dark:bg-[#18181D]">3 Dias · Feriado Prolongado</option>
+                          <option value={4} className="admin-dark:bg-[#18181D]">4 Dias · Experiência Completa</option>
                         </select>
-                        <ChevronDown className="w-4 h-4 text-[#6B7280] absolute right-4 pointer-events-none" />
+                        <ChevronDown className="w-4 h-4 text-[#6B7280] admin-dark:text-zinc-400 absolute right-4 pointer-events-none" />
                       </div>
                     </div>
 
-                    {/* Categorias do Roteiro */}
-                    {categories.length > 0 && (
-                      <div>
-                        <SectionHeading
-                          icon={<Layers className="w-[16px] h-[16px] stroke-[2]" />}
-                          title="Categorias na Loja"
-                        />
-                        <div className="flex flex-wrap gap-2">
-                          {categories.map((cat) => {
-                            const selected = selectedCategories.includes(cat.id);
-                            return (
-                              <button
-                                key={cat.id}
-                                type="button"
-                                onClick={() => toggleCategory(cat.id)}
-                                className={`h-[34px] px-3.5 rounded-full text-[12.5px] transition-all flex items-center gap-1.5 cursor-pointer select-none active:scale-[0.97] border ${
+                    {/* Local na Loja de Roteiros (Abas oficiais com ícones 3D) */}
+                    <div>
+                      <SectionHeading
+                        icon={<Layers className="w-[16px] h-[16px] stroke-[2]" />}
+                        title="Local na Loja de Roteiros"
+                        rightSlot={
+                          <span className="text-[11.5px] font-semibold text-[#6B7280] admin-dark:text-zinc-400 tabular-nums">
+                            {selectedStoreSections.length}{' '}
+                            {selectedStoreSections.length === 1 ? 'selecionado' : 'selecionados'}
+                          </span>
+                        }
+                      />
+                      <p className="text-[12px] text-[#6B7280] admin-dark:text-zinc-400 mb-3 leading-snug">
+                        Escolha exatamente em qual aba da Loja este roteiro será exibido. Desmarque &quot;Todos&quot; se quiser deixá-lo exclusivo de uma área específica.
+                      </p>
+                      <div className="grid grid-cols-4 gap-2">
+                        {STORE_SECTION_OPTIONS.map((section) => {
+                          const selected = selectedStoreSections.includes(section.id);
+                          return (
+                            <button
+                              key={section.id}
+                              type="button"
+                              onClick={() => toggleStoreSection(section.id)}
+                              className={`relative py-2.5 px-1.5 rounded-[18px] border flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer select-none active:scale-[0.97] ${
+                                selected
+                                  ? 'bg-[#FFFFFF] border-[#111827] ring-1 ring-[#111827]/12 shadow-[0_6px_16px_-6px_rgba(17,24,39,0.16)] admin-dark:bg-[#1E1E25] admin-dark:border-[#3B82F6] admin-dark:ring-[#3B82F6]/30 admin-dark:shadow-none'
+                                  : 'bg-[#F7F8FA] border-[#EAECEF] hover:border-[#D1D5DB] admin-dark:bg-[#16161B] admin-dark:border-white/[0.08] admin-dark:hover:border-white/[0.16] opacity-75 hover:opacity-100'
+                              }`}
+                            >
+                              {selected && (
+                                <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#111827] admin-dark:bg-[#1668FF] text-white flex items-center justify-center">
+                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                </span>
+                              )}
+                              <img
+                                src={section.image}
+                                alt={section.name}
+                                draggable={false}
+                                className={`w-10 h-10 object-contain transition-transform ${
+                                  selected ? 'scale-105' : 'scale-95 grayscale-[18%]'
+                                }`}
+                              />
+                              <span
+                                className={`text-[11.5px] leading-tight text-center truncate max-w-full ${
                                   selected
-                                    ? 'bg-[#2563EB]/10 text-[#1D4ED8] border-[#2563EB] font-semibold'
-                                    : 'bg-[#F7F8FA] text-[#374151] border-[#E6E8EC] hover:border-[#D1D5DB] font-medium'
+                                    ? 'font-bold text-[#111827] admin-dark:text-white'
+                                    : 'font-medium text-[#6B7280] admin-dark:text-zinc-400'
                                 }`}
                               >
-                                {selected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                                <span>{cat.name}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
+                                {section.name}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
-                    )}
+                    </div>
 
                     {/* Descrição & Dicas */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1046,7 +1128,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         icon={<Camera className="w-[16px] h-[16px] stroke-[2]" />}
                         title="Imagem de Capa"
                         rightSlot={
-                          <span className="text-[11.5px] font-medium text-[#858585]">
+                          <span className="text-[11.5px] font-medium text-[#858585] admin-dark:text-zinc-400">
                             Proporção 16:9 ou 4:3
                           </span>
                         }
@@ -1054,7 +1136,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
 
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-stretch">
                         {/* Prévia da capa selecionada */}
-                        <div className="sm:col-span-5 relative rounded-[20px] overflow-hidden bg-[#F2F3F5] border border-black/[0.06] aspect-[16/10] sm:aspect-auto sm:min-h-[144px]">
+                        <div className="sm:col-span-5 relative rounded-[20px] overflow-hidden bg-[#F2F3F5] admin-dark:bg-[#18181D] border border-black/[0.06] admin-dark:border-white/[0.08] aspect-[16/10] sm:aspect-auto sm:min-h-[144px]">
                           {coverImage ? (
                             <img
                               src={coverImage}
@@ -1062,7 +1144,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center text-[#9CA3AF] gap-1">
+                            <div className="w-full h-full flex flex-col items-center justify-center text-[#9CA3AF] admin-dark:text-zinc-500 gap-1">
                               <ImageIcon className="w-6 h-6" />
                               <span className="text-[12px] font-medium">Sem capa</span>
                             </div>
@@ -1087,22 +1169,22 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           }}
                           className={`sm:col-span-7 rounded-[20px] border border-dashed p-4 flex flex-col items-center justify-center text-center gap-2 transition-all ${
                             isDraggingCover
-                              ? 'border-[#2563EB] bg-[#2563EB]/[0.06]'
-                              : 'border-[#D5D9E0] bg-[#F7F8FA] hover:border-[#9CA3AF]'
+                              ? 'border-[#2563EB] bg-[#2563EB]/[0.06] admin-dark:bg-[#1668FF]/15'
+                              : 'border-[#D5D9E0] bg-[#F7F8FA] hover:border-[#9CA3AF] admin-dark:border-white/[0.14] admin-dark:bg-[#16161B] admin-dark:hover:border-white/[0.24]'
                           }`}
                         >
-                          <div className="w-10 h-10 rounded-full bg-white border border-black/[0.06] text-[#111827] flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.04)]">
+                          <div className="w-10 h-10 rounded-full bg-white admin-dark:bg-[#1E1E25] border border-black/[0.06] admin-dark:border-white/[0.10] text-[#111827] admin-dark:text-zinc-200 flex items-center justify-center shadow-[0_2px_6px_rgba(0,0,0,0.04)]">
                             {isUploadingCover ? (
-                              <RefreshCw className="w-[18px] h-[18px] animate-spin text-[#2563EB]" />
+                              <RefreshCw className="w-[18px] h-[18px] animate-spin text-[#2563EB] admin-dark:text-[#60A5FA]" />
                             ) : (
                               <Upload className="w-[18px] h-[18px] stroke-[2]" />
                             )}
                           </div>
                           <div>
-                            <p className="text-[13.5px] font-semibold text-[#111827]">
+                            <p className="text-[13.5px] font-semibold text-[#111827] admin-dark:text-white">
                               Arraste ou envie uma imagem
                             </p>
-                            <p className="text-[11.5px] text-[#6B7280] mt-0.5">
+                            <p className="text-[11.5px] text-[#6B7280] admin-dark:text-zinc-400 mt-0.5">
                               JPG, PNG ou WEBP até 10MB
                             </p>
                           </div>
@@ -1110,7 +1192,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                             type="button"
                             onClick={() => coverFileInputRef.current?.click()}
                             disabled={isUploadingCover}
-                            className="mt-1 h-9 px-4 rounded-full bg-[#111318] hover:bg-[#1F232B] active:scale-[0.98] text-white text-[12.5px] font-semibold transition-all cursor-pointer disabled:opacity-60"
+                            className="mt-1 h-9 px-4 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] active:scale-[0.98] text-white text-[12.5px] font-semibold transition-all cursor-pointer disabled:opacity-60"
                           >
                             {isUploadingCover ? 'Enviando...' : 'Selecionar imagem'}
                           </button>
@@ -1118,7 +1200,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                       </div>
 
                       {coverUploadError && (
-                        <p className="mt-2 text-[12px] text-[#B91C1C] font-medium">
+                        <p className="mt-2 text-[12px] text-[#B91C1C] admin-dark:text-rose-400 font-medium">
                           {coverUploadError}
                         </p>
                       )}
@@ -1133,7 +1215,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCoverUrlInput((prev) => !prev)}
-                            className="h-8 px-3 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] text-[#374151] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="h-8 px-3 rounded-full bg-[#F2F3F5] hover:bg-[#E5E7EB] text-[#374151] admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 admin-dark:border admin-dark:border-white/[0.08] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <LinkIcon className="w-3.5 h-3.5" />
                             <span>{showCoverUrlInput ? 'Ocultar URL' : 'Inserir URL'}</span>
@@ -1170,11 +1252,11 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               onClick={() => setCoverImage(preset.url)}
                               className={`group text-left p-1.5 rounded-[18px] border transition-all cursor-pointer active:scale-[0.985] ${
                                 isSelected
-                                  ? 'border-[#2563EB] bg-[#2563EB]/[0.04] ring-1 ring-[#2563EB]/25'
-                                  : 'border-[#EAECEF] bg-white hover:border-[#D1D5DB]'
+                                  ? 'border-[#2563EB] bg-[#2563EB]/[0.04] ring-1 ring-[#2563EB]/25 admin-dark:bg-[#1668FF]/15 admin-dark:border-[#3B82F6]'
+                                  : 'border-[#EAECEF] bg-white hover:border-[#D1D5DB] admin-dark:border-white/[0.08] admin-dark:bg-[#16161B] admin-dark:hover:border-white/[0.16]'
                               }`}
                             >
-                              <div className="relative aspect-[16/10] rounded-[13px] overflow-hidden bg-[#F2F3F5]">
+                              <div className="relative aspect-[16/10] rounded-[13px] overflow-hidden bg-[#F2F3F5] admin-dark:bg-[#18181D]">
                                 <img
                                   src={preset.url}
                                   alt={preset.label}
@@ -1190,7 +1272,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               <div className="px-1.5 pt-2 pb-1">
                                 <span
                                   className={`block text-[12.5px] font-semibold truncate ${
-                                    isSelected ? 'text-[#2563EB]' : 'text-[#111827]'
+                                    isSelected
+                                      ? 'text-[#2563EB] admin-dark:text-[#60A5FA]'
+                                      : 'text-[#111827] admin-dark:text-zinc-200'
                                   }`}
                                 >
                                   {preset.label}
@@ -1241,13 +1325,13 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                             onClick={() => setActiveDayIdx(dIdx)}
                             className={`h-[36px] px-3.5 rounded-full text-[12.5px] font-semibold transition-all cursor-pointer shrink-0 border flex items-center gap-1.5 tabular-nums ${
                               isSelected
-                                ? 'bg-[#111318] text-white border-[#111318] shadow-[0_2px_8px_rgba(17,19,24,0.16)]'
-                                : 'bg-[#F4F5F7] text-[#4B5563] border-transparent hover:bg-[#EAECEF]'
+                                ? 'bg-[#111318] text-white border-[#111318] shadow-[0_2px_8px_rgba(17,19,24,0.16)] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF] admin-dark:shadow-none'
+                                : 'bg-[#F4F5F7] text-[#4B5563] border-transparent hover:bg-[#EAECEF] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 admin-dark:border-white/[0.08] admin-dark:hover:text-white admin-dark:hover:bg-[#23232A]'
                             }`}
                           >
                             <span>Dia {d.dayNumber}</span>
-                            <span className={isSelected ? 'text-white/60' : 'text-[#9CA3AF]'}>·</span>
-                            <span className={isSelected ? 'text-white/90' : 'text-[#6B7280]'}>
+                            <span className={isSelected ? 'text-white/60' : 'text-[#9CA3AF] admin-dark:text-zinc-600'}>·</span>
+                            <span className={isSelected ? 'text-white/90' : 'text-[#6B7280] admin-dark:text-zinc-400'}>
                               {count} {count === 1 ? 'parada' : 'paradas'}
                             </span>
                           </button>
@@ -1256,9 +1340,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                     </div>
 
                     {/* Título do Dia — Barra compacta com contagem discreta */}
-                    <div className="px-3.5 py-2.5 rounded-[18px] bg-[#F7F8FA] border border-[#E6E8EC] flex items-center justify-between gap-3">
+                    <div className="px-3.5 py-2.5 rounded-[18px] bg-[#F7F8FA] admin-dark:bg-[#18181D] border border-[#E6E8EC] admin-dark:border-white/[0.10] flex items-center justify-between gap-3">
                       <div className="flex-1 min-w-0">
-                        <label className="block text-[11px] font-semibold text-[#858585] leading-none mb-1">
+                        <label className="block text-[11px] font-semibold text-[#858585] admin-dark:text-zinc-400 leading-none mb-1">
                           Título do Dia {activeDayIdx + 1}
                         </label>
                         <input
@@ -1270,10 +1354,10 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                             setDays(copy);
                           }}
                           placeholder={`Dia ${activeDayIdx + 1}: O Clássico de Capivari`}
-                          className="w-full bg-transparent text-[14px] font-bold text-[#111827] placeholder:text-[#9CA3AF] outline-none"
+                          className="w-full bg-transparent text-[14px] font-bold text-[#111827] admin-dark:text-white placeholder:text-[#9CA3AF] admin-dark:placeholder:text-zinc-500 outline-none"
                         />
                       </div>
-                      <span className="px-2.5 py-1 rounded-full bg-white border border-black/[0.06] text-[11.5px] font-semibold text-[#374151] tabular-nums shrink-0">
+                      <span className="px-2.5 py-1 rounded-full bg-white admin-dark:bg-[#111114] border border-black/[0.06] admin-dark:border-white/[0.10] text-[11.5px] font-semibold text-[#374151] admin-dark:text-zinc-300 tabular-nums shrink-0">
                         {currentDay?.steps.length || 0}{' '}
                         {currentDay?.steps.length === 1 ? 'local' : 'locais'}
                       </span>
@@ -1287,7 +1371,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           icon={<Layers className="w-[15px] h-[15px] stroke-[2]" />}
                           title={`Roteiro do Dia ${activeDayIdx + 1}`}
                           rightSlot={
-                            <span className="text-[12px] font-semibold text-[#6B7280] tabular-nums">
+                            <span className="text-[12px] font-semibold text-[#6B7280] admin-dark:text-zinc-400 tabular-nums">
                               {currentDay?.steps.length || 0}{' '}
                               {currentDay?.steps.length === 1 ? 'parada' : 'paradas'}
                             </span>
@@ -1295,14 +1379,14 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         />
 
                         {currentDay?.steps.length === 0 ? (
-                          <div className="py-7 px-4 rounded-[20px] border border-dashed border-[#D8DCE3] bg-[#FAFAFB] text-center flex flex-col items-center gap-1.5">
-                            <span className="w-10 h-10 rounded-full bg-[#F2F3F5] text-[#6B7280] flex items-center justify-center mb-0.5">
+                          <div className="py-7 px-4 rounded-[20px] border border-dashed border-[#D8DCE3] admin-dark:border-white/[0.12] bg-[#FAFAFB] admin-dark:bg-[#16161B] text-center flex flex-col items-center gap-1.5">
+                            <span className="w-10 h-10 rounded-full bg-[#F2F3F5] admin-dark:bg-[#1E1E25] text-[#6B7280] admin-dark:text-zinc-400 flex items-center justify-center mb-0.5">
                               <MapPin className="w-[18px] h-[18px] stroke-[1.9]" />
                             </span>
-                            <p className="text-[13.5px] font-bold text-[#111827]">
+                            <p className="text-[13.5px] font-bold text-[#111827] admin-dark:text-white">
                               Nenhuma parada no Dia {activeDayIdx + 1}
                             </p>
-                            <p className="text-[12px] text-[#6B7280] max-w-[240px]">
+                            <p className="text-[12px] text-[#6B7280] admin-dark:text-zinc-400 max-w-[240px]">
                               Escolha os locais disponíveis para montar a sequência deste dia.
                             </p>
                           </div>
@@ -1318,11 +1402,11 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               return (
                                 <div
                                   key={`${step.spotId}-${sIdx}`}
-                                  className="p-2.5 rounded-[18px] bg-white border border-[#EAECEF] shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)] space-y-2"
+                                  className="p-2.5 rounded-[18px] bg-white admin-dark:bg-[#16161B] border border-[#EAECEF] admin-dark:border-white/[0.08] shadow-[0_2px_8px_-4px_rgba(15,23,42,0.06)] admin-dark:shadow-none space-y-2"
                                 >
                                   <div className="flex items-center justify-between gap-2">
                                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                      <span className="w-6 h-6 rounded-full bg-[#2563EB]/10 text-[#2563EB] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums">
+                                      <span className="w-6 h-6 rounded-full bg-[#2563EB]/10 admin-dark:bg-[#1668FF]/20 text-[#2563EB] admin-dark:text-[#60A5FA] font-bold text-[11px] flex items-center justify-center shrink-0 tabular-nums">
                                         {stepNumber}
                                       </span>
 
@@ -1333,7 +1417,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                           stepFileInputRef.current?.click();
                                         }}
                                         title="Trocar foto desta parada"
-                                        className="relative w-10 h-10 rounded-[12px] overflow-hidden border border-black/[0.06] bg-[#F2F3F5] shrink-0 cursor-pointer group"
+                                        className="relative w-10 h-10 rounded-[12px] overflow-hidden border border-black/[0.06] admin-dark:border-white/[0.10] bg-[#F2F3F5] admin-dark:bg-[#1E1E25] shrink-0 cursor-pointer group"
                                       >
                                         {stepPhoto ? (
                                           <img
@@ -1342,17 +1426,17 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                             className="w-full h-full object-cover"
                                           />
                                         ) : (
-                                          <span className="w-full h-full flex items-center justify-center text-[#9CA3AF]">
+                                          <span className="w-full h-full flex items-center justify-center text-[#9CA3AF] admin-dark:text-zinc-500">
                                             <Camera className="w-4 h-4" />
                                           </span>
                                         )}
                                       </button>
 
                                       <div className="min-w-0 flex-1">
-                                        <h4 className="text-[13.5px] font-bold text-[#111827] truncate leading-tight">
+                                        <h4 className="text-[13.5px] font-bold text-[#111827] admin-dark:text-white truncate leading-tight">
                                           {stepName}
                                         </h4>
-                                        <span className="text-[11.5px] text-[#6B7280] font-medium block truncate mt-0.5 capitalize">
+                                        <span className="text-[11.5px] text-[#6B7280] admin-dark:text-zinc-400 font-medium block truncate mt-0.5 capitalize">
                                           {spotData?.categoryLabel || spotData?.category || 'Atração'}
                                         </span>
                                       </div>
@@ -1364,7 +1448,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                         type="button"
                                         disabled={sIdx === 0}
                                         onClick={() => moveStep(activeDayIdx, sIdx, 'up')}
-                                        className="w-7 h-7 rounded-full bg-[#F4F5F7] text-[#374151] hover:bg-[#E5E7EB] disabled:opacity-25 flex items-center justify-center transition-colors cursor-pointer"
+                                        className="w-7 h-7 rounded-full bg-[#F4F5F7] text-[#374151] hover:bg-[#E5E7EB] admin-dark:bg-white/[0.06] admin-dark:text-zinc-300 admin-dark:hover:bg-white/[0.12] disabled:opacity-25 flex items-center justify-center transition-colors cursor-pointer"
                                         title="Mover para cima"
                                       >
                                         <ChevronUp className="w-3.5 h-3.5" />
@@ -1373,7 +1457,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                         type="button"
                                         disabled={sIdx === (currentDay?.steps.length || 0) - 1}
                                         onClick={() => moveStep(activeDayIdx, sIdx, 'down')}
-                                        className="w-7 h-7 rounded-full bg-[#F4F5F7] text-[#374151] hover:bg-[#E5E7EB] disabled:opacity-25 flex items-center justify-center transition-colors cursor-pointer"
+                                        className="w-7 h-7 rounded-full bg-[#F4F5F7] text-[#374151] hover:bg-[#E5E7EB] admin-dark:bg-white/[0.06] admin-dark:text-zinc-300 admin-dark:hover:bg-white/[0.12] disabled:opacity-25 flex items-center justify-center transition-colors cursor-pointer"
                                         title="Mover para baixo"
                                       >
                                         <ChevronDown className="w-3.5 h-3.5" />
@@ -1381,7 +1465,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => removeStepFromDay(activeDayIdx, sIdx)}
-                                        className="w-7 h-7 rounded-full bg-[#FCECEC] text-[#B91C1C] hover:bg-[#FADADA] flex items-center justify-center transition-colors cursor-pointer ml-0.5"
+                                        className="w-7 h-7 rounded-full bg-[#FCECEC] text-[#B91C1C] hover:bg-[#FADADA] admin-dark:bg-rose-500/15 admin-dark:text-rose-400 admin-dark:hover:bg-rose-500/25 flex items-center justify-center transition-colors cursor-pointer ml-0.5"
                                         title="Remover parada"
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
@@ -1390,9 +1474,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                   </div>
 
                                   {/* Compact Timing Row */}
-                                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F2F3F5]">
-                                    <div className="flex items-center gap-2 px-2.5 h-8 rounded-[11px] bg-[#F7F8FA] border border-[#ECEEF2]">
-                                      <Clock className="w-3 h-3 text-[#9CA3AF] shrink-0" />
+                                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#F2F3F5] admin-dark:border-white/[0.08]">
+                                    <div className="flex items-center gap-2 px-2.5 h-8 rounded-[11px] bg-[#F7F8FA] admin-dark:bg-[#1E1E25] border border-[#ECEEF2] admin-dark:border-white/[0.08]">
+                                      <Clock className="w-3 h-3 text-[#9CA3AF] admin-dark:text-zinc-500 shrink-0" />
                                       <input
                                         type="text"
                                         value={step.suggestedTime}
@@ -1406,11 +1490,11 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                         }
                                         placeholder="09:30"
                                         aria-label="Horário sugerido"
-                                        className="w-full bg-transparent text-[12px] font-semibold text-[#111827] outline-none tabular-nums"
+                                        className="w-full bg-transparent text-[12px] font-semibold text-[#111827] admin-dark:text-white outline-none tabular-nums"
                                       />
                                     </div>
 
-                                    <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-[11px] bg-[#F7F8FA] border border-[#ECEEF2]">
+                                    <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-[11px] bg-[#F7F8FA] admin-dark:bg-[#1E1E25] border border-[#ECEEF2] admin-dark:border-white/[0.08]">
                                       <input
                                         type="number"
                                         value={step.durationMinutes}
@@ -1424,9 +1508,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                         }
                                         placeholder="60"
                                         aria-label="Duração estimada em minutos"
-                                        className="w-full bg-transparent text-[12px] font-semibold text-[#111827] outline-none tabular-nums"
+                                        className="w-full bg-transparent text-[12px] font-semibold text-[#111827] admin-dark:text-white outline-none tabular-nums"
                                       />
-                                      <span className="text-[11px] text-[#858585] font-medium shrink-0">
+                                      <span className="text-[11px] text-[#858585] admin-dark:text-zinc-500 font-medium shrink-0">
                                         min
                                       </span>
                                     </div>
@@ -1444,7 +1528,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           icon={<Search className="w-[15px] h-[15px] stroke-[2]" />}
                           title="Locais Disponíveis"
                           rightSlot={
-                            <span className="text-[12px] font-semibold text-[#6B7280] tabular-nums">
+                            <span className="text-[12px] font-semibold text-[#6B7280] admin-dark:text-zinc-400 tabular-nums">
                               {filteredSpotsForBuilder.length}
                             </span>
                           }
@@ -1453,7 +1537,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         {/* Campo de Pesquisa + Chips de Categoria */}
                         <div className="space-y-2">
                           <div className="relative">
-                            <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Search className="w-4 h-4 text-[#9CA3AF] admin-dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                               type="text"
                               value={spotSearchQuery}
@@ -1466,7 +1550,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                 type="button"
                                 onClick={() => setSpotSearchQuery('')}
                                 aria-label="Limpar busca"
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#E5E7EB] text-[#4B5563] flex items-center justify-center cursor-pointer"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-[#E5E7EB] text-[#4B5563] admin-dark:bg-white/[0.12] admin-dark:text-zinc-200 flex items-center justify-center cursor-pointer"
                               >
                                 <X className="w-3 h-3" />
                               </button>
@@ -1486,8 +1570,8 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               }}
                               className={`h-[30px] px-3 rounded-full text-[12px] font-semibold shrink-0 transition-all cursor-pointer border ${
                                 spotCategoryFilter === 'all'
-                                  ? 'bg-[#111318] text-white border-[#111318]'
-                                  : 'bg-[#F7F8FA] text-[#4B5563] border-[#E6E8EC] hover:border-[#D1D5DB]'
+                                  ? 'bg-[#111318] text-white border-[#111318] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF]'
+                                  : 'bg-[#F7F8FA] text-[#4B5563] border-[#E6E8EC] hover:border-[#D1D5DB] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 admin-dark:border-white/[0.08] admin-dark:hover:text-white'
                               }`}
                             >
                               Todos
@@ -1506,8 +1590,8 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                 }}
                                 className={`h-[30px] px-3 rounded-full text-[12px] font-semibold shrink-0 capitalize transition-all cursor-pointer border ${
                                   spotCategoryFilter === cat
-                                    ? 'bg-[#111318] text-white border-[#111318]'
-                                    : 'bg-[#F7F8FA] text-[#4B5563] border-[#E6E8EC] hover:border-[#D1D5DB]'
+                                    ? 'bg-[#111318] text-white border-[#111318] admin-dark:bg-[#1668FF] admin-dark:border-[#1668FF]'
+                                    : 'bg-[#F7F8FA] text-[#4B5563] border-[#E6E8EC] hover:border-[#D1D5DB] admin-dark:bg-[#18181D] admin-dark:text-zinc-400 admin-dark:border-white/[0.08] admin-dark:hover:text-white'
                                 }`}
                               >
                                 {cat}
@@ -1519,12 +1603,12 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         {/* Resultados Compactos (múltiplos locais visíveis na tela) */}
                         <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-0.5 no-scrollbar">
                           {loadingSpots ? (
-                            <div className="py-10 text-center text-[12.5px] text-[#858585] flex items-center justify-center gap-2">
+                            <div className="py-10 text-center text-[12.5px] text-[#858585] admin-dark:text-zinc-400 flex items-center justify-center gap-2">
                               <RefreshCw className="w-4 h-4 animate-spin" />
                               <span>Carregando locais...</span>
                             </div>
                           ) : filteredSpotsForBuilder.length === 0 ? (
-                            <div className="py-10 text-center text-[12.5px] text-[#858585]">
+                            <div className="py-10 text-center text-[12.5px] text-[#858585] admin-dark:text-zinc-400">
                               Nenhum local encontrado para este filtro.
                             </div>
                           ) : (
@@ -1536,7 +1620,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                               return (
                                 <div
                                   key={spot.id}
-                                  className="p-2 rounded-[16px] bg-white border border-[#ECEEF2] hover:border-[#D1D5DB] flex items-center justify-between gap-2.5 transition-colors"
+                                  className="p-2 rounded-[16px] bg-white admin-dark:bg-[#16161B] border border-[#ECEEF2] admin-dark:border-white/[0.08] hover:border-[#D1D5DB] admin-dark:hover:border-white/[0.16] flex items-center justify-between gap-2.5 transition-colors"
                                 >
                                   <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                     <img
@@ -1546,20 +1630,20 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                       }
                                       alt={spot.name}
                                       loading="lazy"
-                                      className="w-10 h-10 rounded-[11px] object-cover shrink-0 bg-[#F2F3F5] border border-black/[0.04]"
+                                      className="w-10 h-10 rounded-[11px] object-cover shrink-0 bg-[#F2F3F5] admin-dark:bg-[#1E1E25] border border-black/[0.04] admin-dark:border-white/[0.08]"
                                     />
                                     <div className="min-w-0 flex-1">
-                                      <h4 className="text-[13px] font-bold text-[#111827] truncate leading-tight">
+                                      <h4 className="text-[13px] font-bold text-[#111827] admin-dark:text-white truncate leading-tight">
                                         {spot.name}
                                       </h4>
-                                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#6B7280]">
+                                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#6B7280] admin-dark:text-zinc-400">
                                         <span className="truncate capitalize">
                                           {spot.categoryLabel || spot.category || 'Ponto Turístico'}
                                         </span>
                                         {spot.priceRange && (
                                           <>
-                                            <span className="text-[#D1D5DB]">·</span>
-                                            <span className="font-semibold text-[#15803D] shrink-0">
+                                            <span className="text-[#D1D5DB] admin-dark:text-zinc-600">·</span>
+                                            <span className="font-semibold text-[#15803D] admin-dark:text-emerald-400 shrink-0">
                                               {spot.priceRange}
                                             </span>
                                           </>
@@ -1573,8 +1657,8 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                     onClick={() => addSpotToActiveDay(spot)}
                                     className={`h-8 px-3 rounded-full text-[12px] font-semibold flex items-center gap-1 transition-all cursor-pointer shrink-0 active:scale-[0.96] ${
                                       countInCurrentDay > 0
-                                        ? 'bg-[#E7F6EC] text-[#15803D] hover:bg-[#D5EEDF]'
-                                        : 'bg-[#111318] text-white hover:bg-[#1F232B]'
+                                        ? 'bg-[#E7F6EC] text-[#15803D] hover:bg-[#D5EEDF] admin-dark:bg-emerald-500/18 admin-dark:text-emerald-300 admin-dark:hover:bg-emerald-500/28'
+                                        : 'bg-[#111318] text-white hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6]'
                                     }`}
                                   >
                                     {countInCurrentDay > 0 ? (
@@ -1619,20 +1703,20 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           title="Exibição na Loja"
                         />
 
-                        <div className="rounded-[20px] bg-white border border-[#EAECEF] divide-y divide-[#F0F1F4] overflow-hidden shadow-[0_4px_16px_-6px_rgba(15,23,42,0.05)]">
+                        <div className="rounded-[20px] bg-white admin-dark:bg-[#16161B] border border-[#EAECEF] admin-dark:border-white/[0.08] divide-y divide-[#F0F1F4] admin-dark:divide-white/[0.08] overflow-hidden shadow-[0_4px_16px_-6px_rgba(15,23,42,0.05)] admin-dark:shadow-none">
                           {/* Linha 1: Roteiro em destaque */}
                           <div className="px-4 py-3.5 flex items-center justify-between gap-3">
                             <div className="min-w-0">
-                              <span className="block text-[14px] font-semibold text-[#111827] leading-tight">
+                              <span className="block text-[14px] font-semibold text-[#111827] admin-dark:text-white leading-tight">
                                 Roteiro em destaque
                               </span>
-                              <span className="block text-[12px] text-[#6B7280] mt-0.5 leading-snug">
+                              <span className="block text-[12px] text-[#6B7280] admin-dark:text-zinc-400 mt-0.5 leading-snug">
                                 Exibir no topo em &quot;Roteiros em destaque&quot;
                               </span>
                             </div>
                             <IOSToggle
                               checked={isFeatured}
-                              onChange={setIsFeatured}
+                              onChange={handleToggleFeatured}
                               ariaLabel="Ativar roteiro em destaque"
                             />
                           </div>
@@ -1640,10 +1724,10 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           {/* Linha 2: Visibilidade dos dados (contagem de paradas) */}
                           <div className="px-4 py-3.5 flex items-center justify-between gap-3">
                             <div className="min-w-0">
-                              <span className="block text-[14px] font-semibold text-[#111827] leading-tight">
+                              <span className="block text-[14px] font-semibold text-[#111827] admin-dark:text-white leading-tight">
                                 Mostrar contagem de paradas
                               </span>
-                              <span className="block text-[12px] text-[#6B7280] mt-0.5 leading-snug">
+                              <span className="block text-[12px] text-[#6B7280] admin-dark:text-zinc-400 mt-0.5 leading-snug">
                                 Exibe a quantidade total de locais no card
                               </span>
                             </div>
@@ -1664,9 +1748,9 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                         title="Pré-visualização na Loja"
                       />
 
-                      <div className="p-3.5 rounded-[24px] bg-[#F7F8FA] border border-[#ECEEF2]">
-                        <div className="rounded-[20px] bg-white border border-black/[0.05] overflow-hidden shadow-[0_8px_24px_-8px_rgba(15,23,42,0.09)]">
-                          <div className="relative aspect-[16/9] bg-[#EFEFF2] overflow-hidden">
+                      <div className="p-3.5 rounded-[24px] bg-[#F7F8FA] admin-dark:bg-[#16161B] border border-[#ECEEF2] admin-dark:border-white/[0.08]">
+                        <div className="rounded-[20px] bg-white admin-dark:bg-[#111114] border border-black/[0.05] admin-dark:border-white/[0.08] overflow-hidden shadow-[0_8px_24px_-8px_rgba(15,23,42,0.09)] admin-dark:shadow-none">
+                          <div className="relative aspect-[16/9] bg-[#EFEFF2] admin-dark:bg-[#18181D] overflow-hidden">
                             {coverImage ? (
                               <img
                                 src={coverImage}
@@ -1674,7 +1758,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[#9CA3AF] text-[12px] font-medium">
+                              <div className="w-full h-full flex items-center justify-center text-[#9CA3AF] admin-dark:text-zinc-500 text-[12px] font-medium">
                                 Sem imagem de capa
                               </div>
                             )}
@@ -1702,7 +1786,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                           </div>
 
                           <div className="p-3.5 space-y-1.5">
-                            <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#6B7280] tabular-nums">
+                            <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#6B7280] admin-dark:text-zinc-400 tabular-nums">
                               <span>
                                 {daysCount} {daysCount === 1 ? 'dia' : 'dias'}
                                 {showStopsCount && (
@@ -1712,16 +1796,22 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                                   </>
                                 )}
                               </span>
-                              <span className={isPremium ? 'text-[#111827]' : 'text-[#15803D]'}>
+                              <span
+                                className={
+                                  isPremium
+                                    ? 'text-[#111827] admin-dark:text-white'
+                                    : 'text-[#15803D] admin-dark:text-emerald-400'
+                                }
+                              >
                                 {isPremium ? 'R$ 29,90' : 'Acesso livre'}
                               </span>
                             </div>
 
-                            <h4 className="text-[15px] font-bold text-[#111827] tracking-[-0.015em] line-clamp-1">
+                            <h4 className="text-[15px] font-bold text-[#111827] admin-dark:text-white tracking-[-0.015em] line-clamp-1">
                               {title.trim() || 'Título do Roteiro'}
                             </h4>
 
-                            <p className="text-[12.5px] text-[#6B7280] line-clamp-2 leading-relaxed">
+                            <p className="text-[12.5px] text-[#6B7280] admin-dark:text-zinc-400 line-clamp-2 leading-relaxed">
                               {description.trim() ||
                                 'Descrição do roteiro que será apresentada aos visitantes na loja do Monvian.'}
                             </p>
@@ -1736,7 +1826,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
 
             {/* 4. FIXED STANDARDIZED FOOTER (All 4 Steps + iPhone Safe Area) */}
             <div
-              className="shrink-0 bg-[#FFFFFF] border-t border-[#EFEFF2] px-4 sm:px-6 pt-3 flex items-center justify-between gap-2"
+              className="shrink-0 bg-[#FFFFFF] admin-dark:bg-[#111114] border-t border-[#EFEFF2] admin-dark:border-white/[0.08] px-4 sm:px-6 pt-3 flex items-center justify-between gap-2"
               style={{
                 paddingBottom: 'max(18px, calc(env(safe-area-inset-bottom, 0px) + 12px))',
               }}
@@ -1745,7 +1835,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                 type="button"
                 onClick={onClose}
                 disabled={isSubmitting}
-                className="h-[44px] px-3 sm:px-4 rounded-full text-[13px] font-semibold text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+                className="h-[44px] px-3 sm:px-4 rounded-full text-[13px] font-semibold text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] admin-dark:text-zinc-400 admin-dark:hover:text-white admin-dark:hover:bg-white/[0.08] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
               >
                 Cancelar
               </button>
@@ -1755,7 +1845,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => handleSaveWithStatus('draft')}
-                  className="h-[44px] px-3.5 sm:px-4 rounded-full bg-white border border-[#DDE1E7] hover:bg-[#F7F8FA] active:scale-[0.98] text-[#111827] text-[13px] font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="h-[44px] px-3.5 sm:px-4 rounded-full bg-white border border-[#DDE1E7] hover:bg-[#F7F8FA] admin-dark:bg-[#18181D] admin-dark:border-white/[0.12] admin-dark:hover:bg-[#23232A] active:scale-[0.98] text-[#111827] admin-dark:text-zinc-200 text-[13px] font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <span className="hidden sm:inline">Salvar como rascunho</span>
                   <span className="sm:hidden">Rascunho</span>
@@ -1765,7 +1855,7 @@ export const AdminItineraryModal: React.FC<AdminItineraryModalProps> = ({
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => handleSaveWithStatus(primaryActionStatus)}
-                  className="h-[44px] px-4 sm:px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] active:scale-[0.98] text-white text-[13px] font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_-4px_rgba(17,19,24,0.35)]"
+                  className="h-[44px] px-4 sm:px-5 rounded-full bg-[#111318] hover:bg-[#1F232B] admin-dark:bg-[#1668FF] admin-dark:hover:bg-[#0F5AE6] active:scale-[0.98] text-white text-[13px] font-semibold transition-all cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-nowrap shadow-[0_4px_14px_-4px_rgba(17,19,24,0.35)] admin-dark:shadow-none"
                 >
                   {isSubmitting ? (
                     <>

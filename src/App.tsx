@@ -22,8 +22,16 @@ import {
 } from './utils/itineraryHelpers';
 import { favoritesManager } from './services/favoritesManager';
 import { CloudRain, SlidersHorizontal, MapPin, Navigation2, Compass, Mic, Search, X, ShieldCheck, Sun, Moon, Building2, UtensilsCrossed, Coffee, Cake, Mountain, Cross, Check, RotateCcw, Star, ChevronRight, Settings } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useMotionValue } from 'motion/react';
+import { IOS_PAGE_TRANSITION, IOS_SPRING_PRESS } from './utils/iosMotion';
+import {
+  createPageEntranceSession,
+  visitPageInSession,
+  shouldPageAnimateEntrance,
+  type PageEntranceSessionState,
+} from './utils/pageEntranceTracker';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { FirstSignupWelcomeScreen } from './components/FirstSignupWelcomeScreen';
 import { Weather3DIcon } from './components/Weather3DIcon';
 import { Map3DIcon } from './components/Map3DIcon';
 import { computeAdaptiveThemeColor, applySystemThemeColor } from './utils/themeColor';
@@ -33,15 +41,37 @@ import { deviceHeadingManager } from './utils/deviceHeading';
 import { getSpotImage, getSpotFallbackImage } from './utils/spotImages';
 import { VerifiedBadge } from './components/ui/VerifiedBadge';
 import { startPreloadResources } from './utils/preloadItineraries';
+import { playMapLayerToggleSound, playSpotClickSound, unlockSpotClickSound } from './utils/soundEffects';
 import { isPresentationCardSeen, markPresentationCardSeen, type PresentationTab } from './components/AirbnbPresentationCard';
-import { persistUserToFirestore, syncPermissionsFromDatabase, markWelcomeCardSeen, markGlobeIntroSeen } from './services/firestoreSync';
+import {
+  persistUserToFirestore,
+  syncPermissionsFromDatabase,
+  markWelcomeCardSeen,
+  markGlobeIntroSeen,
+  updateMapTutorialStatusInDb,
+  fetchCloudMapVisualIcons,
+  subscribeToMapVisualIcons,
+} from './services/firestoreSync';
+import { preloadStopIconSymbols } from './utils/mapVisualIcons';
 import { fetchSpotsFromSupabase, subscribeToSpotsChanges } from './services/supabaseSpots';
 import { broadcastPlatanosWalletUpdate, getAuthHeaders } from './hooks/usePlatanos';
+import { PushAlertBanner } from './components/PushAlertBanner';
+import {
+  enablePushNotifications,
+  disablePushNotifications,
+  updatePushPreferences,
+  syncPushStatusFromServer,
+  fetchRecentPushAlerts,
+  subscribeToPushAlerts,
+  getSavedPushPreferences,
+  markPushAlertIdsAsRead,
+  type PushAlertItem,
+  type PushPreferences,
+} from './services/fcmPushService';
 import type { SignupIntroStage } from './components/SignupIntroSequence';
 import { IOSInteractiveBackSystem } from './components/IOSInteractiveBackSystem';
 import { useIOSBackEntry, iosNavigationManager } from './services/iosNavigationManager';
 import { auth, signOut, setCachedAccessToken, waitForFirebaseAuthUser, getFreshFirebaseIdToken } from './lib/firebase';
-import { supabase } from './lib/supabase';
 import {
   savePersistentSession,
   loadPersistentSession,
@@ -50,17 +80,28 @@ import {
   hasSyncSessionToken,
 } from './utils/persistentAuthStorage';
 import {
+  getActiveUserScope,
   readScopedString,
   writeScopedJSON,
   writeScopedString,
   removeScopedKey,
   purgeLegacyUnscopedActivityKeys,
+  purgeScopedKeysForUser,
+  readUserCategoryFilter,
+  writeUserCategoryFilter,
 } from './utils/userScopedStorage';
-
-// Unauthenticated flow (deactivated and NOT loaded when the user is logged in)
-const AuthScreen = React.lazy(() =>
-  import('./components/AuthScreen').then((m) => ({ default: m.AuthScreen }))
-);
+import { IOSPwaInstallGate } from './components/IOSPwaInstallGate';
+import {
+  isIOSBrowserRequiringPwaInstallNow,
+  resolvePostInstallExperienceState,
+  shouldBlockForIOSPwaInstall,
+  shouldRequireIOSPwaInstall,
+  useIOSPwaGateStatus,
+} from './utils/pwaGate';
+import { triggerHapticFeedback } from './utils/haptics';
+import { useLanguage } from './contexts/LanguageContext';
+import { AuthScreen } from './components/AuthScreen';
+import { importWithRetry, lazyWithRetry } from './utils/lazyWithRetry';
 
 // Authenticated core views (single on-demand module: NEVER loaded when logged out,
 // and synchronously available across all tabs once logged in — zero white screen on tab switch)
@@ -70,49 +111,52 @@ let authenticatedViewsPromise: Promise<AuthenticatedViewsModule> | null = null;
 
 function loadAuthenticatedViews(): Promise<AuthenticatedViewsModule> {
   if (!authenticatedViewsPromise) {
-    authenticatedViewsPromise = import('./components/AuthenticatedViews').then((mod) => {
-      cachedAuthenticatedViews = mod;
-      return mod;
-    });
+    authenticatedViewsPromise = importWithRetry(() => import('./components/AuthenticatedViews'))
+      .then((mod) => {
+        cachedAuthenticatedViews = mod;
+        return mod;
+      })
+      .catch((err) => {
+        authenticatedViewsPromise = null;
+        throw err;
+      });
   }
   return authenticatedViewsPromise;
 }
 
-if (typeof window !== 'undefined' && hasSyncSessionToken()) {
-  loadAuthenticatedViews();
+if (typeof window !== 'undefined' && hasSyncSessionToken() && !isIOSBrowserRequiringPwaInstallNow()) {
+  loadAuthenticatedViews().catch(() => {});
 }
 
 // Secondary authenticated tabs — code-split for fast initial map paint, then idle-prefetched so tab switches are instant
-const loadItinerariesView = () => import('./components/ItinerariesView');
-const loadSavedView = () => import('./components/SavedView');
-const loadProfileModal = () => import('./components/ProfileModal');
-const loadSearchFilterDrawer = () => import('./components/SearchFilterDrawer');
-const loadSpotDetailSheet = () => import('./components/SpotDetailSheet');
+const loadItinerariesView = () => importWithRetry(() => import('./components/ItinerariesView'));
+const loadSavedView = () => importWithRetry(() => import('./components/SavedView'));
+const loadProfileModal = () => importWithRetry(() => import('./components/ProfileModal'));
+const loadSearchFilterDrawer = () => importWithRetry(() => import('./components/SearchFilterDrawer'));
+const loadSpotDetailSheet = () => importWithRetry(() => import('./components/SpotDetailSheet'));
 
-const ItinerariesView = React.lazy(() =>
+const ItinerariesView = lazyWithRetry(() =>
   loadItinerariesView().then((m) => ({ default: m.ItinerariesView }))
 );
-const SavedView = React.lazy(() =>
+const SavedView = lazyWithRetry(() =>
   loadSavedView().then((m) => ({ default: m.SavedView }))
 );
-const ProfileModal = React.lazy(() =>
+const ProfileModal = lazyWithRetry(() =>
   loadProfileModal().then((m) => ({ default: m.ProfileModal }))
 );
-const SearchFilterDrawer = React.lazy(() =>
+const SearchFilterDrawer = lazyWithRetry(() =>
   loadSearchFilterDrawer().then((m) => ({ default: m.SearchFilterDrawer }))
 );
-const SpotDetailSheet = React.lazy(() =>
+const SpotDetailSheet = lazyWithRetry(() =>
   loadSpotDetailSheet().then((m) => ({ default: m.SpotDetailSheet }))
 );
 
 // On-demand modals — downloaded ONLY when triggered/enabled
-const PlatanosWalletModal = React.lazy(() =>
+const PlatanosWalletModal = lazyWithRetry(() =>
   import('./components/platanos/PlatanosWalletModal').then((m) => ({ default: m.PlatanosWalletModal }))
 );
-const WhiteConfettiOverlay = React.lazy(() =>
-  import('./components/WhiteConfettiOverlay').then((m) => ({ default: m.WhiteConfettiOverlay }))
-);
-const ClothingWeatherModal = React.lazy(() =>
+import { WhiteConfettiOverlay } from './components/WhiteConfettiOverlay';
+const ClothingWeatherModal = lazyWithRetry(() =>
   import('./components/ClothingWeatherWidget').then((m) => ({ default: m.ClothingWeatherModal }))
 );
 
@@ -121,11 +165,11 @@ function prefetchSecondaryTabsOnIdle() {
   if (hasPrefetchedTabs || typeof window === 'undefined') return;
   hasPrefetchedTabs = true;
   const run = () => {
-    void loadSpotDetailSheet();
-    void loadSearchFilterDrawer();
-    void loadSavedView();
-    void loadProfileModal();
-    void loadItinerariesView();
+    void loadSpotDetailSheet().catch(() => {});
+    void loadSearchFilterDrawer().catch(() => {});
+    void loadSavedView().catch(() => {});
+    void loadProfileModal().catch(() => {});
+    void loadItinerariesView().catch(() => {});
   };
   if (typeof (window as any).requestIdleCallback === 'function') {
     (window as any).requestIdleCallback(run, { timeout: 2200 });
@@ -135,20 +179,21 @@ function prefetchSecondaryTabsOnIdle() {
 }
 
 // Rare flows kept isolated with individual local Suspense boundaries
-const AdminLayout = React.lazy(() =>
+const AdminLayout = lazyWithRetry(() =>
   import('./components/admin/AdminLayout').then((m) => ({ default: m.AdminLayout }))
 );
-const OnboardingFlow = React.lazy(() =>
+const OnboardingFlow = lazyWithRetry(() =>
   import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow }))
 );
-const SignupIntroSequence = React.lazy(() =>
+const SignupIntroSequence = lazyWithRetry(() =>
   import('./components/SignupIntroSequence').then((m) => ({ default: m.SignupIntroSequence }))
 );
-const FirstSignupWelcomeScreen = React.lazy(() =>
-  import('./components/FirstSignupWelcomeScreen').then((m) => ({ default: m.FirstSignupWelcomeScreen }))
-);
-const WelcomeJourneyModal = React.lazy(() =>
+const WelcomeJourneyModal = lazyWithRetry(() =>
   import('./components/WelcomeJourneyModal').then((m) => ({ default: m.WelcomeJourneyModal }))
+);
+const loadMapOnboardingTutorial = () => importWithRetry(() => import('./components/MapOnboardingTutorial'));
+const MapOnboardingTutorial = lazyWithRetry(() =>
+  loadMapOnboardingTutorial().then((m) => ({ default: m.MapOnboardingTutorial }))
 );
 
 const welcomeContainerVariants = {
@@ -194,6 +239,7 @@ const normalizeAppUser = (rawUser: any) => {
 };
 
 export default function App() {
+  const { tr } = useLanguage();
   const [pendingResetOobCode, setPendingResetOobCode] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -279,31 +325,53 @@ export default function App() {
     } catch {}
   }, []);
 
+  // Live iOS browser & standalone PWA runtime status (evaluated synchronously on frame 0 — zero flash)
+  const { isIOS: isIOSBrowser, isStandalone } = useIOSPwaGateStatus();
+  const requiresIOSPwaInstall = shouldRequireIOSPwaInstall({
+    isIOS: isIOSBrowser,
+    isStandalone,
+  });
+
   const [authenticatedViews, setAuthenticatedViews] = useState<AuthenticatedViewsModule | null>(
-    () => cachedAuthenticatedViews
+    () => (requiresIOSPwaInstall ? null : cachedAuthenticatedViews)
   );
 
-  // Preload authenticated views & itinerary resources ONLY while logged in
+  // Preload authenticated views & itinerary resources ONLY while logged in and not blocked by the iOS PWA install gate
   useEffect(() => {
-    if (!isAuthenticated || pendingResetOobCode) return;
+    if (!isAuthenticated || pendingResetOobCode || requiresIOSPwaInstall) return;
     startPreloadResources();
     if (cachedAuthenticatedViews) {
       setAuthenticatedViews(cachedAuthenticatedViews);
       return;
     }
     let cancelled = false;
-    loadAuthenticatedViews().then((mod) => {
-      if (!cancelled) {
-        setAuthenticatedViews(mod);
-      }
-    });
+    loadAuthenticatedViews()
+      .then((mod) => {
+        if (!cancelled) {
+          setAuthenticatedViews(mod);
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, pendingResetOobCode]);
+  }, [isAuthenticated, pendingResetOobCode, requiresIOSPwaInstall]);
 
-  // Map style mode state
-  const [mapStyle, setMapStyle] = useState<MapModeType>('animado');
+  // Map style mode state (persisted so satellite mode stays active on both globe intro and map across restarts)
+  const [mapStyle, setMapStyle] = useState<MapModeType>(() => {
+    try {
+      const saved = localStorage.getItem('monvian_map_style');
+      if (
+        saved === 'satelite' ||
+        saved === 'explorar' ||
+        saved === 'animado' ||
+        saved === 'transporte'
+      ) {
+        return saved;
+      }
+    } catch {}
+    return 'animado';
+  });
 
   // Desktop Sidebar Compact Mode: Collapsed by default (72px)
   const [isDesktopSidebarCollapsed, setIsDesktopSidebarCollapsed] = useState<boolean>(true);
@@ -394,38 +462,82 @@ export default function App() {
       return false;
     }
   });
+  const isBlockedByIOSPwaGate = shouldBlockForIOSPwaInstall({
+    isAuthenticated,
+    hasPendingPasswordReset: Boolean(pendingResetOobCode),
+    isOnboardingQuestionsOpen: showOnboardingQuestions,
+    isIOS: isIOSBrowser,
+    isStandalone,
+  });
   const [airbnbCardTab, setAirbnbCardTab] = useState<PresentationTab | null>(null);
-  const [showFirstSignupWelcome, setShowFirstSignupWelcome] = useState<boolean>(() => {
+  const initialPostInstallDecision = useMemo(() => {
     try {
+      const token = localStorage.getItem('monvian_token');
       const savedUser = localStorage.getItem('monvian_user');
-      if (!savedUser) return false;
+      if (!token || !savedUser) {
+        return {
+          showFirstSignupWelcome: false,
+          isGlobeIntroPending: false,
+          isGlobeIntroPlaying: false,
+          globeIntroSource: 'app-open' as const,
+        };
+      }
       const parsed = JSON.parse(savedUser);
       const email = String(parsed?.email || parsed?.whatsapp || '').trim().toLowerCase();
-      if (!email) return false;
-      if (parsed?.onboarding_completed === 0) return false;
-      if (parsed?.welcome_card_seen === 1) return false;
-      if (localStorage.getItem(`monvian_first_welcome_seen_${email}`) === '1') return false;
-      return localStorage.getItem(`monvian_first_welcome_pending_${email}`) === '1';
+      if (!email) {
+        return {
+          showFirstSignupWelcome: false,
+          isGlobeIntroPending: false,
+          isGlobeIntroPlaying: false,
+          globeIntroSource: 'app-open' as const,
+        };
+      }
+      const needsOnboarding = Boolean(
+        parsed?.onboarding_completed === 0 ||
+          (parsed?.onboarding_completed !== 1 &&
+            localStorage.getItem(`monvian_smart_onboarding_pending_${email}`) === '1')
+      );
+      return resolvePostInstallExperienceState({
+        isAuthenticated: true,
+        requiresIOSPwaInstall: isIOSBrowserRequiringPwaInstallNow(),
+        needsSmartOnboarding: needsOnboarding,
+        welcomeCardSeenInDb: parsed?.welcome_card_seen === 1,
+        globeIntroSeenInDb: parsed?.globe_intro_seen === 1,
+        mapTutorialStatusInDb: parsed?.map_tutorial_status,
+        localWelcomePending: localStorage.getItem(`monvian_first_welcome_pending_${email}`) === '1',
+        localWelcomeSeen: localStorage.getItem(`monvian_first_welcome_seen_${email}`) === '1',
+        localGlobePending: localStorage.getItem(`monvian_globe_intro_pending_${email}`) === '1',
+        localGlobeSeen: localStorage.getItem(`monvian_globe_intro_seen_${email}`) === '1',
+      });
     } catch {
-      return false;
+      return {
+        showFirstSignupWelcome: false,
+        isGlobeIntroPending: false,
+        isGlobeIntroPlaying: false,
+        globeIntroSource: 'app-open' as const,
+      };
     }
-  });
-  const [isGlobeIntroPending, setIsGlobeIntroPending] = useState<boolean>(() => {
-    try {
-      const savedUser = localStorage.getItem('monvian_user');
-      if (!savedUser) return false;
-      const parsed = JSON.parse(savedUser);
-      const email = String(parsed?.email || parsed?.whatsapp || '').trim().toLowerCase();
-      if (!email) return false;
-      if (parsed?.globe_intro_seen === 1) return false;
-      if (localStorage.getItem(`monvian_globe_intro_seen_${email}`) === '1') return false;
-      return localStorage.getItem(`monvian_globe_intro_pending_${email}`) === '1';
-    } catch {
-      return false;
-    }
-  });
+  }, []);
+  const [showFirstSignupWelcome, setShowFirstSignupWelcome] = useState<boolean>(
+    initialPostInstallDecision.showFirstSignupWelcome
+  );
+  const [isGlobeIntroPending, setIsGlobeIntroPending] = useState<boolean>(false);
   const [isGlobeIntroPlaying, setIsGlobeIntroPlaying] = useState<boolean>(false);
+  const globeIntroSourceRef = useRef<'app-open' | 'post-signup'>('app-open');
+  const hasStartedAppOpenGlobeRef = useRef<boolean>(true);
+  const [isMapTutorialOpen, setIsMapTutorialOpen] = useState<boolean>(false);
+  const [isMapTutorialMounted, setIsMapTutorialMounted] = useState<boolean>(false);
+  const [verifiedTutorialUserKey, setVerifiedTutorialUserKey] = useState<string | null>(null);
+  const [tutorialActiveStepId, setTutorialActiveStepId] = useState<string | null>(null);
+  useEffect(() => {
+    if (tutorialActiveStepId === 'layers') return;
+    try {
+      localStorage.setItem('monvian_map_style', mapStyle);
+    } catch {}
+  }, [mapStyle, tutorialActiveStepId]);
   const [arrivalConfettiTrigger, setArrivalConfettiTrigger] = useState<number>(0);
+  const hasTriggeredMainAppConfettiRef = useRef<boolean>(false);
+  const hasTriggeredInitialBootConfettiRef = useRef<boolean>(false);
   const [signupIntroStage, setSignupIntroStage] = useState<SignupIntroStage>('idle');
   const [isWelcomeJourneyOpen, setIsWelcomeJourneyOpen] = useState<boolean>(false);
   const [pendingWelcomeJourney, setPendingWelcomeJourney] = useState<boolean>(false);
@@ -437,6 +549,10 @@ export default function App() {
   const isOnboardingRevealReady = signupIntroStage === 'revealing' || signupIntroStage === 'idle';
   const [explorarEntranceTick, setExplorarEntranceTick] = useState<number>(0);
   const [itineraryEntranceTick, setItineraryEntranceTick] = useState<number>(0);
+  const [pageEntranceSession, setPageEntranceSession] = useState<PageEntranceSessionState>(() =>
+    createPageEntranceSession()
+  );
+  const hasAnimatedExplorarControlsRef = useRef<boolean>(false);
   const [zoomToUserTrigger, setZoomToUserTrigger] = useState<number>(0);
   const [spotPreviewMode, setSpotPreviewMode] = useState<'card' | 'bar'>('bar');
 
@@ -479,13 +595,18 @@ export default function App() {
   const [isWeatherModalOpen, setIsWeatherModalOpen] = useState<boolean>(false);
   const [isChatKeyboardOpen, setIsChatKeyboardOpen] = useState<boolean>(false);
   const [isMyItinerariesSubViewActive, setIsMyItinerariesSubViewActive] = useState<boolean>(false);
+  const [openMyItinerariesSignal, setOpenMyItinerariesSignal] = useState<number>(0);
+  const [discoveryResetSignal, setDiscoveryResetSignal] = useState<number>(0);
+  const discoverySheetHeightMV = useMotionValue<number>(0);
   const [isPlatanosWalletOpen, setIsPlatanosWalletOpen] = useState<boolean>(false);
+  const [hasMountedPlatanosWallet, setHasMountedPlatanosWallet] = useState<boolean>(false);
   const [platanosWalletTab, setPlatanosWalletTab] = useState<'topup' | 'history'>('topup');
 
   useEffect(() => {
     const handleOpenWallet = (e: Event) => {
       const detail = (e as CustomEvent)?.detail;
       setPlatanosWalletTab(detail?.tab === 'history' ? 'history' : 'topup');
+      setHasMountedPlatanosWallet(true);
       setIsPlatanosWalletOpen(true);
     };
     const handleMyItinerariesActive = (e: Event) => {
@@ -564,40 +685,24 @@ export default function App() {
     }
   }, []);
 
-  // Standalone PWA detection vs standard mobile web browser
-  const [isStandalone, setIsStandalone] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as any).standalone === true ||
-      document.referrer.includes('android-app://')
-    );
-  });
+  const [isDiscoveryPanelClosed, setIsDiscoveryPanelClosed] = useState<boolean>(true);
+  const discoveryOpenTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const checkStandalone = () => {
-      const standalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as any).standalone === true ||
-        document.referrer.includes('android-app://');
-      setIsStandalone(standalone);
-    };
-    checkStandalone();
-    const mql = window.matchMedia('(display-mode: standalone)');
-    mql.addEventListener?.('change', checkStandalone);
-    window.addEventListener('resize', checkStandalone);
     return () => {
-      mql.removeEventListener?.('change', checkStandalone);
-      window.removeEventListener('resize', checkStandalone);
+      if (discoveryOpenTimerRef.current !== null) {
+        window.clearTimeout(discoveryOpenTimerRef.current);
+        discoveryOpenTimerRef.current = null;
+      }
     };
   }, []);
 
-  // Prefetch secondary navigation tabs during browser idle time once authenticated
+  // Prefetch secondary navigation tabs during browser idle time once authenticated and unlocked
   useEffect(() => {
-    if (isAuthenticated && authenticatedViews) {
+    if (isAuthenticated && authenticatedViews && !requiresIOSPwaInstall) {
       prefetchSecondaryTabsOnIdle();
     }
-  }, [isAuthenticated, authenticatedViews]);
+  }, [isAuthenticated, authenticatedViews, requiresIOSPwaInstall]);
 
   // Viewport height sync: delegate to centralized index.html engine (avoids duplicate listeners & timer storms)
   useEffect(() => {
@@ -667,27 +772,42 @@ export default function App() {
     // 2. Keep 'landing' as default on session expiration; open 'login' only on explicit Profile sign-out
     setAuthInitialMode(shouldRedirectToLogin ? 'login' : 'landing');
     hasExecutedSignupIntroRef.current = false;
+    hasStartedAppOpenGlobeRef.current = false;
+    globeIntroSourceRef.current = 'app-open';
     setIsOnboardingItinerarySelection(false);
     setShowFirstSignupWelcome(false);
     setIsGlobeIntroPending(false);
     setIsGlobeIntroPlaying(false);
+    setIsMapTutorialOpen(false);
+    setVerifiedTutorialUserKey(null);
     setArrivalConfettiTrigger(0);
     setSignupIntroStage('idle');
     setPendingWelcomeJourney(false);
+    setSelectedCategoryFilter(null);
+    setIsCategoryCardOpen(false);
+    setSearchQuery('');
+    setIsSearchOpen(false);
     setSelectedItinerary(null);
     setSelectedSpot(null);
     setIsDetailOpen(false);
+    setActiveItinerary(null);
+    setActiveItineraryDayIndex(0);
+    setActiveItineraryStepId(null);
+    setSelectedSpotIdsForItinerary([]);
+    setMapWorkflowMode('EXPLORE');
+    setIsItineraryDrawerExpanded(false);
+    setTripNoteText('');
     setIsAdminOpen(false);
     setIsSettingsModalOpen(false);
     setUser(null);
     setIsAuthChecking(false);
     setIsAuthenticated(false);
-    setActiveTab('explorar');
+    setActiveTab('salvos');
     setTabHistory([]);
     iosNavigationManager.resetAll();
     window.dispatchEvent(new CustomEvent('monvian:user_logged_out'));
 
-    // 3. Revoke token on backend, sign out Firebase & Supabase, and clear IndexedDB asynchronously
+    // 3. Revoke token on backend, sign out Firebase, and clear IndexedDB asynchronously
     void Promise.allSettled([
       fetch('/api/auth/logout', {
         method: 'POST',
@@ -699,7 +819,6 @@ export default function App() {
         },
         body: JSON.stringify({ token: token || undefined }),
       }),
-      supabase ? supabase.auth.signOut() : Promise.resolve(),
       signOut(auth),
       clearPersistentSession({ preserveManualLogoutFlag: shouldRedirectToLogin }),
     ]);
@@ -713,20 +832,6 @@ export default function App() {
       if (!isMounted || myEpoch !== authEpochRef.current) return;
       const normalized = normalizeAppUser(rawUser);
       if (!normalized) return;
-
-      if (normalized.location_permission_granted === 1) {
-        try {
-          localStorage.setItem('monvian_location_permission_granted', 'true');
-          document.cookie = 'monvian_location_granted=true; max-age=315360000; path=/; SameSite=Lax';
-        } catch {}
-      }
-      if (normalized.motion_permission_granted === 1) {
-        try {
-          localStorage.setItem('monvian_motion_permission_granted', 'true');
-          localStorage.setItem('monvian_compass_permission_handled', 'true');
-          document.cookie = 'monvian_motion_granted=true; max-age=315360000; path=/; SameSite=Lax';
-        } catch {}
-      }
 
       purgeLegacyUnscopedActivityKeys();
       try {
@@ -748,37 +853,52 @@ export default function App() {
           if (needsSmartOnboarding) {
             localStorage.setItem(`monvian_smart_onboarding_pending_${userEmail}`, '1');
             setShowOnboardingQuestions(true);
-            setShowFirstSignupWelcome(false);
           } else {
             localStorage.removeItem(`monvian_smart_onboarding_pending_${userEmail}`);
             setShowOnboardingQuestions(false);
             if (normalized.welcome_card_seen === 1) {
               localStorage.setItem(`monvian_first_welcome_seen_${userEmail}`, '1');
               localStorage.removeItem(`monvian_first_welcome_pending_${userEmail}`);
-              setShowFirstSignupWelcome(false);
-            } else if (
-              localStorage.getItem(`monvian_first_welcome_seen_${userEmail}`) !== '1' &&
-              localStorage.getItem(`monvian_first_welcome_pending_${userEmail}`) === '1'
-            ) {
-              setShowFirstSignupWelcome(true);
+            }
+            if (normalized.globe_intro_seen === 1) {
+              localStorage.setItem(`monvian_globe_intro_seen_${userEmail}`, '1');
+              localStorage.removeItem(`monvian_globe_intro_pending_${userEmail}`);
             }
           }
-          if (normalized.globe_intro_seen === 1) {
-            localStorage.setItem(`monvian_globe_intro_seen_${userEmail}`, '1');
-            localStorage.removeItem(`monvian_globe_intro_pending_${userEmail}`);
-            setIsGlobeIntroPending(false);
-            setIsGlobeIntroPlaying(false);
-          } else if (
-            localStorage.getItem(`monvian_globe_intro_seen_${userEmail}`) !== '1' &&
-            localStorage.getItem(`monvian_globe_intro_pending_${userEmail}`) === '1'
-          ) {
-            setIsGlobeIntroPending(true);
-          }
+
+          const liveNeedsPwaInstall = isIOSBrowserRequiringPwaInstallNow();
+          const postInstallDecision = resolvePostInstallExperienceState({
+            isAuthenticated: true,
+            requiresIOSPwaInstall: liveNeedsPwaInstall,
+            needsSmartOnboarding,
+            welcomeCardSeenInDb: normalized.welcome_card_seen === 1,
+            globeIntroSeenInDb: normalized.globe_intro_seen === 1,
+            mapTutorialStatusInDb: normalized.map_tutorial_status,
+            localWelcomePending:
+              localStorage.getItem(`monvian_first_welcome_pending_${userEmail}`) === '1',
+            localWelcomeSeen:
+              localStorage.getItem(`monvian_first_welcome_seen_${userEmail}`) === '1',
+            localGlobePending:
+              localStorage.getItem(`monvian_globe_intro_pending_${userEmail}`) === '1',
+            localGlobeSeen:
+              localStorage.getItem(`monvian_globe_intro_seen_${userEmail}`) === '1',
+          });
+
+          setShowFirstSignupWelcome(postInstallDecision.showFirstSignupWelcome);
+          globeIntroSourceRef.current = 'app-open';
+          setIsGlobeIntroPending(false);
+          setIsGlobeIntroPlaying(false);
         } catch {}
       }
       if (!isMounted || myEpoch !== authEpochRef.current) return;
       favoritesManager.setActiveAccount(normalized);
+      setSelectedCategoryFilter(readUserCategoryFilter(normalized));
+      setIsCategoryCardOpen(false);
+      setSearchQuery('');
+      setIsSearchOpen(false);
       window.dispatchEvent(new CustomEvent('monvian:account_switched', { detail: normalized }));
+      const dbTutorialKey = String(normalized.id || normalized.email || normalized.whatsapp || '').trim().toLowerCase();
+      setVerifiedTutorialUserKey(dbTutorialKey || null);
       setUser(normalized);
       setIsAuthenticated(true);
       setIsAuthChecking(false);
@@ -793,39 +913,7 @@ export default function App() {
         if (manualLogoutRef.current) return null;
       }
 
-      // 1. Try official Supabase Auth (backed by IndexedDB adapter + automatic refresh_token renewal)
-      if (supabase) {
-        try {
-          const { data: sessionData } = await supabase.auth.getSession();
-          let supaAccessToken = sessionData?.session?.access_token || null;
-
-          if (sessionData?.session?.expires_at && sessionData.session.expires_at * 1000 < Date.now() + 60_000) {
-            try {
-              const { data: refreshed } = await supabase.auth.refreshSession();
-              if (refreshed?.session?.access_token) {
-                supaAccessToken = refreshed.session.access_token;
-              }
-            } catch {}
-          }
-
-          if (supaAccessToken) {
-            const syncRes = await fetch('/api/auth/supabase-sync', {
-              method: 'POST',
-              credentials: 'include',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ access_token: supaAccessToken }),
-            });
-            if (syncRes.ok) {
-              const syncData = await syncRes.json();
-              if (syncData?.success && syncData?.token && syncData?.user) {
-                return { token: syncData.token, user: syncData.user };
-              }
-            }
-          }
-        } catch {}
-      }
-
-      // 2. Try official Firebase Auth IndexedDB persistence (waits cleanly for hydration)
+      // Try official Firebase Auth IndexedDB persistence (waits cleanly for hydration)
       try {
         const fbUser = await waitForFirebaseAuthUser(2500);
         if (fbUser?.email && !manualLogoutRef.current) {
@@ -872,6 +960,7 @@ export default function App() {
             await applyAuthenticatedUser(restored.token, restored.user);
             return;
           }
+          setSelectedCategoryFilter(null);
           setUser(null);
           setIsAuthenticated(false);
           return;
@@ -879,7 +968,9 @@ export default function App() {
 
         // If restored from IndexedDB or cookie when localStorage was empty, enter app immediately while verifying
         if (stored.user && isMounted && myEpoch === authEpochRef.current) {
-          setUser(normalizeAppUser(stored.user));
+          const normalizedStored = normalizeAppUser(stored.user);
+          setUser(normalizedStored);
+          setSelectedCategoryFilter(readUserCategoryFilter(normalizedStored));
           setIsAuthenticated(true);
           setIsAuthChecking(false);
         }
@@ -940,9 +1031,12 @@ export default function App() {
           const fallback = await loadPersistentSession().catch(() => null);
           if (!isMounted || myEpoch !== authEpochRef.current) return;
           if (fallback?.token && fallback?.user) {
-            setUser(normalizeAppUser(fallback.user));
+            const normalizedFallback = normalizeAppUser(fallback.user);
+            setUser(normalizedFallback);
+            setSelectedCategoryFilter(readUserCategoryFilter(normalizedFallback));
             setIsAuthenticated(true);
           } else {
+            setSelectedCategoryFilter(null);
             setUser(null);
             setIsAuthenticated(false);
           }
@@ -955,33 +1049,6 @@ export default function App() {
     };
 
     bootstrapSession();
-
-    // Single coordinated Supabase auth state listener (handles silent refresh updates without duplicate listeners)
-    const supaSub = supabase
-      ? supabase.auth.onAuthStateChange((event: string, session: any) => {
-          if (!isMounted || manualLogoutRef.current) return;
-          if (event === 'TOKEN_REFRESHED' && session?.access_token) {
-            // Backend persistent token remains active; optionally refresh backend mirror silently if token missing
-            loadPersistentSession().then((curr) => {
-              if (!curr?.token && session?.access_token && isMounted && !manualLogoutRef.current) {
-                fetch('/api/auth/supabase-sync', {
-                  method: 'POST',
-                  credentials: 'include',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ access_token: session.access_token }),
-                })
-                  .then((r) => (r.ok ? r.json() : null))
-                  .then((d) => {
-                    if (d?.success && d?.token && d?.user && isMounted && !manualLogoutRef.current) {
-                      applyAuthenticatedUser(d.token, d.user);
-                    }
-                  })
-                  .catch(() => {});
-              }
-            });
-          }
-        })
-      : null;
 
     const handleUserUpdated = (e: any) => {
       if (e?.detail && isMounted && !manualLogoutRef.current) {
@@ -1000,7 +1067,6 @@ export default function App() {
 
     return () => {
       isMounted = false;
-      supaSub?.data?.subscription?.unsubscribe?.();
       window.removeEventListener('monvian:user_updated', handleUserUpdated);
     };
   }, [performFullLogout]);
@@ -1068,8 +1134,35 @@ export default function App() {
     return [];
   });
   const hasFullCatalogLoadedRef = useRef(false);
-  const [mapVisualIcons, setMapVisualIcons] = useState<MapVisualIcon[]>([]);
+  const [mapVisualIcons, setMapVisualIcons] = useState<MapVisualIcon[]>(() => {
+    try {
+      const cached = localStorage.getItem('monvian_cached_visual_icons');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          preloadStopIconSymbols(parsed);
+          return parsed;
+        }
+      }
+    } catch {}
+    return [];
+  });
   const [isAdminOpen, setIsAdminOpen] = useState(false);
+  const [adminTheme, setAdminTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('monvian_admin_theme');
+      if (saved === 'dark' || saved === 'light') return saved;
+      return localStorage.getItem('monvian_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const handleAdminThemeChange = useCallback((next: 'dark' | 'light') => {
+    setAdminTheme(next);
+    try {
+      localStorage.setItem('monvian_admin_theme', next);
+    } catch {}
+  }, []);
   const [systemSettings, setSystemSettings] = useState<Record<string, string>>({});
   const [selectedSpot, setSelectedSpot] = useState<Spot | null>(null);
   const [activeRoute, setActiveRoute] = useState<ActiveMapRoute | null>(null);
@@ -1081,7 +1174,7 @@ export default function App() {
   const isBackgroundReroutingRef = useRef<boolean>(false);
   const selectedSpotIdRef = useRef<string | null>(null);
   const activeRouteSpotIdRef = useRef<string | null>(null);
-  const [is3DMode, setIs3DMode] = useState<boolean>(false);
+  const [is3DMode, setIs3DMode] = useState<boolean>(true);
   const [hasToggled3D, setHasToggled3D] = useState<boolean>(false);
 
   useEffect(() => {
@@ -1149,9 +1242,114 @@ export default function App() {
     }
   }, []);
 
-  const fetchVisualIcons = async () => {
-    setMapVisualIcons([]);
-  };
+  const persistVisualIconsCache = useCallback((iconsList: MapVisualIcon[]) => {
+    try {
+      localStorage.setItem('monvian_cached_visual_icons', JSON.stringify(iconsList));
+    } catch {}
+  }, []);
+
+  const filterAndMergeActiveVisualIcons = useCallback(
+    (primary: any[], secondary: any[] = []): MapVisualIcon[] => {
+      const byId = new Map<string, MapVisualIcon>();
+      const ingest = (list: any[], isPrimary: boolean) => {
+        for (const item of list) {
+          if (
+            !item ||
+            !item.id ||
+            Number(item.is_active ?? 1) !== 1 ||
+            !Number.isFinite(Number(item.latitude)) ||
+            !Number.isFinite(Number(item.longitude))
+          ) {
+            continue;
+          }
+          const id = String(item.id);
+          const existing = byId.get(id);
+          if (!existing) {
+            byId.set(id, {
+              ...item,
+              id,
+              latitude: Number(item.latitude),
+              longitude: Number(item.longitude),
+              is_active: 1,
+            });
+          } else if (isPrimary) {
+            byId.set(id, {
+              ...existing,
+              ...item,
+              id,
+              name: item.name || existing.name,
+              icon: item.icon || existing.icon || item.category,
+              color: item.color || existing.color,
+              latitude: Number(item.latitude),
+              longitude: Number(item.longitude),
+              is_active: 1,
+            });
+          }
+        }
+      };
+      ingest(secondary, false);
+      ingest(primary, true);
+      return Array.from(byId.values());
+    },
+    []
+  );
+
+  const fetchVisualIcons = useCallback(async () => {
+    let apiActive: MapVisualIcon[] | null = null;
+    let cloudActive: MapVisualIcon[] | null = null;
+
+    const applyLatest = () => {
+      const merged = filterAndMergeActiveVisualIcons(
+        apiActive || cloudActive || [],
+        cloudActive || apiActive || []
+      );
+      if (merged.length > 0 || (apiActive !== null && cloudActive !== null)) {
+        preloadStopIconSymbols(merged);
+        setMapVisualIcons(merged);
+        persistVisualIconsCache(merged);
+      }
+    };
+
+    const apiPromise = fetch('/api/map-visual-icons')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.success && Array.isArray(data.icons)) {
+          apiActive = filterAndMergeActiveVisualIcons(data.icons);
+          applyLatest();
+        }
+      })
+      .catch(() => {});
+
+    const cloudPromise = fetchCloudMapVisualIcons()
+      .then((cloudIcons) => {
+        if (Array.isArray(cloudIcons)) {
+          cloudActive = filterAndMergeActiveVisualIcons(cloudIcons);
+          applyLatest();
+        }
+      })
+      .catch(() => {});
+
+    await Promise.allSettled([apiPromise, cloudPromise]);
+  }, [filterAndMergeActiveVisualIcons, persistVisualIconsCache]);
+
+  // Load and subscribe to Stop Icons immediately on app startup (before/during globe intro & auth check)
+  useEffect(() => {
+    fetchVisualIcons();
+    const unsubscribeVisualIconsRealtime = subscribeToMapVisualIcons((cloudList) => {
+      const activeOnly = filterAndMergeActiveVisualIcons(cloudList);
+      if (activeOnly.length > 0) {
+        preloadStopIconSymbols(activeOnly);
+        setMapVisualIcons((prev) => {
+          const merged = filterAndMergeActiveVisualIcons(activeOnly, prev);
+          persistVisualIconsCache(merged);
+          return merged;
+        });
+      }
+    });
+    return () => {
+      unsubscribeVisualIconsRealtime();
+    };
+  }, [fetchVisualIcons, filterAndMergeActiveVisualIcons, persistVisualIconsCache]);
 
   const fetchSettings = async () => {
     try {
@@ -1183,6 +1381,12 @@ export default function App() {
       fetchSpots();
     });
 
+    const unsubscribeVisualIconsRealtime = subscribeToMapVisualIcons((cloudList) => {
+      const activeOnly = cloudList.filter((i) => Number(i.is_active ?? 1) === 1) as MapVisualIcon[];
+      setMapVisualIcons(activeOnly);
+      persistVisualIconsCache(activeOnly);
+    });
+
     const handleSpotsUpdated = (e: any) => {
       const updated = e.detail?.spot || e.detail;
       if (updated && updated.id) {
@@ -1206,17 +1410,31 @@ export default function App() {
     };
 
     const handleVisualIconsUpdated = (e: any) => {
-      const updated = e?.detail;
-      if (updated && updated.id) {
+      const detail = e?.detail;
+      if (detail?.action === 'delete' && detail.id) {
         setMapVisualIcons((prev) => {
-          const exists = prev.some((i) => i.id === updated.id);
-          if (exists) {
-            return prev.map((i) => (i.id === updated.id ? updated : i));
-          } else {
-            return [updated, ...prev];
-          }
+          const next = prev.filter((i) => i.id !== detail.id);
+          persistVisualIconsCache(next);
+          return next;
         });
+        return;
       }
+
+      const updated: MapVisualIcon | undefined = detail?.icon || (detail?.id ? detail : undefined);
+      if (updated && updated.id) {
+        const isActive = Number(updated.is_active ?? 1) === 1;
+        setMapVisualIcons((prev) => {
+          const next = isActive
+            ? prev.some((i) => i.id === updated.id)
+              ? prev.map((i) => (i.id === updated.id ? { ...i, ...updated } : i))
+              : [updated, ...prev]
+            : prev.filter((i) => i.id !== updated.id);
+          persistVisualIconsCache(next);
+          return next;
+        });
+        return;
+      }
+
       fetchVisualIcons();
     };
 
@@ -1241,8 +1459,9 @@ export default function App() {
       window.removeEventListener('monvian:visual_icons_updated', handleVisualIconsUpdated);
       window.removeEventListener('focus', handleWindowFocus);
       unsubscribeRealtime();
+      unsubscribeVisualIconsRealtime();
     };
-  }, [isAuthenticated, pendingResetOobCode, fetchSpots]);
+  }, [isAuthenticated, pendingResetOobCode, fetchSpots, fetchVisualIcons, persistVisualIconsCache]);
 
   const wasAdminOpenRef = useRef(false);
   useEffect(() => {
@@ -1255,7 +1474,7 @@ export default function App() {
     wasAdminOpenRef.current = isAdminOpen;
   }, [isAdminOpen, fetchSpots]);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<TabType>('explorar');
+  const [activeTab, setActiveTab] = useState<TabType>('salvos');
   const [tabHistory, setTabHistory] = useState<TabType[]>([]);
 
   // Spot card dynamic layout behavior
@@ -1276,11 +1495,24 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string | null>(null);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string | null>(() =>
+    isAuthenticated && user ? readUserCategoryFilter(user) : null
+  );
   const [isCategoryCardOpen, setIsCategoryCardOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isListening, setIsListening] = useState(false);
+
+  const handleUpdateSelectedCategoryFilter = useCallback(
+    (nextCategory: string | null) => {
+      const normalizedCat = nextCategory === 'all' ? null : nextCategory;
+      setSelectedCategoryFilter(normalizedCat);
+      if (isAuthenticated && user) {
+        writeUserCategoryFilter(normalizedCat, user);
+      }
+    },
+    [isAuthenticated, user]
+  );
 
   useEffect(() => {
     if (!isAuthenticated || pendingResetOobCode || hasFullCatalogLoadedRef.current) return;
@@ -1319,6 +1551,7 @@ export default function App() {
       isDetailOpen,
       isWeatherModalOpen,
       isAdminOpen,
+      isAdminDark: adminTheme === 'dark',
       isCategoryCardOpen,
       isSearchOpen,
     });
@@ -1330,6 +1563,7 @@ export default function App() {
     isDetailOpen,
     isWeatherModalOpen,
     isAdminOpen,
+    adminTheme,
     isCategoryCardOpen,
     isSearchOpen,
   ]);
@@ -1339,13 +1573,12 @@ export default function App() {
     applySystemThemeColor(currentAdaptiveColor);
   }, [currentAdaptiveColor]);
 
-  // Handle URL deep link from QR Code (?spot=spotId)
+  // Handle URL deep link from QR Code or Push Notifications (?spot=spotId)
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      if (spots.length === 0) return;
       const spotParam = params.get('spot');
-      if (spotParam) {
+      if (spotParam && spots.length > 0) {
         const found = spots.find(
           (s) =>
             s.id.toLowerCase() === spotParam.toLowerCase() ||
@@ -1442,6 +1675,11 @@ export default function App() {
   // Real Weather State from Open-Meteo for Campos do Jordão
   const [realWeather, setRealWeather] = useState<{
     temperature: number;
+    feelsLike?: number;
+    minTemp?: number;
+    maxTemp?: number;
+    humidity?: number;
+    windSpeed?: number;
     condition: string;
     isDay: boolean;
     weatherCode: number;
@@ -1457,6 +1695,11 @@ export default function App() {
         if (typeof parsed.temperature === 'number' && parsed.condition) {
           return {
             temperature: parsed.temperature,
+            feelsLike: typeof parsed.feelsLike === 'number' ? parsed.feelsLike : undefined,
+            minTemp: typeof parsed.minTemp === 'number' ? parsed.minTemp : undefined,
+            maxTemp: typeof parsed.maxTemp === 'number' ? parsed.maxTemp : undefined,
+            humidity: typeof parsed.humidity === 'number' ? parsed.humidity : undefined,
+            windSpeed: typeof parsed.windSpeed === 'number' ? parsed.windSpeed : undefined,
             condition: parsed.condition,
             isDay: parsed.isDay ?? true,
             weatherCode: parsed.weatherCode ?? 2,
@@ -1470,6 +1713,11 @@ export default function App() {
     } catch {}
     return {
       temperature: 17,
+      feelsLike: 16,
+      minTemp: 12,
+      maxTemp: 20,
+      humidity: 78,
+      windSpeed: 8,
       condition: 'Parcialmente nublado',
       isDay: true,
       weatherCode: 2,
@@ -1503,7 +1751,7 @@ export default function App() {
         timeoutId = window.setTimeout(() => controller.abort(), 5000);
 
         const res = await fetch(
-          'https://api.open-meteo.com/v1/forecast?latitude=-22.7394&longitude=-45.5914&current=temperature_2m,relative_humidity_2m,is_day,weather_code,precipitation,rain,showers&timezone=America%2FSao_Paulo',
+          'https://api.open-meteo.com/v1/forecast?latitude=-22.7394&longitude=-45.5914&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,is_day,weather_code,precipitation,rain,showers&daily=temperature_2m_min,temperature_2m_max&forecast_days=1&timezone=America%2FSao_Paulo',
           { signal: controller.signal, cache: 'no-cache' }
         );
         if (timeoutId) {
@@ -1579,8 +1827,32 @@ export default function App() {
             }
           }
 
+          const feelsLikeVal =
+            typeof data.current.apparent_temperature === 'number'
+              ? Math.round(data.current.apparent_temperature)
+              : temp - (temp <= 14 ? 2 : 1);
+          const humidityVal =
+            typeof data.current.relative_humidity_2m === 'number'
+              ? Math.round(data.current.relative_humidity_2m)
+              : undefined;
+          const windSpeedVal =
+            typeof data.current.wind_speed_10m === 'number'
+              ? Math.round(data.current.wind_speed_10m)
+              : undefined;
+          const dailyMinRaw = data.daily?.temperature_2m_min?.[0];
+          const dailyMaxRaw = data.daily?.temperature_2m_max?.[0];
+          const minTempVal =
+            typeof dailyMinRaw === 'number' ? Math.round(dailyMinRaw) : undefined;
+          const maxTempVal =
+            typeof dailyMaxRaw === 'number' ? Math.round(dailyMaxRaw) : undefined;
+
           const newWeather = {
             temperature: temp,
+            feelsLike: feelsLikeVal,
+            minTemp: minTempVal,
+            maxTemp: maxTempVal,
+            humidity: humidityVal,
+            windSpeed: windSpeedVal,
             condition: cond,
             isDay,
             weatherCode: wcode,
@@ -1663,6 +1935,9 @@ export default function App() {
 
   const isBlurActive = Boolean(isCategoryCardOpen || isSearchOpen);
   const isSpotFocusActive = false;
+  const isSpotSelectedMode = Boolean(
+    mapWorkflowMode === 'EXPLORE' && isSpotCardOpen && selectedSpot
+  );
 
   const clearActiveRoute = useCallback(() => {
     if (routeAbortControllerRef.current) {
@@ -1754,8 +2029,17 @@ export default function App() {
   }, [activeRoute?.spotId, clearActiveRoute, showDiscreetRouteError]);
 
   const handleSelectSpot = useCallback((spot: Spot | null) => {
+    if (discoveryOpenTimerRef.current !== null) {
+      window.clearTimeout(discoveryOpenTimerRef.current);
+      discoveryOpenTimerRef.current = null;
+    }
     if (!spot || (activeRouteSpotIdRef.current && spot.id !== activeRouteSpotIdRef.current)) {
       clearActiveRoute();
+    }
+    if (spot) {
+      setIsDiscoveryPanelClosed(true);
+      setIsCategoryCardOpen(false);
+      setIsSearchOpen(false);
     }
     setSelectedSpot(spot);
     setSpotPreviewMode('bar');
@@ -1775,12 +2059,16 @@ export default function App() {
     if (mapWorkflowModeRef.current === 'SELECT') {
       return;
     }
+    const hadActiveSpot = Boolean(selectedSpot || isDetailOpen || activeRoute);
     clearActiveRoute();
     setSelectedSpot(null);
     setIsDetailOpen(false);
     setIsCategoryCardOpen(false);
     setIsSearchOpen(false);
-  }, [clearActiveRoute]);
+    if (hadActiveSpot) {
+      mapRef.current?.fitSpotsOverview();
+    }
+  }, [clearActiveRoute, selectedSpot, isDetailOpen, activeRoute]);
 
   // User location state
   const [userCoords, setUserCoords] = useState<[number, number]>(
@@ -1907,6 +2195,7 @@ export default function App() {
 
   const handleTabChange = useCallback((tab: TabType) => {
     setIsAdminOpen(false);
+    setIsDiscoveryPanelClosed(true);
     if (tab === 'explorar') {
       if (mapWorkflowModeRef.current === 'SELECT') {
         setMapWorkflowMode(
@@ -1917,15 +2206,11 @@ export default function App() {
       } else if (mapWorkflowModeRef.current === 'EXPLORE') {
         setZoomToUserTrigger((prev) => prev + 1);
       }
-      if (gpsNavigationManager.getState().status !== 'granted') {
-        gpsNavigationManager.requestPermissionAndStartFromGesture();
-      } else {
-        gpsNavigationManager.refreshPositionNow();
-      }
-      if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
-        deviceHeadingManager.requestPermission().catch(() => {});
-      }
-      deviceHeadingManager.start();
+      gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: false });
+      void deviceHeadingManager.ensureMotionWhenNeeded({
+        isExplicitUserAction: true,
+        suppressGuidance: true,
+      });
     } else {
       if (mapWorkflowModeRef.current === 'SELECT') {
         setMapWorkflowMode(
@@ -1969,21 +2254,52 @@ export default function App() {
     });
   }, [clearActiveRoute, activeItinerary]);
 
-  // Re-executa a animação de entrada da área Explorar e do Roteiro carregado toda vez que entrar na página
-  const prevEntranceKeyRef = useRef<string>(`${activeTab}:${mapWorkflowMode}`);
+  // Controle por sessão da animação de entrada em todas as páginas:
+  // Cada página anima na primeira visita ao entrar no app; ao voltar para uma página já visitada, abre sem reanimar.
+  const isMainAppVisible = Boolean(
+    isAuthenticated &&
+      !pendingResetOobCode &&
+      !isBlockedByIOSPwaGate &&
+      !showFirstSignupWelcome &&
+      !showOnboardingQuestions
+  );
+
+  const effectivePageEntranceSession = useMemo(() => {
+    if (!isMainAppVisible) return pageEntranceSession;
+    return visitPageInSession(pageEntranceSession, activeTab);
+  }, [pageEntranceSession, isMainAppVisible, activeTab]);
+
+  const shouldAnimateSalvos = shouldPageAnimateEntrance(effectivePageEntranceSession, 'salvos');
+  const shouldAnimateExplorar = shouldPageAnimateEntrance(effectivePageEntranceSession, 'explorar');
+  const shouldAnimateRoteiros = shouldPageAnimateEntrance(effectivePageEntranceSession, 'roteiros');
+  const shouldAnimateBuscar = shouldPageAnimateEntrance(effectivePageEntranceSession, 'buscar');
+  const shouldAnimatePerfil = shouldPageAnimateEntrance(effectivePageEntranceSession, 'perfil');
+
   useEffect(() => {
-    const nextKey = `${activeTab}:${mapWorkflowMode}`;
-    if (prevEntranceKeyRef.current !== nextKey) {
-      prevEntranceKeyRef.current = nextKey;
-      if (activeTab === 'explorar') {
-        if (mapWorkflowMode === 'ITINERARY') {
-          setItineraryEntranceTick((prev) => prev + 1);
-        } else {
-          setExplorarEntranceTick((prev) => prev + 1);
-        }
+    if (!isMainAppVisible) {
+      hasAnimatedExplorarControlsRef.current = false;
+      setPageEntranceSession((prev) =>
+        prev.currentPage === null && prev.completedPages.size === 0
+          ? prev
+          : createPageEntranceSession()
+      );
+      return;
+    }
+    setPageEntranceSession((prev) => visitPageInSession(prev, activeTab));
+  }, [isMainAppVisible, activeTab]);
+
+  // Executa a animação dos controles do mapa/roteiro apenas na primeira entrada em Explorar na sessão atual
+  useEffect(() => {
+    if (!isMainAppVisible || activeTab !== 'explorar') return;
+    if (shouldAnimateExplorar && !hasAnimatedExplorarControlsRef.current) {
+      hasAnimatedExplorarControlsRef.current = true;
+      if (mapWorkflowMode === 'ITINERARY') {
+        setItineraryEntranceTick((prev) => prev + 1);
+      } else {
+        setExplorarEntranceTick((prev) => prev + 1);
       }
     }
-  }, [activeTab, mapWorkflowMode]);
+  }, [isMainAppVisible, activeTab, mapWorkflowMode, shouldAnimateExplorar]);
 
   // Sempre que entrar no aplicativo, carregar Explorar ou voltar de outra aba/segundo plano, dá zoom automático na localização do usuário
   const prevActiveTabForZoomRef = useRef<TabType>(activeTab);
@@ -2155,7 +2471,7 @@ export default function App() {
     }
   }, [signupIntroStage]);
 
-  // Automatically trigger native iOS/browser Geolocation & Motion prompts ONLY while Explorar map is active
+  // Activate centralized geolocation ONLY while Explorar map is active (no click-spam, single prompt on first access, silent when granted)
   useEffect(() => {
     if (!isAuthenticated || activeTab !== 'explorar' || showFirstSignupWelcome) {
       gpsNavigationManager.stop();
@@ -2163,29 +2479,12 @@ export default function App() {
       return;
     }
 
-    gpsNavigationManager.start();
-    deviceHeadingManager.start();
-
-    const triggerNativePermissionsOnClick = () => {
-      if (isGlobeIntroPending || isGlobeIntroPlaying) return;
-      if (gpsNavigationManager.getState().status !== 'granted') {
-        gpsNavigationManager.requestPermissionAndStartFromGesture();
-      }
-      if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
-        deviceHeadingManager.requestPermission().catch(() => {});
-      }
-
-      if (deviceHeadingManager.isPermissionHandled() && gpsNavigationManager.getState().status === 'granted') {
-        window.removeEventListener('click', triggerNativePermissionsOnClick, true);
-      }
-    };
-
     if (!isGlobeIntroPending && !isGlobeIntroPlaying) {
-      window.addEventListener('click', triggerNativePermissionsOnClick, { capture: true });
+      gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: false });
+      deviceHeadingManager.start();
     }
 
     return () => {
-      window.removeEventListener('click', triggerNativePermissionsOnClick, true);
       gpsNavigationManager.stop();
       deviceHeadingManager.stop();
     };
@@ -2201,7 +2500,9 @@ export default function App() {
       isOnboardingItinerarySelection ||
       showFirstSignupWelcome ||
       isGlobeIntroPending ||
-      isGlobeIntroPlaying
+      isGlobeIntroPlaying ||
+      isMapTutorialOpen ||
+      String(user?.map_tutorial_status || '').toLowerCase() === 'pending'
     ) {
       setAirbnbCardTab(null);
       return;
@@ -2211,8 +2512,6 @@ export default function App() {
       setAirbnbCardTab('explorar');
     } else if (activeTab === 'roteiros' && !isPresentationCardSeen('roteiros')) {
       setAirbnbCardTab('roteiros');
-    } else if (activeTab === 'salvos' && !isPresentationCardSeen('salvos')) {
-      setAirbnbCardTab('salvos');
     } else {
       setAirbnbCardTab(null);
     }
@@ -2226,20 +2525,20 @@ export default function App() {
     showFirstSignupWelcome,
     isGlobeIntroPending,
     isGlobeIntroPlaying,
+    isMapTutorialOpen,
+    user?.map_tutorial_status,
   ]);
 
   const handleDismissFirstSignupWelcome = useCallback(() => {
-    // Synchronously capture user tap gesture on iOS Safari for real device geolocation
+    // Only request geolocation if user is entering Explorar map; otherwise keep silent
     try {
-      if (gpsNavigationManager.getState().status !== 'granted') {
-        gpsNavigationManager.requestPermissionAndStartFromGesture();
-      } else {
-        gpsNavigationManager.refreshPositionNow();
+      if (activeTab === 'explorar') {
+        gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: true });
+        void deviceHeadingManager.ensureMotionWhenNeeded({
+          isExplicitUserAction: true,
+          suppressGuidance: true,
+        });
       }
-      if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
-        deviceHeadingManager.requestPermission().catch(() => {});
-      }
-      deviceHeadingManager.start();
     } catch {}
 
     setShowFirstSignupWelcome(false);
@@ -2259,61 +2558,503 @@ export default function App() {
       }
     } catch {}
 
-    const shouldPlayGlobeFlight = Boolean(
-      isGlobeIntroPending &&
-        user?.globe_intro_seen !== 1 &&
-        (!cleanEmail || localStorage.getItem(`monvian_globe_intro_seen_${cleanEmail}`) !== '1')
-    );
+    try {
+      if (cleanEmail) {
+        localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
+        localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
+      }
+    } catch {}
 
-    if (shouldPlayGlobeFlight) {
+    setIsGlobeIntroPending(false);
+    setIsGlobeIntroPlaying(false);
+    setExplorarEntranceTick((prev) => prev + 1);
+    setUser((prev: any) => {
+      if (!prev) return prev;
+      const updated = { ...prev, welcome_card_seen: 1, globe_intro_seen: 1 };
       try {
-        if (cleanEmail) {
-          localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
-          localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
-        }
+        localStorage.setItem('monvian_user', JSON.stringify(updated));
       } catch {}
-
-      setUser((prev: any) => {
-        if (!prev) return prev;
-        const updated = { ...prev, welcome_card_seen: 1, globe_intro_seen: 1 };
-        if (token) {
-          savePersistentSession(token, updated).catch(() => {});
-        }
-        return updated;
-      });
-
-      if (cleanEmail || token) {
-        markWelcomeCardSeen(cleanEmail, token).catch(() => {});
-        markGlobeIntroSeen(cleanEmail, token).catch(() => {});
+      if (token) {
+        savePersistentSession(token, updated).catch(() => {});
       }
+      return updated;
+    });
 
-      setIsGlobeIntroPending(false);
-      setIsGlobeIntroPlaying(true);
-    } else {
-      setExplorarEntranceTick((prev) => prev + 1);
-      setUser((prev: any) => {
-        if (!prev) return prev;
-        const updated = { ...prev, welcome_card_seen: 1 };
-        if (token) {
-          savePersistentSession(token, updated).catch(() => {});
-        }
-        return updated;
-      });
-
-      if (cleanEmail || token) {
-        markWelcomeCardSeen(cleanEmail, token).catch(() => {});
-      }
-
-      setZoomToUserTrigger((prev) => prev + 1);
+    if (cleanEmail || token) {
+      markWelcomeCardSeen(cleanEmail, token).catch(() => {});
+      markGlobeIntroSeen(cleanEmail, token).catch(() => {});
     }
-  }, [user, isGlobeIntroPending]);
+  }, [user, activeTab]);
+
+  // Silently preload SavedView ("Planeje sua viagem") while the Welcome screen is displayed
+  // so dismissing "Bem-vindo" reveals it immediately with zero prior flash.
+  useEffect(() => {
+    if (isAuthenticated && showFirstSignupWelcome && !isBlockedByIOSPwaGate) {
+      void loadSavedView().catch(() => {});
+    }
+  }, [isAuthenticated, showFirstSignupWelcome, isBlockedByIOSPwaGate]);
 
   const handleGlobeIntroComplete = useCallback(() => {
     setIsGlobeIntroPlaying(false);
     setIsGlobeIntroPending(false);
     setExplorarEntranceTick((prev) => prev + 1);
-    setArrivalConfettiTrigger((prev) => prev + 1);
   }, []);
+
+  const handleTutorialStepChange = useCallback((stepId: string | null) => {
+    setTutorialActiveStepId(stepId);
+  }, []);
+
+  const handleFinishMapTutorial = useCallback(
+    (status: 'completed' | 'skipped') => {
+      setIsMapTutorialOpen(false);
+      setTutorialActiveStepId(null);
+      setIsDiscoveryPanelClosed(true);
+      setSelectedSpotIdsForItinerary([]);
+      setMapWorkflowMode('EXPLORE');
+      const nowIso = new Date().toISOString();
+      const cleanEmail = String(user?.email || user?.whatsapp || '').trim().toLowerCase();
+      const token = (() => {
+        try {
+          return localStorage.getItem('monvian_token') || undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+
+      if (status === 'completed') {
+        window.setTimeout(() => {
+          try {
+            if (gpsNavigationManager.getState().status === 'granted') {
+              gpsNavigationManager.refreshPositionNow();
+            }
+          } catch {}
+          mapRef.current?.recenter();
+        }, 120);
+      }
+
+      setUser((prev: any) => {
+        if (!prev) return prev;
+        const updated = normalizeAppUser({
+          ...prev,
+          map_tutorial_status: status,
+          map_tutorial_updated_at: nowIso,
+        });
+        try {
+          localStorage.setItem('monvian_user', JSON.stringify(updated));
+          if (token) {
+            savePersistentSession(token, updated).catch(() => {});
+          }
+        } catch {}
+        return updated;
+      });
+
+      void updateMapTutorialStatusInDb(status, cleanEmail, token).then((serverUser) => {
+        if (!serverUser) return;
+        setUser((prev: any) => {
+          if (!prev) return prev;
+          if (String(prev.id) !== String(serverUser.id)) return prev;
+          const merged = normalizeAppUser({ ...prev, ...serverUser });
+          try {
+            localStorage.setItem('monvian_user', JSON.stringify(merged));
+            if (token) {
+              savePersistentSession(token, merged).catch(() => {});
+            }
+          } catch {}
+          return merged;
+        });
+      });
+    },
+    [user]
+  );
+
+  const tutorialUserKey = String(user?.id || user?.email || user?.whatsapp || '').trim().toLowerCase();
+  const tutorialUserStatus = String(user?.map_tutorial_status || '').trim().toLowerCase();
+
+  // Ensure that once an authenticated user unlocks the installed PWA (or transitions out of Safari gate),
+  // their deferred post-signup Welcome Screen + 3D Globe Flight + Step-by-Step Tutorial launch cleanly.
+  useEffect(() => {
+    if (
+      isAuthChecking ||
+      !isAuthenticated ||
+      pendingResetOobCode ||
+      requiresIOSPwaInstall ||
+      showOnboardingQuestions ||
+      !user
+    ) {
+      return;
+    }
+
+    const cleanEmail = String(user?.email || user?.whatsapp || '').trim().toLowerCase();
+    let localWelcomePending = false;
+    let localWelcomeSeen = false;
+    let localGlobePending = false;
+    let localGlobeSeen = false;
+    try {
+      if (cleanEmail) {
+        localWelcomePending =
+          localStorage.getItem(`monvian_first_welcome_pending_${cleanEmail}`) === '1';
+        localWelcomeSeen =
+          localStorage.getItem(`monvian_first_welcome_seen_${cleanEmail}`) === '1';
+        localGlobePending =
+          localStorage.getItem(`monvian_globe_intro_pending_${cleanEmail}`) === '1';
+        localGlobeSeen =
+          localStorage.getItem(`monvian_globe_intro_seen_${cleanEmail}`) === '1';
+      }
+    } catch {}
+
+    const decision = resolvePostInstallExperienceState({
+      isAuthenticated: true,
+      requiresIOSPwaInstall: false,
+      needsSmartOnboarding: false,
+      welcomeCardSeenInDb: user?.welcome_card_seen === 1,
+      globeIntroSeenInDb: user?.globe_intro_seen === 1,
+      mapTutorialStatusInDb: user?.map_tutorial_status,
+      localWelcomePending,
+      localWelcomeSeen,
+      localGlobePending,
+      localGlobeSeen,
+    });
+
+    if (decision.showFirstSignupWelcome && !showFirstSignupWelcome) {
+      setIsGlobeIntroPending(false);
+      setIsGlobeIntroPlaying(false);
+      setShowFirstSignupWelcome(true);
+    }
+  }, [
+    isAuthChecking,
+    isAuthenticated,
+    pendingResetOobCode,
+    requiresIOSPwaInstall,
+    showOnboardingQuestions,
+    showFirstSignupWelcome,
+    isGlobeIntroPlaying,
+    user?.id,
+    user?.email,
+    user?.whatsapp,
+    user?.welcome_card_seen,
+    user?.globe_intro_seen,
+    user?.map_tutorial_status,
+  ]);
+
+  // Preload tutorial bundle as soon as an authenticated user with pending tutorial enters the app
+  useEffect(() => {
+    if (!isAuthenticated || requiresIOSPwaInstall || tutorialUserStatus !== 'pending') return;
+    void loadMapOnboardingTutorial();
+  }, [isAuthenticated, requiresIOSPwaInstall, tutorialUserStatus]);
+
+  // Auto-trigger interactive map onboarding tutorial ONLY for authenticated accounts
+  // whose DB record has map_tutorial_status === 'pending' right after the globe-to-user zoom finishes.
+  useEffect(() => {
+    if (
+      isAuthChecking ||
+      !isAuthenticated ||
+      !authenticatedViews ||
+      !tutorialUserKey ||
+      requiresIOSPwaInstall ||
+      isBlockedByIOSPwaGate
+    ) {
+      return;
+    }
+
+    if (verifiedTutorialUserKey !== tutorialUserKey) return;
+
+    if (tutorialUserStatus !== 'pending') {
+      if (isMapTutorialOpen) setIsMapTutorialOpen(false);
+      return;
+    }
+
+    const canStartTutorial =
+      activeTab === 'explorar' &&
+      mapWorkflowMode === 'EXPLORE' &&
+      !isAdminOpen &&
+      !showOnboardingQuestions &&
+      !showWelcomeOverlay &&
+      !isSignupRevealActive &&
+      !showFirstSignupWelcome &&
+      !isGlobeIntroPending &&
+      !isGlobeIntroPlaying &&
+      !isOnboardingItinerarySelection &&
+      !isUserLocationSpotlightActive &&
+      !isMapOrbiting &&
+      !isDetailOpen &&
+      !selectedSpot &&
+      !isSettingsModalOpen &&
+      !isWeatherModalOpen &&
+      !isCategoryCardOpen &&
+      !isSearchOpen &&
+      !isFinalizeItineraryModalOpen &&
+      !isPlatanosWalletOpen;
+
+    if (!canStartTutorial) return;
+
+    if (isMapTutorialOpen) return;
+
+    setIsDiscoveryPanelClosed(true);
+
+    void loadMapOnboardingTutorial();
+    const timer = window.setTimeout(() => {
+      setIsMapTutorialMounted(true);
+      setIsMapTutorialOpen(true);
+    }, 580);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isAuthChecking,
+    isAuthenticated,
+    authenticatedViews,
+    tutorialUserKey,
+    tutorialUserStatus,
+    verifiedTutorialUserKey,
+    isMapTutorialOpen,
+    activeTab,
+    mapWorkflowMode,
+    isAdminOpen,
+    showOnboardingQuestions,
+    showWelcomeOverlay,
+    isSignupRevealActive,
+    showFirstSignupWelcome,
+    isGlobeIntroPending,
+    isGlobeIntroPlaying,
+    isOnboardingItinerarySelection,
+    isUserLocationSpotlightActive,
+    isMapOrbiting,
+    isDetailOpen,
+    selectedSpot,
+    isSettingsModalOpen,
+    isWeatherModalOpen,
+    isCategoryCardOpen,
+    isSearchOpen,
+    isFinalizeItineraryModalOpen,
+    isPlatanosWalletOpen,
+    requiresIOSPwaInstall,
+    isBlockedByIOSPwaGate,
+  ]);
+
+  useEffect(() => {
+    if (isMapTutorialOpen) {
+      setIsMapTutorialMounted(true);
+      return;
+    }
+    if (!isMapTutorialMounted) return;
+    const t = window.setTimeout(() => {
+      setIsMapTutorialMounted(false);
+    }, 340);
+    return () => window.clearTimeout(t);
+  }, [isMapTutorialOpen, isMapTutorialMounted]);
+
+  const spotsRefForTutorial = useRef(spots);
+  spotsRefForTutorial.current = spots;
+  const chosenTutorialSpotIdsRef = useRef<string[]>([]);
+  const is3DModeRefForTutorial = useRef(is3DMode);
+  is3DModeRefForTutorial.current = is3DMode;
+  const hasToggled3DRefForTutorial = useRef(hasToggled3D);
+  hasToggled3DRefForTutorial.current = hasToggled3D;
+  const mapStyleRefForTutorial = useRef(mapStyle);
+  mapStyleRefForTutorial.current = mapStyle;
+
+  // Synchronize interactive map tutorial workflow demonstrations:
+  // 3D Toggle -> Layers Toggle + SFX -> Discovery Sheet -> Criar Roteiro -> Circular Pins (1..3) + SFX -> Bottom Selection Bar -> Explore + Confetti + Zoom on User
+  useEffect(() => {
+    if (!isMapTutorialOpen || !tutorialActiveStepId) {
+      chosenTutorialSpotIdsRef.current = [];
+      return;
+    }
+
+    if (tutorialActiveStepId === 'view-3d') {
+      chosenTutorialSpotIdsRef.current = [];
+      setIsDiscoveryPanelClosed(true);
+      setSelectedSpotIdsForItinerary([]);
+      setMapWorkflowMode('EXPLORE');
+
+      const initial3D = is3DModeRefForTutorial.current;
+      const initialHasToggled = hasToggled3DRefForTutorial.current;
+
+      const tToggle = window.setTimeout(() => {
+        setHasToggled3D(true);
+        setIs3DMode(!initial3D);
+      }, 320);
+
+      const tRestore = window.setTimeout(() => {
+        setIs3DMode(initial3D);
+        setHasToggled3D(initialHasToggled);
+      }, 1680);
+
+      return () => {
+        window.clearTimeout(tToggle);
+        window.clearTimeout(tRestore);
+        setIs3DMode(initial3D);
+        setHasToggled3D(initialHasToggled);
+      };
+    }
+
+    if (tutorialActiveStepId === 'layers') {
+      chosenTutorialSpotIdsRef.current = [];
+      setIsDiscoveryPanelClosed(true);
+      setSelectedSpotIdsForItinerary([]);
+      setMapWorkflowMode('EXPLORE');
+
+      const initialStyle = mapStyleRefForTutorial.current;
+      const toggledStyle: MapModeType = initialStyle === 'satelite' ? 'explorar' : 'satelite';
+      unlockSpotClickSound();
+
+      const tToggle = window.setTimeout(() => {
+        unlockSpotClickSound();
+        playMapLayerToggleSound();
+        setMapStyle(toggledStyle);
+      }, 320);
+
+      const tRestore = window.setTimeout(() => {
+        unlockSpotClickSound();
+        playMapLayerToggleSound();
+        setMapStyle(initialStyle);
+      }, 1680);
+
+      return () => {
+        window.clearTimeout(tToggle);
+        window.clearTimeout(tRestore);
+        setMapStyle(initialStyle);
+      };
+    }
+
+    if (tutorialActiveStepId === 'select-spots-map-pins') {
+      setIsDiscoveryPanelClosed(true);
+      setSelectedSpot(null);
+      setIsDetailOpen(false);
+      clearActiveRoute();
+      setSelectedSpotIdsForItinerary([]);
+      setMapWorkflowMode('SELECT');
+
+      const validSpots = (spotsRefForTutorial.current || []).filter(
+        (s) =>
+          s &&
+          typeof s.id === 'string' &&
+          typeof s.lat === 'number' &&
+          !isNaN(s.lat) &&
+          typeof s.lng === 'number' &&
+          !isNaN(s.lng)
+      );
+
+      if (validSpots.length === 0) return;
+
+      const validById = new Map<string, Spot>(validSpots.map((s) => [s.id, s]));
+      const chosen: Spot[] = [];
+      const chosenCenters: Array<{ x: number; y: number }> = [];
+
+      // Prefer up to 3 visually distinct circular pins currently visible in the middle band of the map
+      if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const markerEls = Array.from(
+          document.querySelectorAll('.monvian-explore-marker[data-spot-id]')
+        ) as HTMLElement[];
+
+        const candidates = markerEls
+          .map((el) => {
+            const spotId = el.getAttribute('data-spot-id') || '';
+            const spot = validById.get(spotId);
+            const r = el.getBoundingClientRect();
+            const cx = r.left + r.width / 2;
+            const cy = r.top + r.height / 2;
+            const distFromCenter = Math.hypot(cx - vw / 2, cy - vh * 0.45);
+            return { spot, r, cx, cy, distFromCenter };
+          })
+          .filter(
+            (item): item is { spot: Spot; r: DOMRect; cx: number; cy: number; distFromCenter: number } =>
+              Boolean(item.spot) &&
+              item.r.width > 12 &&
+              item.r.top > 112 &&
+              item.r.bottom < vh - 235 &&
+              item.r.left > 28 &&
+              item.r.right < vw - 28
+          )
+          .sort((a, b) => a.distFromCenter - b.distFromCenter);
+
+        for (const item of candidates) {
+          if (chosen.length >= 3) break;
+          if (chosen.some((c) => c.id === item.spot.id)) continue;
+          const tooClose = chosenCenters.some(
+            (pt) => Math.hypot(pt.x - item.cx, pt.y - item.cy) < 46
+          );
+          if (!tooClose) {
+            chosen.push(item.spot);
+            chosenCenters.push({ x: item.cx, y: item.cy });
+          }
+        }
+        // Relax spacing if fewer than 3 well-spaced candidates were mounted
+        for (const item of candidates) {
+          if (chosen.length >= 3) break;
+          if (!chosen.some((c) => c.id === item.spot.id)) {
+            chosen.push(item.spot);
+          }
+        }
+      }
+
+      const preferredOrder = ['itapeva', 'krokodilo', 'capivari', 'elefante', 'tarundu', 'baden'];
+      for (const kw of preferredOrder) {
+        if (chosen.length >= 3) break;
+        const match = validSpots.find(
+          (s) =>
+            (s.name || '').toLowerCase().includes(kw) &&
+            !chosen.some((c) => c.id === s.id)
+        );
+        if (match) chosen.push(match);
+      }
+      for (const s of validSpots) {
+        if (chosen.length >= 3) break;
+        if (!chosen.some((c) => c.id === s.id)) chosen.push(s);
+      }
+
+      chosenTutorialSpotIdsRef.current = chosen.map((s) => s.id);
+
+      const timers: number[] = [];
+      chosen.forEach((spot, idx) => {
+        const delayMs = 140 + idx * 860;
+        const tid = window.setTimeout(() => {
+          unlockSpotClickSound();
+          playSpotClickSound();
+          setSelectedSpotIdsForItinerary((prev) =>
+            prev.includes(spot.id) ? prev : [...prev, spot.id]
+          );
+        }, delayMs);
+        timers.push(tid);
+      });
+
+      return () => {
+        timers.forEach((tid) => window.clearTimeout(tid));
+      };
+    }
+
+    if (tutorialActiveStepId === 'select-three-spots') {
+      setIsDiscoveryPanelClosed(true);
+      setMapWorkflowMode('SELECT');
+      if (chosenTutorialSpotIdsRef.current.length > 0) {
+        setSelectedSpotIdsForItinerary([...chosenTutorialSpotIdsRef.current]);
+      }
+      return;
+    }
+
+    if (tutorialActiveStepId === 'finish') {
+      chosenTutorialSpotIdsRef.current = [];
+      setIsDiscoveryPanelClosed(true);
+      setSelectedSpotIdsForItinerary([]);
+      setMapWorkflowMode('EXPLORE');
+      hasTriggeredMainAppConfettiRef.current = true;
+      hasTriggeredInitialBootConfettiRef.current = true;
+      setArrivalConfettiTrigger((prev) => prev + 1);
+      try {
+        if (gpsNavigationManager.getState().status === 'granted') {
+          gpsNavigationManager.refreshPositionNow();
+        }
+      } catch {}
+      return;
+    }
+
+    // Standard map control tour steps keep Explore clean and sheet closed
+    chosenTutorialSpotIdsRef.current = [];
+    setIsDiscoveryPanelClosed(true);
+    setSelectedSpotIdsForItinerary([]);
+    setMapWorkflowMode('EXPLORE');
+  }, [isMapTutorialOpen, tutorialActiveStepId, clearActiveRoute]);
 
   const handleAirbnbCardAction = useCallback(() => {
     if (!airbnbCardTab) return;
@@ -2379,12 +3120,17 @@ export default function App() {
     };
 
     const handleLoggedOut = () => {
+      setSelectedCategoryFilter(null);
+      setIsCategoryCardOpen(false);
+      setSearchQuery('');
+      setIsSearchOpen(false);
       setActiveItinerary(null);
       setActiveItineraryDayIndex(0);
       setActiveItineraryStepId(null);
       setSelectedSpotIdsForItinerary([]);
       setMapWorkflowMode('EXPLORE');
       setIsItineraryDrawerExpanded(false);
+      setTripNoteText('');
       isEditingExistingItineraryRef.current = false;
     };
 
@@ -2392,6 +3138,11 @@ export default function App() {
       const nextUser = e?.detail || null;
       const scopedItin = loadActiveItineraryFromStorage(nextUser);
       const isActiveOnMap = loadIsItineraryActiveOnMapFromStorage(nextUser);
+      setIsMapTutorialOpen(false);
+      setSelectedCategoryFilter(readUserCategoryFilter(nextUser));
+      setIsCategoryCardOpen(false);
+      setSearchQuery('');
+      setIsSearchOpen(false);
       setActiveItinerary(scopedItin);
       setActiveItineraryDayIndex(0);
       setActiveItineraryStepId(scopedItin?.days?.[0]?.steps?.[0]?.id || null);
@@ -2415,15 +3166,25 @@ export default function App() {
 
   // Hydrate saved backend itinerary on startup if none in local storage
   useEffect(() => {
-    if (!isAuthenticated || pendingResetOobCode || activeItinerary) return;
+    if (!isAuthenticated || pendingResetOobCode || activeItinerary || !user) return;
+    const requestScope = getActiveUserScope(user);
+    if (!requestScope) return;
     const sessionId = getOrCreateItinerarySessionId(user);
     const controller = new AbortController();
+    const userEmail = String(user?.email || user?.whatsapp || '').trim().toLowerCase();
     fetch('/api/user-itineraries', {
-      headers: { 'x-session-id': sessionId },
+      headers: {
+        ...(userEmail ? { 'x-user-email': userEmail } : {}),
+        ...getAuthHeaders(),
+        'x-session-id': sessionId,
+      },
       signal: controller.signal,
     })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (controller.signal.aborted) return;
+        const currentScope = getActiveUserScope();
+        if (!currentScope || currentScope !== requestScope) return;
         if (!data?.success || !Array.isArray(data.itineraries) || data.itineraries.length === 0) return;
         const normalized = normalizeItineraryLivreFlags(data.itineraries[0]);
         const wasExplicitlyExited = readScopedString('monvian_itinerary_map_active', user) === '0';
@@ -2496,7 +3257,7 @@ export default function App() {
       : 'anon';
 
   // Hybrid tab retention: keep lightweight Saved & Profile tabs warm in cache after first visit
-  const [hasVisitedSaved, setHasVisitedSaved] = useState(false);
+  const [hasVisitedSaved, setHasVisitedSaved] = useState(true);
   const [hasVisitedProfile, setHasVisitedProfile] = useState(false);
   const isSavedTabActive = activeTab === 'salvos' || activeTab === ('chat' as any);
   const isProfileTabActive = activeTab === 'perfil';
@@ -2510,8 +3271,10 @@ export default function App() {
   }, [isProfileTabActive, hasVisitedProfile]);
 
   useEffect(() => {
-    setHasVisitedSaved(false);
+    setHasVisitedSaved(true);
     setHasVisitedProfile(false);
+    hasAnimatedExplorarControlsRef.current = false;
+    setPageEntranceSession(createPageEntranceSession());
   }, [accountSessionKey]);
 
   // Unified Map Workflow Handlers (Mode 1 EXPLORE -> Mode 2 SELECT -> Mode 3 ITINERARY)
@@ -2528,6 +3291,7 @@ export default function App() {
     setDraftItineraryCover('');
     setIsFinalizeItineraryModalOpen(false);
     setSelectedSpotIdsForItinerary([]);
+    setIsDiscoveryPanelClosed(true);
     setActiveTab('explorar');
     setMapWorkflowMode('SELECT');
   }, [clearActiveRoute]);
@@ -2858,10 +3622,203 @@ export default function App() {
   const handleProfileLogout = useCallback(() => {
     performFullLogout({ redirectToLogin: true });
   }, [performFullLogout]);
+
+  // =========================================================================
+  // FIREBASE CLOUD MESSAGING (FCM) PUSH NOTIFICATIONS STATE & LIFECYCLE
+  // =========================================================================
+  const [pushPreferences, setPushPreferences] = useState<PushPreferences>(() =>
+    getSavedPushPreferences(user)
+  );
+  const [pushAlerts, setPushAlerts] = useState<PushAlertItem[]>([]);
+  const [activePushBanner, setActivePushBanner] = useState<PushAlertItem | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushStatusMessage, setPushStatusMessage] = useState<string | null>(null);
+
+  const handleOpenItineraryById = useCallback(
+    async (itineraryId: string) => {
+      if (!itineraryId) {
+        setActiveTab('roteiros');
+        return;
+      }
+      try {
+        const res = await fetch(`/api/itineraries/${encodeURIComponent(itineraryId)}`);
+        if (res.ok) {
+          const data = await res.json();
+          const itin = data?.itinerary || (data?.id ? data : null);
+          if (itin && itin.id) {
+            handleOpenItineraryOnMap(itin);
+            return;
+          }
+        }
+      } catch {}
+      setActiveTab('roteiros');
+    },
+    [handleOpenItineraryOnMap]
+  );
+
+  const handleMarkPushAlertsRead = useCallback(
+    (ids?: string[]) => {
+      setPushAlerts((prev) => {
+        const targetIds = ids && ids.length > 0 ? ids : prev.map((a) => a.id);
+        markPushAlertIdsAsRead(targetIds, user);
+        const idSet = new Set(targetIds);
+        return prev.map((a) => (idSet.has(a.id) ? { ...a, isRead: true } : a));
+      });
+    },
+    [user]
+  );
+
+  const handleSelectPushAlert = useCallback(
+    (alert: PushAlertItem) => {
+      handleMarkPushAlertsRead([alert.id]);
+      if (alert.type === 'itinerary_update' && alert.itineraryId) {
+        void handleOpenItineraryById(alert.itineraryId);
+        return;
+      }
+      if (alert.spotId) {
+        const matched = spots.find(
+          (s) => s.id.toLowerCase() === alert.spotId!.toLowerCase()
+        );
+        if (matched) {
+          handleSelectSpotAndReturnExplore(matched);
+          return;
+        }
+      }
+      if (alert.type === 'itinerary_update') {
+        setActiveTab('roteiros');
+      } else {
+        setActiveTab('explorar');
+      }
+    },
+    [spots, handleMarkPushAlertsRead, handleOpenItineraryById, handleSelectSpotAndReturnExplore]
+  );
+
+  const handleTogglePushMaster = useCallback(
+    async (enabled: boolean) => {
+      setPushBusy(true);
+      setPushStatusMessage(null);
+      try {
+        if (enabled) {
+          const result = await enablePushNotifications(user, pushPreferences);
+          setPushPreferences(result.preferences);
+          setPushStatusMessage(result.message);
+        } else {
+          const updated = await disablePushNotifications(user);
+          setPushPreferences(updated);
+          setPushStatusMessage('Notificações Push desativadas.');
+        }
+      } finally {
+        setPushBusy(false);
+      }
+    },
+    [user, pushPreferences]
+  );
+
+  const handleTogglePushNewSpots = useCallback(
+    async (newSpots: boolean) => {
+      const next: PushPreferences = { ...pushPreferences, newSpots };
+      setPushPreferences(next);
+      await updatePushPreferences(next, user);
+    },
+    [user, pushPreferences]
+  );
+
+  const handleTogglePushItineraryUpdates = useCallback(
+    async (itineraryUpdates: boolean) => {
+      const next: PushPreferences = { ...pushPreferences, itineraryUpdates };
+      setPushPreferences(next);
+      await updatePushPreferences(next, user);
+    },
+    [user, pushPreferences]
+  );
+
+  useEffect(() => {
+    if (!isAuthenticated || !user) {
+      setPushAlerts([]);
+      setActivePushBanner(null);
+      return;
+    }
+
+    let cancelled = false;
+    setPushPreferences(getSavedPushPreferences(user));
+
+    syncPushStatusFromServer(user)
+      .then((prefs) => {
+        if (!cancelled) setPushPreferences(prefs);
+      })
+      .catch(() => {});
+
+    fetchRecentPushAlerts(user, 25)
+      .then((alerts) => {
+        if (!cancelled && alerts.length > 0) {
+          setPushAlerts(alerts);
+        }
+      })
+      .catch(() => {});
+
+    const unsubscribe = subscribeToPushAlerts({
+      user,
+      onAlertsListUpdated: (list) => {
+        if (!cancelled) {
+          setPushAlerts(list);
+        }
+      },
+      onAlertReceived: (alert) => {
+        if (cancelled) return;
+        setPushAlerts((prev) => [alert, ...prev.filter((item) => item.id !== alert.id)]);
+        setActivePushBanner(alert);
+      },
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [isAuthenticated, user]);
+
+  // Handle Service Worker notification click postMessage (spotId or itineraryId)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'MONVIAN_NOTIFICATION_CLICK') return;
+      if (msg.itineraryId) {
+        void handleOpenItineraryById(String(msg.itineraryId));
+        return;
+      }
+      if (msg.spotId) {
+        const matched = spots.find(
+          (s) => s.id.toLowerCase() === String(msg.spotId).toLowerCase()
+        );
+        if (matched) {
+          handleSelectSpotAndReturnExplore(matched);
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [spots, handleOpenItineraryById, handleSelectSpotAndReturnExplore]);
+
+  // Handle URL deep link from Push Notifications (?itinerary=itineraryId)
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const itineraryParam = params.get('itinerary');
+      if (itineraryParam) {
+        void handleOpenItineraryById(itineraryParam);
+      }
+    } catch {}
+  }, [isAuthenticated, handleOpenItineraryById]);
   const handleNoop = useCallback(() => {}, []);
-  const handleDesktopSelectCategory = useCallback((catId: string) => {
-    setSelectedCategoryFilter(catId === 'all' ? null : catId);
-  }, []);
+  const handleDesktopSelectCategory = useCallback(
+    (catId: string) => {
+      handleUpdateSelectedCategoryFilter(catId === 'all' ? null : catId);
+    },
+    [handleUpdateSelectedCategoryFilter]
+  );
 
   const prefersReducedMotion =
     typeof window !== 'undefined' &&
@@ -2877,7 +3834,11 @@ export default function App() {
           />
         </Suspense>
       )}
-      {isAuthenticated && !pendingResetOobCode && isWelcomeJourneyOpen && (
+      {isAuthenticated &&
+        !pendingResetOobCode &&
+        !requiresIOSPwaInstall &&
+        !isBlockedByIOSPwaGate &&
+        isWelcomeJourneyOpen && (
         <Suspense fallback={null}>
           <WelcomeJourneyModal
             isOpen={isWelcomeJourneyOpen}
@@ -2885,6 +3846,21 @@ export default function App() {
           />
         </Suspense>
       )}
+      {/* Eagerly-mounted opaque Welcome Screen — prevents any 1-second flash of "Planeje sua viagem" before "Bem-vindo" */}
+      <AnimatePresence>
+        {isAuthenticated &&
+          !pendingResetOobCode &&
+          !isBlockedByIOSPwaGate &&
+          !showOnboardingQuestions &&
+          showFirstSignupWelcome && (
+            <FirstSignupWelcomeScreen
+              key="monvian-first-signup-welcome"
+              theme={theme}
+              userName={user?.name}
+              onComplete={handleDismissFirstSignupWelcome}
+            />
+          )}
+      </AnimatePresence>
       <AnimatePresence>
       {isAuthChecking && !isAuthenticated && !pendingResetOobCode ? (
         <div
@@ -2906,7 +3882,7 @@ export default function App() {
             src={
               theme === 'dark'
                 ? '/logomodoescuro.png'
-                : 'https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/app-assets/monvian-logo-dark-49b84fe93ec7ba83.webp'
+                : '/assets/aistudio/monvian_logo_dark_transparent.png'
             }
             alt="Monvian"
             draggable={false}
@@ -2920,7 +3896,10 @@ export default function App() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={
-            isSignupRevealActive
+            isSignupRevealActive ||
+            showFirstSignupWelcome ||
+            showOnboardingQuestions ||
+            isBlockedByIOSPwaGate
               ? { opacity: 1, transition: { duration: 0 } }
               : { opacity: 0 }
           }
@@ -2971,15 +3950,16 @@ export default function App() {
 
               // Ensure any residual unscoped or previous account state is wiped before initializing the new account
               purgeLegacyUnscopedActivityKeys();
+              if (isNewAccount && normalizedUser) {
+                purgeScopedKeysForUser(normalizedUser);
+                writeUserCategoryFilter(null, normalizedUser);
+              }
               try {
                 const prevUserRaw = localStorage.getItem('monvian_user');
                 const prevUser = prevUserRaw ? JSON.parse(prevUserRaw) : null;
                 const prevEmail = (prevUser?.email || prevUser?.whatsapp || '').trim().toLowerCase();
                 if (!prevUser || prevEmail !== cleanEmail || String(prevUser?.id) !== String(normalizedUser?.id)) {
                   localStorage.removeItem('monvian_local_avatar');
-                  setSelectedItinerary(null);
-                  setSelectedSpot(null);
-                  setIsDetailOpen(false);
                 }
                 if (token && normalizedUser) {
                   localStorage.setItem('monvian_token', token);
@@ -2987,23 +3967,29 @@ export default function App() {
                 }
               } catch {}
 
+              clearActiveRoute();
+              setSelectedItinerary(null);
+              setSelectedSpot(null);
+              setIsDetailOpen(false);
+              setIsCategoryCardOpen(false);
+              setSearchQuery('');
+              setIsSearchOpen(false);
+              setSelectedCategoryFilter(
+                isNewAccount ? null : readUserCategoryFilter(normalizedUser)
+              );
+
               savePersistentSession(token, normalizedUser).catch(() => {});
               favoritesManager.setActiveAccount(normalizedUser);
               window.dispatchEvent(new CustomEvent('monvian:account_switched', { detail: normalizedUser }));
 
-              if (normalizedUser?.location_permission_granted === 1) {
-                localStorage.setItem('monvian_location_permission_granted', 'true');
-                document.cookie = 'monvian_location_granted=true; max-age=315360000; path=/; SameSite=Lax';
-              }
-              if (normalizedUser?.motion_permission_granted === 1) {
-                localStorage.setItem('monvian_motion_permission_granted', 'true');
-                localStorage.setItem('monvian_compass_permission_handled', 'true');
-                document.cookie = 'monvian_motion_granted=true; max-age=315360000; path=/; SameSite=Lax';
-              }
               syncPermissionsFromDatabase(normalizedUser?.email || normalizedUser?.whatsapp).catch(() => {});
+              const nextDbKey = String(normalizedUser?.id || normalizedUser?.email || normalizedUser?.whatsapp || '').trim().toLowerCase();
+              setIsMapTutorialOpen(false);
+              setVerifiedTutorialUserKey(nextDbKey || null);
               setUser(normalizedUser);
-              setActiveTab('explorar');
-              setExplorarEntranceTick((prev) => prev + 1);
+              setActiveTab('salvos');
+              hasAnimatedExplorarControlsRef.current = false;
+              setPageEntranceSession(createPageEntranceSession());
               setIsOnboardingItinerarySelection(false);
               setSignupIntroStage('idle');
               setPendingWelcomeJourney(false);
@@ -3023,10 +4009,17 @@ export default function App() {
                     localStorage.setItem(`monvian_smart_onboarding_pending_${cleanEmail}`, '1');
                     localStorage.setItem(`monvian_first_welcome_pending_${cleanEmail}`, '1');
                     localStorage.removeItem(`monvian_first_welcome_seen_${cleanEmail}`);
+                    localStorage.setItem(`monvian_globe_intro_seen_${cleanEmail}`, '1');
+                    localStorage.removeItem(`monvian_globe_intro_pending_${cleanEmail}`);
                   }
                 } catch {}
+                void startPreloadResources(true);
                 setShowOnboardingQuestions(true);
                 setShowFirstSignupWelcome(false);
+                globeIntroSourceRef.current = 'app-open';
+                hasStartedAppOpenGlobeRef.current = true;
+                setIsGlobeIntroPending(false);
+                setIsGlobeIntroPlaying(false);
               } else {
                 try {
                   if (cleanEmail) {
@@ -3034,28 +4027,50 @@ export default function App() {
                   }
                 } catch {}
                 setShowOnboardingQuestions(false);
-                const needsWelcomeCard = Boolean(
-                  !normalizedUser?.welcome_card_seen &&
-                    cleanEmail &&
-                    localStorage.getItem(`monvian_first_welcome_seen_${cleanEmail}`) !== '1' &&
-                    localStorage.getItem(`monvian_first_welcome_pending_${cleanEmail}`) === '1'
-                );
-                setShowFirstSignupWelcome(needsWelcomeCard);
-              }
 
-              const hasSeenGlobeIntro = Boolean(
-                normalizedUser?.globe_intro_seen === 1 ||
-                  (cleanEmail && localStorage.getItem(`monvian_globe_intro_seen_${cleanEmail}`) === '1')
-              );
-              if (isNewAccount && !hasSeenGlobeIntro) {
+                let localWelcomePending = false;
+                let localWelcomeSeen = false;
+                let localGlobePending = false;
+                let localGlobeSeen = false;
                 try {
                   if (cleanEmail) {
-                    localStorage.setItem(`monvian_globe_intro_pending_${cleanEmail}`, '1');
+                    localWelcomePending =
+                      localStorage.getItem(`monvian_first_welcome_pending_${cleanEmail}`) === '1';
+                    localWelcomeSeen =
+                      localStorage.getItem(`monvian_first_welcome_seen_${cleanEmail}`) === '1';
+                    localGlobePending =
+                      localStorage.getItem(`monvian_globe_intro_pending_${cleanEmail}`) === '1';
+                    localGlobeSeen =
+                      localStorage.getItem(`monvian_globe_intro_seen_${cleanEmail}`) === '1';
                   }
                 } catch {}
-                setIsGlobeIntroPending(true);
-                setIsGlobeIntroPlaying(false);
-              } else {
+
+                const postInstallDecision = resolvePostInstallExperienceState({
+                  isAuthenticated: true,
+                  requiresIOSPwaInstall,
+                  needsSmartOnboarding: false,
+                  isNewAccount,
+                  welcomeCardSeenInDb: normalizedUser?.welcome_card_seen === 1,
+                  globeIntroSeenInDb: normalizedUser?.globe_intro_seen === 1,
+                  mapTutorialStatusInDb: normalizedUser?.map_tutorial_status,
+                  localWelcomePending,
+                  localWelcomeSeen,
+                  localGlobePending,
+                  localGlobeSeen,
+                });
+
+                if (!requiresIOSPwaInstall) {
+                  if (!postInstallDecision.showFirstSignupWelcome) {
+                    try {
+                      (window as any).__monvianReplayLogoPreloader?.();
+                    } catch {}
+                  }
+                  void startPreloadResources(true);
+                }
+
+                setShowFirstSignupWelcome(postInstallDecision.showFirstSignupWelcome);
+                globeIntroSourceRef.current = 'app-open';
+                hasStartedAppOpenGlobeRef.current = true;
                 setIsGlobeIntroPending(false);
                 setIsGlobeIntroPlaying(false);
               }
@@ -3074,17 +4089,92 @@ export default function App() {
                 const rootEl = document.getElementById('root');
                 if (rootEl) rootEl.scrollTop = 0;
               } catch {}
-              loadAuthenticatedViews();
+              if (!requiresIOSPwaInstall) {
+                loadAuthenticatedViews();
+              }
               setIsAuthChecking(false);
               setIsAuthenticated(true);
             }}
           />
           </Suspense>
         </motion.div>
+      ) : showOnboardingQuestions && requiresIOSPwaInstall ? (
+        <div
+          key="monvian-ios-onboarding-wrapper"
+          className={`fixed inset-0 w-full z-[210] ${
+            theme === 'dark' ? 'bg-[#000000]' : 'bg-[#FFFFFF]'
+          }`}
+          style={{
+            height: 'var(--app-height, 100dvh)',
+            minHeight: 'var(--app-height, 100dvh)',
+          }}
+        >
+          <Suspense fallback={null}>
+            <OnboardingFlow
+              key="monvian-smart-onboarding-ios"
+              user={user}
+              theme={theme}
+              initialStep={user?.onboarding_step || 1}
+              onComplete={(updatedUser, preferences) => {
+                const cleanEmail = String(
+                  updatedUser?.email || user?.email || user?.whatsapp || ''
+                )
+                  .trim()
+                  .toLowerCase();
+                try {
+                  if (cleanEmail) {
+                    localStorage.removeItem(`monvian_smart_onboarding_pending_${cleanEmail}`);
+                    localStorage.setItem(`monvian_first_welcome_pending_${cleanEmail}`, '1');
+                    localStorage.removeItem(`monvian_first_welcome_seen_${cleanEmail}`);
+                  }
+                } catch {}
+
+                if (updatedUser || preferences) {
+                  const token = localStorage.getItem('monvian_token');
+                  const mergedForCloud = normalizeAppUser({
+                    ...(user || {}),
+                    ...(updatedUser || {}),
+                    ...(preferences || {}),
+                    map_tutorial_status:
+                      updatedUser?.map_tutorial_status || user?.map_tutorial_status || 'pending',
+                    onboarding_step: 3,
+                    onboarding_completed: 1,
+                  });
+                  if (mergedForCloud) {
+                    persistUserToFirestore(mergedForCloud).catch(() => {});
+                  }
+                  setUser((prev: any) => {
+                    const merged = normalizeAppUser({
+                      ...(prev || {}),
+                      ...(updatedUser || {}),
+                      ...(preferences || {}),
+                      map_tutorial_status:
+                        updatedUser?.map_tutorial_status || prev?.map_tutorial_status || 'pending',
+                      onboarding_step: 3,
+                      onboarding_completed: 1,
+                    });
+                    try {
+                      localStorage.setItem('monvian_user', JSON.stringify(merged));
+                      if (token) {
+                        savePersistentSession(token, merged).catch(() => {});
+                      }
+                    } catch {}
+                    return merged;
+                  });
+                }
+                // Final onboarding step on iPhone Safari: hand off directly to Mandatory PWA Install Gate
+                setShowOnboardingQuestions(false);
+                setShowFirstSignupWelcome(false);
+              }}
+            />
+          </Suspense>
+        </div>
+      ) : isBlockedByIOSPwaGate ? (
+        <IOSPwaInstallGate key="monvian-ios-pwa-install-gate" />
       ) : !authenticatedViews ? (
         <div
           key="monvian-app-hydrating"
-          className={`fixed inset-0 w-full z-[130] flex items-center justify-center ${
+          className={`fixed inset-0 w-full z-[130] flex flex-col items-center justify-center gap-[22px] ${
             theme === 'dark' ? 'bg-[#000000]' : 'bg-[#FFFFFF]'
           }`}
           style={{
@@ -3101,13 +4191,53 @@ export default function App() {
             src={
               theme === 'dark'
                 ? '/logomodoescuro.png'
-                : 'https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/app-assets/monvian-logo-dark-49b84fe93ec7ba83.webp'
+                : '/assets/aistudio/monvian_logo_dark_transparent.png'
             }
             alt="Monvian"
             draggable={false}
             style={{ animation: 'monvianLogoIdleBreath 1.4s ease-in-out infinite' }}
-            className="w-[220px] max-w-[60vw] h-auto object-contain select-none pointer-events-none"
+            className="w-[248px] max-w-[64vw] h-auto object-contain select-none pointer-events-none"
           />
+          <div
+            role="status"
+            aria-label="Carregando"
+            className="w-[22px] h-[22px] flex items-center justify-center pointer-events-none"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              style={{
+                display: 'block',
+                animation: 'monvianCircularRotate 0.92s linear infinite',
+                willChange: 'transform',
+              }}
+            >
+              <circle
+                cx="12"
+                cy="12"
+                r="9.25"
+                stroke={theme === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.10)'}
+                strokeWidth="1.85"
+              />
+              <circle
+                cx="12"
+                cy="12"
+                r="9.25"
+                stroke={theme === 'dark' ? '#FFFFFF' : '#171717'}
+                strokeWidth="1.85"
+                strokeLinecap="round"
+                strokeDasharray="58.12"
+                strokeDashoffset="42"
+                style={{
+                  animation: 'monvianCircularArcGlide 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite',
+                  transformOrigin: '50% 50%',
+                }}
+              />
+            </svg>
+          </div>
         </div>
       ) : (() => {
         const {
@@ -3165,26 +4295,52 @@ export default function App() {
       <OfflineIndicator />
 
       {/* Desktop Left Sidebar (Only visible on real desktop/tablet md+, never on rotated phones) */}
-      {isDesktopLayout && !isOnboardingItinerarySelection && !isUserLocationSpotlightActive && !showFirstSignupWelcome && !isGlobeIntroPlaying && (
-        <DesktopSidebar
-          activeTab={activeTab}
-          onChangeTab={handleTabChange}
-          unreadCount={2}
-          theme={theme}
-          onToggleTheme={handleToggleTheme}
-          realWeather={realWeather}
-          onOpenWeatherModal={handleNoop}
-          user={user}
-          onOpenAdmin={handleOpenAdminFromSidebar}
-          isUserAdmin={isUserAdmin}
-          isCollapsed={isDesktopSidebarCollapsed}
-          onToggleCollapse={handleToggleDesktopSidebar}
-        />
-      )}
+      <AnimatePresence>
+        {isDesktopLayout &&
+          !isOnboardingItinerarySelection &&
+          !isUserLocationSpotlightActive &&
+          !showFirstSignupWelcome &&
+          !isGlobeIntroPending &&
+          !isGlobeIntroPlaying && (
+            <motion.div
+              key="desktop-sidebar-entrance"
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, x: -20 }
+              }
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -16 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0.2 }
+                  : { duration: 0.62, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
+              }
+              className="h-full shrink-0"
+            >
+              <DesktopSidebar
+                activeTab={activeTab}
+                onChangeTab={handleTabChange}
+                unreadCount={2}
+                theme={theme}
+                onToggleTheme={handleToggleTheme}
+                realWeather={realWeather}
+                onOpenWeatherModal={handleNoop}
+                user={user}
+                onOpenAdmin={handleOpenAdminFromSidebar}
+                isUserAdmin={isUserAdmin}
+                isCollapsed={isDesktopSidebarCollapsed}
+                onToggleCollapse={handleToggleDesktopSidebar}
+              />
+            </motion.div>
+          )}
+      </AnimatePresence>
 
+      {(() => {
+        return (
       <main
         id="main-app-content"
-        className={`relative flex-1 w-full h-full min-h-full overflow-hidden select-none transition-all duration-300 md:rounded-none ios-page-top-rounded ${
+        className={`relative flex-1 w-full h-full min-h-full overflow-hidden select-none transition-colors duration-300 md:rounded-none ios-page-top-rounded ${
           theme === 'dark' ? 'bg-black' : 'bg-zinc-50'
         }`}
         style={{
@@ -3200,27 +4356,33 @@ export default function App() {
       >
         <div className="w-full h-full flex flex-row relative overflow-hidden">
           {/* DESKTOP EXPLORE PANEL (Side-by-side Discovery Column on real desktop/tablet md+ when activeTab === 'explorar' && workflow !== 'ITINERARY') */}
-          <AnimatePresence>
+          <AnimatePresence initial={shouldAnimateExplorar}>
             {isDesktopLayout &&
               activeTab === 'explorar' &&
               mapWorkflowMode !== 'ITINERARY' &&
               !isMapOrbiting &&
               !isUserLocationSpotlightActive &&
               !showFirstSignupWelcome &&
+              !isGlobeIntroPending &&
               !isGlobeIntroPlaying && (
               <motion.div
-                key={`desktop-explore-panel-wrapper-${explorarEntranceTick}`}
+                key="desktop-explore-panel-wrapper"
+                data-page-entrance={shouldAnimateExplorar ? 'animate' : 'instant'}
                 initial={
-                  prefersReducedMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, scale: 0.96, y: 12 }
+                  !shouldAnimateExplorar
+                    ? false
+                    : prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, scale: 0.96, y: 16 }
                 }
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.97, y: 8 }}
+                exit={{ opacity: 0, scale: 0.97, y: 10 }}
                 transition={
-                  prefersReducedMotion
-                    ? { duration: 0.16 }
-                    : { type: 'spring', stiffness: 380, damping: 24, delay: 0.02 }
+                  !shouldAnimateExplorar
+                    ? { duration: 0 }
+                    : prefersReducedMotion
+                      ? { duration: 0.2 }
+                      : { duration: 0.64, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
                 }
                 className="h-full shrink-0"
               >
@@ -3242,13 +4404,14 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Single Unified Interactive Map Canvas Column (Persists across EXPLORE, SELECT, ITINERARY — Zero WebGL teardown) */}
+          {/* Single Unified Interactive Map Canvas Column (Full-bleed 100% behind Bottom Sheet — Zero bottom rounding, Zero WebGL teardown) */}
           <div
             id="app-map-layer"
+            data-page-entrance={shouldAnimateExplorar ? 'animate' : 'instant'}
             aria-hidden={activeTab !== 'explorar'}
             className={
               activeTab === 'explorar'
-                ? 'flex-1 h-full relative overflow-hidden'
+                ? 'flex-1 h-full w-full relative overflow-hidden'
                 : 'fixed inset-0 w-full h-full opacity-0 pointer-events-none -z-10 overflow-hidden'
             }
           >
@@ -3293,6 +4456,8 @@ export default function App() {
               isItineraryExpanded={isItineraryDrawerExpanded}
               onSelectItineraryStep={handleSelectItineraryStepId}
               entranceTick={explorarEntranceTick}
+              isDiscoveryPanelOpen={false}
+              hideFloatingControls={isSpotSelectedMode}
             />
 
             {/* DESKTOP MAP FLOATING CONTROLS (Top-Right Apple Style — visible in EXPLORE mode on real desktop/tablet only) */}
@@ -3315,19 +4480,26 @@ export default function App() {
         </div>
 
       {/* 3. Top Floating Header Bar (MOBILE ONLY: md:hidden, mounted only on Explorar EXPLORE mode) */}
-      <AnimatePresence>
-        {activeTab === 'explorar' &&
-          mapWorkflowMode === 'EXPLORE' &&
-          !isMapOrbiting &&
-          !isUserLocationSpotlightActive &&
-          !showFirstSignupWelcome &&
-          !isGlobeIntroPlaying && (
+      <AnimatePresence initial={shouldAnimateExplorar}>
+      {activeTab === 'explorar' &&
+        mapWorkflowMode === 'EXPLORE' &&
+        !isMapOrbiting &&
+        !isUserLocationSpotlightActive &&
+        !showFirstSignupWelcome &&
+        !isGlobeIntroPending &&
+        !isGlobeIntroPlaying &&
+        !isWeatherModalOpen && (
           <motion.header
-            key={`explore-mobile-header-${explorarEntranceTick}`}
-            initial={{ opacity: 0 }}
+            key="mobile-top-header"
+            data-page-entrance={shouldAnimateExplorar ? 'animate' : 'instant'}
+            initial={shouldAnimateExplorar ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.15 }}
+            exit={{ opacity: 0, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }}
+            transition={
+              shouldAnimateExplorar
+                ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
             aria-label="Informações de Campos do Jordão"
             className="md:hidden absolute top-0 left-0 right-0 z-40 pointer-events-none px-4 sm:px-6"
             style={{
@@ -3346,25 +4518,37 @@ export default function App() {
               }`}
             >
               {/* Left: Big Weather Temperature & Dynamic Condition */}
-              <div className="flex items-center pointer-events-auto">
-                <div
+              <motion.div
+                initial={
+                  !shouldAnimateExplorar
+                    ? false
+                    : prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, y: -16, scale: 0.93 }
+                }
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={
+                  !shouldAnimateExplorar
+                    ? { duration: 0 }
+                    : prefersReducedMotion
+                      ? { duration: 0.2 }
+                      : { duration: 0.68, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
+                }
+                className="flex items-center pointer-events-auto will-change-[transform,opacity]"
+              >
+                <motion.div
                   id="weather-header-display"
+                  whileTap={{ scale: 0.94 }}
+                  transition={IOS_SPRING_PRESS}
                   onClick={() => setIsWeatherModalOpen(true)}
-                  className="flex flex-col items-start select-none opacity-100 scale-100 cursor-pointer"
+                  className="flex flex-col items-start select-none opacity-100 cursor-pointer"
                   title={`Campos do Jordão: ${realWeather.temperature}°C — ${realWeather.condition}`}
                 >
                   {/* Layout: Large beautiful 3D icon on the left, bold prominent degrees */}
                   <div className="flex items-center gap-1.5 sm:gap-2">
                     {/* Weather 3D Icon */}
-                    <motion.div
+                    <div
                       id="weather-3d-icon-clean"
-                      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      transition={
-                        prefersReducedMotion
-                          ? { duration: 0.14 }
-                          : { type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }
-                      }
                       className="select-none flex items-center justify-center shrink-0 drop-shadow-md"
                     >
                       <Weather3DIcon
@@ -3372,18 +4556,11 @@ export default function App() {
                         isDay={realWeather.isDay}
                         className="w-14 h-14 sm:w-16 sm:h-16 lg:w-20 lg:h-20 -my-2.5"
                       />
-                    </motion.div>
+                    </div>
 
                     {/* Temperature Degrees */}
-                    <motion.div
+                    <div
                       id="weather-degrees-clean"
-                      initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
-                      animate={{ opacity: 1, scale: 1, y: 0 }}
-                      transition={
-                        prefersReducedMotion
-                          ? { duration: 0.14 }
-                          : { type: 'spring', stiffness: 380, damping: 22, delay: 0.055 }
-                      }
                       className="flex items-baseline select-none text-left drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)]"
                     >
                       <span className={`text-5xl sm:text-6xl font-extrabold tracking-tighter leading-none text-[#ffffff] ${
@@ -3393,19 +4570,12 @@ export default function App() {
                       }`}>
                         {realWeather.temperature}°
                       </span>
-                    </motion.div>
+                    </div>
                   </div>
 
                   {/* Condition label under the temperature */}
-                  <motion.div
+                  <div
                     id="weather-condition-clean"
-                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0.14 }
-                        : { type: 'spring', stiffness: 380, damping: 22, delay: 0.085 }
-                    }
                     className="text-left mt-0.5 ml-1 drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]"
                   >
                     <span className={`block text-[13px] sm:text-[14px] font-semibold tracking-tight whitespace-nowrap ${
@@ -3419,9 +4589,9 @@ export default function App() {
                     }`}>
                       {realWeather.condition}
                     </span>
-                  </motion.div>
-                </div>
-              </div>
+                  </div>
+                </motion.div>
+              </motion.div>
 
               {/* Right: Clean Header Action Icons with iOS Liquid Glass Buttons */}
               {(() => {
@@ -3441,52 +4611,81 @@ export default function App() {
                     : 'text-black';
 
                 return (
-              <div className="flex items-center gap-2.5 pointer-events-auto relative">
+              <div
+                aria-hidden={isSpotSelectedMode}
+                className={`flex items-center gap-2.5 relative transition-[opacity,transform] motion-reduce:transition-none motion-reduce:transform-none ${
+                  isSpotSelectedMode
+                    ? 'opacity-0 -translate-y-2 scale-[0.95] duration-[280ms] ease-in-out pointer-events-none [&_*]:!pointer-events-none'
+                    : 'opacity-100 translate-y-0 scale-100 duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-auto'
+                }`}
+              >
 
                 {/* 3D View Toggle Icon */}
-                <motion.button
-                  id="btn-3d-toggle"
-                  type="button"
-                  initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0.14 }
-                      : { type: 'spring', stiffness: 380, damping: 22, delay: 0.06 }
+                <motion.div
+                  initial={
+                    !shouldAnimateExplorar
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, y: -15, scale: 0.86 }
                   }
-                  whileTap={{ scale: 0.9, transition: { type: 'spring', stiffness: 500, damping: 14 } }}
-                  onClick={() => {
-                    setHasToggled3D(true);
-                    setIs3DMode((prev) => !prev);
-                  }}
-                  className={`w-[53px] h-[53px] sm:w-[58px] sm:h-[58px] rounded-full ios26-liquid-glass flex items-center justify-center transition-colors duration-200 cursor-pointer group shrink-0 ${headerIconTextClass}`}
-                  style={{ color: headerIconColor }}
-                  aria-label={is3DMode ? 'Alternar para visualização 2D' : 'Alternar para visualização 3D'}
-                  title={is3DMode ? 'Alternar para visão 2D Plana' : 'Alternar para visão 3D com Relevo e Montanhas'}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={
+                    !shouldAnimateExplorar
+                      ? { duration: 0 }
+                      : prefersReducedMotion
+                        ? { duration: 0.2 }
+                        : { duration: 0.64, delay: 0.10, ease: [0.22, 1, 0.36, 1] }
+                  }
+                  className="shrink-0 will-change-[transform,opacity]"
                 >
-                  <div
-                    className="relative z-10 flex items-center justify-center group-hover:scale-105 transition-transform duration-200"
+                  <motion.button
+                    id="btn-3d-toggle"
+                    type="button"
+                    whileTap={{ scale: 0.9, transition: { type: 'spring', stiffness: 500, damping: 14 } }}
+                    onClick={() => {
+                      setHasToggled3D(true);
+                      setIs3DMode((prev) => !prev);
+                    }}
+                    className={`w-[53px] h-[53px] sm:w-[58px] sm:h-[58px] rounded-full ios26-liquid-glass flex items-center justify-center transition-colors duration-200 cursor-pointer group shrink-0 ${headerIconTextClass}`}
                     style={{ color: headerIconColor }}
+                    aria-label={is3DMode ? 'Alternar para visualização 2D' : 'Alternar para visualização 3D'}
+                    title={is3DMode ? 'Alternar para visão 2D Plana' : 'Alternar para visão 3D com Relevo e Montanhas'}
                   >
-                    <Map3DIcon
-                      mode={!hasToggled3D || is3DMode ? '3D' : '2D'}
+                    <div
+                      className="relative z-10 flex items-center justify-center group-hover:scale-105 transition-transform duration-200"
                       style={{ color: headerIconColor }}
-                    />
-                  </div>
-                </motion.button>
+                    >
+                      <Map3DIcon
+                        mode={!hasToggled3D || is3DMode ? '3D' : '2D'}
+                        style={{ color: headerIconColor }}
+                      />
+                    </div>
+                  </motion.button>
+                </motion.div>
 
                 {/* Category Filter Button with Dropdown */}
-                <div className="relative shrink-0">
+                <motion.div
+                  initial={
+                    !shouldAnimateExplorar
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, y: -15, scale: 0.86 }
+                  }
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={
+                    !shouldAnimateExplorar
+                      ? { duration: 0 }
+                      : prefersReducedMotion
+                        ? { duration: 0.2 }
+                        : { duration: 0.64, delay: 0.17, ease: [0.22, 1, 0.36, 1] }
+                  }
+                  className="relative shrink-0 will-change-[transform,opacity]"
+                >
                   <motion.button
                     id="btn-category-icon-toggle"
                     type="button"
-                    initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
-                    animate={{ opacity: 1, scale: 1, y: 0 }}
-                    transition={
-                      prefersReducedMotion
-                        ? { duration: 0.14 }
-                        : { type: 'spring', stiffness: 380, damping: 22, delay: 0.1 }
-                    }
                     whileTap={{ scale: 0.9, transition: { type: 'spring', stiffness: 500, damping: 14 } }}
                     onClick={() => {
                       setIsCategoryCardOpen((prev) => !prev);
@@ -3506,13 +4705,13 @@ export default function App() {
                       <span className="absolute top-0 right-0 z-20 w-2.5 h-2.5 rounded-full bg-blue-500 ring-2 ring-white dark:ring-[#1C1C1E]" />
                     )}
                   </motion.button>
-                </div>
+                </motion.div>
               </div>
                 );
               })()}
             </div>
           </motion.header>
-        )}
+      )}
       </AnimatePresence>
 
       {/* 4. Bottom Floating Navigation Pill, Focus Mode Blur Backdrop & SpotPreviewBanner rendered at root level */}
@@ -3535,28 +4734,11 @@ export default function App() {
         </AnimatePresence>
       </Suspense>
 
-      {/* 7. Search & Discovery Drawer (Mounted ONLY when Tab === 'buscar', idle-prefetched) */}
+      {/* 7. Search & Discovery Drawer (Animates on first visit per session, instant on return visits) */}
       {activeTab === 'buscar' && (
-        <Suspense fallback={null}>
-          <SearchFilterDrawer
-            isOpen={true}
-            onClose={handleCloseToExplore}
-            spots={spots}
-            theme={theme}
-            onSelectSpot={handleSelectSpotAndReturnExplore}
-          />
-        </Suspense>
-      )}
-
-      {/* 8.5. Itineraries Store & Discovery (Mounted ONLY when Tab === 'roteiros'; routes back to unified map on Play/Manual Create) */}
-      {activeTab === 'roteiros' && (
-        <motion.div
-          key="itineraries-view-reveal-wrapper"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 w-full z-40"
+        <div
+          key="search-tab-page-transition"
+          className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
           style={{
             top: 0,
             bottom: 0,
@@ -3565,6 +4747,39 @@ export default function App() {
             width: '100%',
             height: 'var(--app-height, 100dvh)',
             minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
+          }}
+        >
+          <Suspense fallback={null}>
+            <SearchFilterDrawer
+              key={`search-filter-drawer-${accountSessionKey}`}
+              isOpen={true}
+              onClose={handleCloseToExplore}
+              spots={spots}
+              theme={theme}
+              onSelectSpot={handleSelectSpotAndReturnExplore}
+              shouldAnimateEntrance={shouldAnimateBuscar}
+            />
+          </Suspense>
+        </div>
+      )}
+
+      {/* 8.5. Itineraries Store & Discovery (Animates on first visit per session, instant on return visits) */}
+      {activeTab === 'roteiros' && (
+        <div
+          key="itineraries-view-reveal-wrapper"
+          className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
+          style={{
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            width: '100%',
+            height: 'var(--app-height, 100dvh)',
+            minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
           }}
         >
           <Suspense fallback={null}>
@@ -3577,6 +4792,7 @@ export default function App() {
               activeItinerary={activeItinerary}
               isOnboardingSelection={isOnboardingItinerarySelection}
               isOnboardingRevealReady={isOnboardingRevealReady}
+              shouldAnimateEntrance={shouldAnimateRoteiros}
               onOpenItineraryOnMap={handleOpenItineraryOnMap}
               onStartManualSelectionOnMap={handleStartFreshSelectionFromPlay}
               onCompleteOnboardingSelection={(selectedItins, chosenInvestment) => {
@@ -3603,49 +4819,92 @@ export default function App() {
               }}
             />
           </Suspense>
-        </motion.div>
+        </div>
       )}
 
-      {/* 9. Saved / Favorites Wishlists (Hybrid Tab Retention: cached in memory after first visit, hidden when inactive) */}
-      {(hasVisitedSaved || isSavedTabActive) && (
+      {/* 9. Saved / Plan Trip (Never mounts before "Bem-vindo" or onboarding finishes; instant on tab switches thereafter) */}
+      {!showFirstSignupWelcome && !showOnboardingQuestions && (hasVisitedSaved || isSavedTabActive) && (
         <div
           aria-hidden={!isSavedTabActive}
           className={
             isSavedTabActive
-              ? 'fixed inset-0 w-full z-40 bg-white dark:bg-black overflow-y-auto'
-              : 'hidden'
+              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
+              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
+          style={{
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            width: '100%',
+            height: 'var(--app-height, 100dvh)',
+            minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
+          }}
         >
           <Suspense fallback={null}>
             <SavedView
               key={`saved-view-${accountSessionKey}`}
               isOpen={true}
               isActive={isSavedTabActive}
+              shouldAnimateEntrance={shouldAnimateSalvos}
               theme={theme}
+              user={user}
               spots={spots}
               onOpenSpot={handleOpenSpotDetails}
               onOpenItinerary={handleSavedOpenItinerary}
               onNavigateTab={setActiveTab}
+              onCreateItinerary={handleStartFreshSelectionFromPlay}
+              onEditUserItinerary={(itin) => {
+                const stepSpotIds = (itin.days?.[0]?.steps || [])
+                  .map((s) => s.spot?.id || s.spotId)
+                  .filter(Boolean) as string[];
+                setEditingCustomItinerary(itin);
+                setDraftItineraryTitle(itin.title || '');
+                setDraftItineraryCover(itin.coverImage || '');
+                setSelectedSpotIdsForItinerary(stepSpotIds);
+                isEditingExistingItineraryRef.current = true;
+                setFinalizeItineraryMode('edit');
+                setIsFinalizeItineraryModalOpen(true);
+              }}
+              onDeleteUserItinerary={(itinId) => {
+                if (activeItinerary?.id === itinId) {
+                  handleDeleteActiveItinerary();
+                }
+              }}
             />
           </Suspense>
         </div>
       )}
 
-      {/* 10. Profile & Favorites (Hybrid Tab Retention: cached in memory after first visit, hidden when inactive) */}
+      {/* 10. Profile & Favorites (Hybrid Tab Retention — instant on tab switches) */}
       {(hasVisitedProfile || isProfileTabActive) && (
         <div
           aria-hidden={!isProfileTabActive}
           className={
             isProfileTabActive
-              ? 'fixed inset-0 w-full z-40 bg-white dark:bg-black overflow-y-auto'
-              : 'hidden'
+              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
+              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
+          style={{
+            top: 0,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            width: '100%',
+            height: 'var(--app-height, 100dvh)',
+            minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
+          }}
         >
           <Suspense fallback={null}>
             <ProfileModal
               key={`profile-modal-${accountSessionKey}`}
               isOpen={true}
               isActive={isProfileTabActive}
+              shouldAnimateEntrance={shouldAnimatePerfil}
               onClose={handleCloseToExplore}
               favorites={favorites}
               spots={spots}
@@ -3684,12 +4943,32 @@ export default function App() {
                   handleDeleteActiveItinerary();
                 }
               }}
+              openMyItinerariesSignal={openMyItinerariesSignal}
+              pushAlerts={pushAlerts}
+              pushPreferences={pushPreferences}
+              pushBusy={pushBusy}
+              pushStatusMessage={pushStatusMessage}
+              onTogglePushMaster={handleTogglePushMaster}
+              onTogglePushNewSpots={handleTogglePushNewSpots}
+              onTogglePushItineraryUpdates={handleTogglePushItineraryUpdates}
+              onMarkPushAlertsRead={handleMarkPushAlertsRead}
+              onSelectItineraryById={handleOpenItineraryById}
             />
           </Suspense>
         </div>
       )}
 
+      {/* Foreground FCM Push Notification Banner (New Spots & Itinerary Updates) */}
+      <PushAlertBanner
+        alert={activePushBanner}
+        onDismiss={() => setActivePushBanner(null)}
+        onSelectAlert={handleSelectPushAlert}
+        theme={theme}
+      />
+
     </main>
+        );
+      })()}
 
     {/* 3.8. Airbnb-Style Presentation Cards on first tab visit (Explorar, Roteiros, Salvos) */}
     <AirbnbPresentationCard
@@ -3708,6 +4987,7 @@ export default function App() {
           onClose={() => setIsWeatherModalOpen(false)}
           weather={realWeather}
           theme={theme}
+          isSatellite={isSatelliteExplore}
         />
       </Suspense>
     )}
@@ -3722,27 +5002,28 @@ export default function App() {
         <XpRewardNotificationOverlay visible={true} />
       )}
 
-    {/* Unified Map Mode 2: Pin Selection Overlay */}
-    <AnimatePresence>
-      {activeTab === 'explorar' &&
-        mapWorkflowMode === 'SELECT' &&
-        !isFinalizeItineraryModalOpen &&
-        !isMapOrbiting &&
-        !showFirstSignupWelcome &&
-        !isGlobeIntroPlaying && (
-          <SelectModeOverlay
-            key={`select-mode-overlay-${explorarEntranceTick}`}
-            selectedCount={selectedSpotIdsForItinerary.length}
-            selectedSpots={selectedSpotsForItinerary}
-            onRemoveSpot={handleRemoveSelectedSpotFromItinerary}
-            isDark={theme === 'dark'}
-            isSatellite={isSatelliteExplore}
-            onCancel={handleCancelSelectMode}
-            onClearSelection={() => setSelectedSpotIdsForItinerary([])}
-            onContinue={handleConfirmSelectionToItinerary}
-          />
-        )}
-    </AnimatePresence>
+    {/* Unified Map Mode 2: Pin Selection Overlay (Animated entry & exit within Explorar; instant unmount on tab switch) */}
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {mapWorkflowMode === 'SELECT' &&
+          !isFinalizeItineraryModalOpen &&
+          !isMapOrbiting &&
+          !showFirstSignupWelcome &&
+          !isGlobeIntroPlaying && (
+            <SelectModeOverlay
+              key={`select-mode-overlay-${explorarEntranceTick}`}
+              selectedCount={selectedSpotIdsForItinerary.length}
+              selectedSpots={selectedSpotsForItinerary}
+              onRemoveSpot={handleRemoveSelectedSpotFromItinerary}
+              isDark={theme === 'dark'}
+              isSatellite={isSatelliteExplore}
+              onCancel={handleCancelSelectMode}
+              onClearSelection={() => setSelectedSpotIdsForItinerary([])}
+              onContinue={handleConfirmSelectionToItinerary}
+            />
+          )}
+      </AnimatePresence>
+    )}
 
     {/* Itinerary Creation & Editing Finalization Modal (AI Cover Generation + Stop Ordering + Save) */}
     <ItineraryCreationFinalizeModal
@@ -3795,131 +5076,150 @@ export default function App() {
         if (mapWorkflowMode === 'SELECT') {
           setMapWorkflowMode(activeItinerary ? 'ITINERARY' : 'EXPLORE');
         }
-        setActiveTab('perfil');
         setHasVisitedProfile(true);
+        setIsMyItinerariesSubViewActive(true);
+        setOpenMyItinerariesSignal((prev) => prev + 1);
+        setActiveTab('perfil');
         window.setTimeout(() => {
           window.dispatchEvent(new CustomEvent('monvian:open_my_itineraries'));
         }, 30);
       }}
     />
 
-    {/* Unified Map Mode 3: Active Itinerary Overlay */}
-    <AnimatePresence>
-      {activeTab === 'explorar' &&
-        mapWorkflowMode === 'ITINERARY' &&
-        activeItinerary &&
-        !isMapOrbiting &&
-        !showFirstSignupWelcome &&
-        !isGlobeIntroPlaying && (
-          <UnifiedItineraryOverlay
-            key={`unified-itinerary-${activeItinerary.id}-${itineraryEntranceTick}`}
-            itinerary={activeItinerary}
-            allSpots={spots}
-            activeDayIndex={activeItineraryDayIndex}
-            onChangeDayIndex={(dIdx) => {
-              setActiveItineraryDayIndex(dIdx);
-              const nextDaySteps = resolveEnrichedDaySteps(activeItinerary, dIdx, spots);
-              setActiveItineraryStepId(nextDaySteps[0]?.id || null);
-              window.setTimeout(() => {
-                mapRef.current?.fitItineraryBounds(nextDaySteps, false);
-              }, 60);
-            }}
-            activeStepId={activeItineraryStepId}
-            onSelectStep={handleSelectItineraryStepOnMap}
-            isExpanded={isItineraryDrawerExpanded}
-            onChangeExpanded={setIsItineraryDrawerExpanded}
-            theme={theme}
-            mapStyle={mapStyle}
-            onToggleMapStyle={() =>
-              setMapStyle((prev) => (prev === 'satelite' ? 'explorar' : 'satelite'))
-            }
-            onExitToExplore={handleExitWorkflowToExplore}
-            onOpenStore={() => setActiveTab('roteiros')}
-            onSelectMoreSpotsOnMap={handleSelectMoreSpotsOnMap}
-            onCenterRoute={() => mapRef.current?.fitItineraryBounds(activeItinerarySteps, false)}
-            onUpdateItinerary={handleUpdateItinerary}
-            onDeleteItinerary={handleDeleteActiveItinerary}
-            onDeleteStep={handleDeleteItineraryStep}
-            onMoveStep={handleMoveItineraryStep}
-            onImportSpot={handleImportSpotToActiveItinerary}
-            onRenameTitle={handleRenameItineraryTitle}
-            tripNoteText={tripNoteText}
-            onSaveTripNote={handleSaveTripNote}
-          />
-        )}
-    </AnimatePresence>
+    {/* Unified Map Mode 3: Active Itinerary Overlay (Animated entry & exit within Explorar; instant unmount on tab switch) */}
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {mapWorkflowMode === 'ITINERARY' &&
+          activeItinerary &&
+          !isMapOrbiting &&
+          !showFirstSignupWelcome &&
+          !isGlobeIntroPlaying && (
+            <UnifiedItineraryOverlay
+              key={`unified-itinerary-${activeItinerary.id}-${itineraryEntranceTick}`}
+              itinerary={activeItinerary}
+              allSpots={spots}
+              activeDayIndex={activeItineraryDayIndex}
+              onChangeDayIndex={(dIdx) => {
+                setActiveItineraryDayIndex(dIdx);
+                const nextDaySteps = resolveEnrichedDaySteps(activeItinerary, dIdx, spots);
+                setActiveItineraryStepId(nextDaySteps[0]?.id || null);
+                window.setTimeout(() => {
+                  mapRef.current?.fitItineraryBounds(nextDaySteps, false);
+                }, 60);
+              }}
+              activeStepId={activeItineraryStepId}
+              onSelectStep={handleSelectItineraryStepOnMap}
+              isExpanded={isItineraryDrawerExpanded}
+              onChangeExpanded={setIsItineraryDrawerExpanded}
+              theme={theme}
+              mapStyle={mapStyle}
+              onToggleMapStyle={() =>
+                setMapStyle((prev) => (prev === 'satelite' ? 'explorar' : 'satelite'))
+              }
+              onExitToExplore={handleExitWorkflowToExplore}
+              onOpenStore={() => setActiveTab('roteiros')}
+              onSelectMoreSpotsOnMap={handleSelectMoreSpotsOnMap}
+              onUpdateItinerary={handleUpdateItinerary}
+              onDeleteItinerary={handleDeleteActiveItinerary}
+              onDeleteStep={handleDeleteItineraryStep}
+              onMoveStep={handleMoveItineraryStep}
+              onImportSpot={handleImportSpotToActiveItinerary}
+              onRenameTitle={handleRenameItineraryTitle}
+              tripNoteText={tripNoteText}
+              onSaveTripNote={handleSaveTripNote}
+            />
+          )}
+      </AnimatePresence>
+    )}
 
     {/* Focus Mode Fullscreen Blur Backdrop when a Spot Card is active on mobile (matches filter blur style) */}
-    <AnimatePresence>
-      {isSpotFocusActive && (
-        <motion.div
-          id="spot-focus-blur-backdrop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          onClick={handleMapDismiss}
-          className="md:hidden fixed inset-0 z-[60] bg-black/45 dark:bg-black/65 cursor-pointer pointer-events-auto"
-        />
-      )}
-    </AnimatePresence>
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {isSpotFocusActive && (
+          <motion.div
+            id="spot-focus-blur-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            onClick={handleMapDismiss}
+            className="md:hidden fixed inset-0 z-[60] bg-black/45 dark:bg-black/65 cursor-pointer pointer-events-auto"
+          />
+        )}
+      </AnimatePresence>
+    )}
 
     {/* 5. Floating Establishment Bottom Sheet Preview (EXPLORE mode only) */}
-    <AnimatePresence>
-      {activeTab === 'explorar' && mapWorkflowMode === 'EXPLORE' && isSpotCardOpen && selectedSpot && (
-        <SpotPreviewBanner
-          key="spot-preview-sheet"
-          spot={selectedSpot}
-          userCoords={userCoords}
-          viewMode={spotPreviewMode}
-          onViewModeChange={setSpotPreviewMode}
-          theme={theme}
-          isSatellite={isSatelliteExplore}
-          onClose={() => {
-            clearActiveRoute();
-            setSelectedSpot(null);
-          }}
-          onOpenDetails={(spot) => {
-            setSelectedSpot(spot);
-            setIsDetailOpen(true);
-          }}
-          onOpenItineraryTab={() => setActiveTab('roteiros')}
-          onToggleRoute={handleToggleSpotRoute}
-          isRouteActive={activeRoute?.spotId === selectedSpot.id}
-          isRouteLoading={isRouteLoading}
-          routeError={routeError}
-        />
-      )}
-    </AnimatePresence>
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {mapWorkflowMode === 'EXPLORE' && isSpotCardOpen && selectedSpot && (
+          <SpotPreviewBanner
+            key="spot-preview-sheet"
+            spot={selectedSpot}
+            userCoords={userCoords}
+            viewMode={spotPreviewMode}
+            onViewModeChange={setSpotPreviewMode}
+            theme={theme}
+            isSatellite={isSatelliteExplore}
+            onClose={() => {
+              clearActiveRoute();
+              setSelectedSpot(null);
+              mapRef.current?.fitSpotsOverview();
+            }}
+            onOpenDetails={(spot) => {
+              setSelectedSpot(spot);
+              setIsDetailOpen(true);
+            }}
+            onOpenItineraryTab={() => setActiveTab('roteiros')}
+            onToggleRoute={handleToggleSpotRoute}
+            isRouteActive={activeRoute?.spotId === selectedSpot.id}
+            isRouteLoading={isRouteLoading}
+            routeError={routeError}
+          />
+        )}
+      </AnimatePresence>
+    )}
 
     {/* 4. Bottom Navigation Pill rendered at root level */}
-    {!isAdminOpen &&
-      !isMapOrbiting &&
-      !isOnboardingItinerarySelection &&
-      !isDetailOpen &&
-      !showOnboardingQuestions &&
-      !showFirstSignupWelcome &&
-      !isGlobeIntroPending &&
-      !isGlobeIntroPlaying &&
-      !(activeTab === 'perfil' && isMyItinerariesSubViewActive) && (
-        <div
-          key="bottom-nav-shell"
-          className={`md:hidden fixed inset-0 pointer-events-none z-[250] transition-opacity duration-150 ${isChatKeyboardOpen ? 'opacity-0 [&_*]:!pointer-events-none' : 'opacity-100'}`}
-        >
-          <BottomNavigation
-            activeTab={activeTab}
-            onChangeTab={handleTabChange}
-            unreadCount={2}
-            isBlurred={isBlurActive}
-            forceWhiteUI={false}
-            isSatellite={
-              isSatelliteExplore &&
-              (mapWorkflowMode !== 'ITINERARY' || !isItineraryDrawerExpanded || theme === 'dark')
-            }
-            theme={theme}
-          />
-        </div>
-      )}
+    <AnimatePresence>
+      {!isAdminOpen &&
+        !isMapOrbiting &&
+        !isOnboardingItinerarySelection &&
+        !isFinalizeItineraryModalOpen &&
+        !isDetailOpen &&
+        !showOnboardingQuestions &&
+        !showFirstSignupWelcome &&
+        !isGlobeIntroPending &&
+        !isGlobeIntroPlaying &&
+        !isWeatherModalOpen &&
+        !(activeTab === 'perfil' && isMyItinerariesSubViewActive) && (
+          <motion.div
+            key="bottom-nav-shell"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: isChatKeyboardOpen ? 0 : 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
+            transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+            className={`md:hidden fixed inset-0 pointer-events-none z-[250] ${
+              isChatKeyboardOpen ? '[&_*]:!pointer-events-none' : ''
+            }`}
+          >
+            <BottomNavigation
+              activeTab={activeTab}
+              onChangeTab={handleTabChange}
+              unreadCount={2}
+              isBlurred={isBlurActive}
+              forceWhiteUI={false}
+              isSatellite={
+                isSatelliteExplore &&
+                (isDesktopLayout || isSpotCardOpen || mapWorkflowMode !== 'EXPLORE') &&
+                (mapWorkflowMode !== 'ITINERARY' || !isItineraryDrawerExpanded || theme === 'dark')
+              }
+              theme={theme}
+              isTutorialSweepActive={isMapTutorialOpen && tutorialActiveStepId === 'bottom-nav'}
+            />
+          </motion.div>
+        )}
+    </AnimatePresence>
 
     {/* 4.1. Minimalist iOS Radar Presentation on User Location (Map stays 100% visible without darkening) */}
     <AnimatePresence>
@@ -3938,145 +5238,150 @@ export default function App() {
     </AnimatePresence>
 
     {/* 4.5. Root-Level Fullscreen Blur Backdrop for Filters & Search (Covers map, header icons, and BottomNavigation) */}
-    <AnimatePresence>
-      {activeTab === 'explorar' && isBlurActive && (
-        <motion.div
-          id="global-blur-backdrop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-[60] bg-black/45 dark:bg-black/65 cursor-pointer pointer-events-auto"
-          onClick={() => {
-            setIsCategoryCardOpen(false);
-            setIsSearchOpen(false);
-          }}
-        />
-      )}
-    </AnimatePresence>
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {isBlurActive && (
+          <motion.div
+            id="global-blur-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed inset-0 z-[60] bg-black/45 dark:bg-black/65 cursor-pointer pointer-events-auto"
+            onClick={() => {
+              setIsCategoryCardOpen(false);
+              setIsSearchOpen(false);
+            }}
+          />
+        )}
+      </AnimatePresence>
+    )}
 
     {/* 4.6. Small Category Card / Dropdown (Floats crisply above global blur backdrop) */}
-    <AnimatePresence>
-      {activeTab === 'explorar' && isCategoryCardOpen && !isMapOrbiting && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.94, y: -6 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: -6 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 420 }}
-          className="md:hidden fixed right-4 sm:right-6 w-64 p-2.5 rounded-[26px] ios26-liquid-glass z-[70] space-y-1 pointer-events-auto"
-          style={{
-            top: 'max(calc(env(safe-area-inset-top, 0px) + 74px), 86px)',
-          }}
-        >
-          <div className={`relative z-10 flex items-center justify-between px-3 py-2 border-b ${
-            theme === 'dark' ? 'border-white/15' : 'border-black/10'
-          }`}>
-            <span className={`text-[11px] font-black uppercase tracking-wider ${
-              isSatelliteExplore
-                ? theme === 'dark'
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {isCategoryCardOpen && !isMapOrbiting && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: -6 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.94, y: -6 }}
+            transition={{ type: 'spring', damping: 25, stiffness: 420 }}
+            className="md:hidden fixed right-4 sm:right-6 w-64 p-2.5 rounded-[26px] ios26-liquid-glass z-[70] space-y-1 pointer-events-auto"
+            style={{
+              top: 'max(calc(env(safe-area-inset-top, 0px) + 74px), 86px)',
+            }}
+          >
+            <div className={`relative z-10 flex items-center justify-between px-3 py-2 border-b ${
+              theme === 'dark' ? 'border-white/15' : 'border-black/10'
+            }`}>
+              <span className={`text-[11px] font-black uppercase tracking-wider ${
+                isSatelliteExplore
+                  ? theme === 'dark'
+                    ? 'text-[#C0C0C6]'
+                    : 'text-[#858585]'
+                  : theme === 'dark'
+                    ? 'text-white/75'
+                    : 'text-black/65'
+              }`}>
+                Categorias
+              </span>
+              {selectedCategoryFilter && (
+                <button
+                  onClick={() => {
+                    handleUpdateSelectedCategoryFilter(null);
+                    setIsCategoryCardOpen(false);
+                  }}
+                  className={`text-[11px] font-black hover:underline cursor-pointer flex items-center gap-1 ${
+                    isSatelliteExplore
+                      ? theme === 'dark'
+                        ? 'text-[#C0C0C6]'
+                        : 'text-[#858585]'
+                      : theme === 'dark'
+                        ? 'text-white'
+                        : 'text-black'
+                  }`}
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  Limpar
+                </button>
+              )}
+            </div>
+
+            {[
+              { id: 'hotels', label: 'Hotéis e Pousadas', image: '/hotel.png' },
+              { id: 'restaurants', label: 'Restaurantes', image: '/restaurante.png' },
+              { id: 'cafes', label: 'Cafés', image: '/cafe.png' },
+              { id: 'sweets', label: 'Chocolates & Doces', image: '/doce.png' },
+              { id: 'attractions', label: 'Atrações & Parques', image: '/atracoes.png' },
+              { id: 'pharmacies', label: 'Farmácias', image: '/medicacao.png' },
+            ].map((cat) => {
+              const CategoryIcon = 'icon' in cat ? (cat.icon as React.ComponentType<{ className?: string }>) : null;
+              const isSelected = selectedCategoryFilter === cat.id;
+              const useDarkDropdownUi = theme === 'dark';
+              const dropdownTextClass = isSatelliteExplore
+                ? useDarkDropdownUi
                   ? 'text-[#C0C0C6]'
                   : 'text-[#858585]'
-                : theme === 'dark'
-                  ? 'text-white/75'
-                  : 'text-black/65'
-            }`}>
-              Categorias
-            </span>
-            {selectedCategoryFilter && (
-              <button
-                onClick={() => {
-                  setSelectedCategoryFilter(null);
-                  setIsCategoryCardOpen(false);
-                }}
-                className={`text-[11px] font-black hover:underline cursor-pointer flex items-center gap-1 ${
-                  isSatelliteExplore
-                    ? theme === 'dark'
-                      ? 'text-[#C0C0C6]'
-                      : 'text-[#858585]'
-                    : theme === 'dark'
-                      ? 'text-white'
-                      : 'text-black'
-                }`}
-              >
-                <RotateCcw className="w-3 h-3" />
-                Limpar
-              </button>
-            )}
-          </div>
+                : useDarkDropdownUi
+                  ? 'text-white'
+                  : 'text-black';
 
-          {[
-            { id: 'hotels', label: 'Hotéis e Pousadas', image: '/hotel.png' },
-            { id: 'restaurants', label: 'Restaurantes', image: '/restaurante.png' },
-            { id: 'cafes', label: 'Cafés', image: '/cafe.png' },
-            { id: 'sweets', label: 'Chocolates & Doces', image: '/doce.png' },
-            { id: 'attractions', label: 'Atrações & Parques', image: '/atracoes.png' },
-            { id: 'pharmacies', label: 'Farmácias', image: '/medicacao.png' },
-          ].map((cat) => {
-            const CategoryIcon = 'icon' in cat ? (cat.icon as React.ComponentType<{ className?: string }>) : null;
-            const isSelected = selectedCategoryFilter === cat.id;
-            const useDarkDropdownUi = theme === 'dark';
-            const dropdownTextClass = isSatelliteExplore
-              ? useDarkDropdownUi
-                ? 'text-[#C0C0C6]'
-                : 'text-[#858585]'
-              : useDarkDropdownUi
-                ? 'text-white'
-                : 'text-black';
-
-            return (
-              <button
-                key={cat.id}
-                onClick={() => {
-                  setSelectedCategoryFilter(isSelected ? null : cat.id);
-                  setIsCategoryCardOpen(false);
-                }}
-                className={`relative z-10 w-full px-3 py-2.5 rounded-2xl active:scale-[0.98] text-xs font-black flex items-center justify-between gap-2.5 transition-all text-left cursor-pointer group ${dropdownTextClass} ${
-                  isSelected
-                    ? 'ios26-liquid-glass-pill font-extrabold'
-                    : useDarkDropdownUi
-                      ? 'hover:bg-white/10'
-                      : 'hover:bg-black/5'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  {'image' in cat && cat.image ? (
-                    <div className="w-10.5 h-10.5 shrink-0 flex items-center justify-center group-hover:scale-110 transition-transform">
-                      <img
-                        src={cat.image}
-                        alt={cat.label}
-                        className="w-full h-full object-contain select-none"
-                        onError={(e) => {
-                          const target = e.currentTarget;
-                          if (!target.src.endsWith('.png.png') && target.src.endsWith('.png')) {
-                            target.src = target.src + '.png';
-                          }
-                        }}
-                      />
-                    </div>
-                  ) : (
-                    <div className={`w-10.5 h-10.5 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
-                      isSelected
-                        ? useDarkDropdownUi ? 'bg-white/25 text-white shadow-sm' : 'bg-white/60 text-black shadow-sm'
-                        : useDarkDropdownUi ? 'bg-white/15 text-white' : 'bg-white/25 text-black'
-                    }`}>
-                      {CategoryIcon && <CategoryIcon className="w-4 h-4 stroke-[2]" />}
-                    </div>
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => {
+                    handleUpdateSelectedCategoryFilter(isSelected ? null : cat.id);
+                    setIsCategoryCardOpen(false);
+                  }}
+                  className={`relative z-10 w-full px-3 py-2.5 rounded-2xl active:scale-[0.98] text-xs font-black flex items-center justify-between gap-2.5 transition-all text-left cursor-pointer group ${dropdownTextClass} ${
+                    isSelected
+                      ? 'ios26-liquid-glass-pill font-extrabold'
+                      : useDarkDropdownUi
+                        ? 'hover:bg-white/10'
+                        : 'hover:bg-black/5'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {'image' in cat && cat.image ? (
+                      <div className="w-10.5 h-10.5 shrink-0 flex items-center justify-center group-hover:scale-110 transition-transform">
+                        <img
+                          src={cat.image}
+                          alt={cat.label}
+                          className="w-full h-full object-contain select-none"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (!target.src.endsWith('.png.png') && target.src.endsWith('.png')) {
+                              target.src = target.src + '.png';
+                            }
+                          }}
+                        />
+                      </div>
+                    ) : (
+                      <div className={`w-10.5 h-10.5 rounded-xl flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform ${
+                        isSelected
+                          ? useDarkDropdownUi ? 'bg-white/25 text-white shadow-sm' : 'bg-white/60 text-black shadow-sm'
+                          : useDarkDropdownUi ? 'bg-white/15 text-white' : 'bg-white/25 text-black'
+                      }`}>
+                        {CategoryIcon && <CategoryIcon className="w-4 h-4 stroke-[2]" />}
+                      </div>
+                    )}
+                    <span className="truncate">{cat.label}</span>
+                  </div>
+                  {isSelected && (
+                    <Check className={`w-4 h-4 shrink-0 stroke-[2.5] ${useDarkDropdownUi ? 'text-white' : 'text-black'}`} />
                   )}
-                  <span className="truncate">{cat.label}</span>
-                </div>
-                {isSelected && (
-                  <Check className={`w-4 h-4 shrink-0 stroke-[2.5] ${useDarkDropdownUi ? 'text-white' : 'text-black'}`} />
-                )}
-              </button>
-            );
-          })}
-        </motion.div>
-      )}
-    </AnimatePresence>
+                </button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    )}
 
     {/* 4.7. Floating Search Bar and Results (Floats prominently above blur) */}
-    <AnimatePresence>
-      {activeTab === 'explorar' && isSearchOpen && (
+    {activeTab === 'explorar' && (
+      <AnimatePresence>
+        {isSearchOpen && (
         <motion.div
           initial={{ opacity: 0, y: -10, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -4198,7 +5503,8 @@ export default function App() {
           </div>
         </motion.div>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+    )}
 
     {/* Admin Fullscreen Layer (Mounted above #app-root-shell so map & app states remain preserved underneath) */}
     <AnimatePresence>
@@ -4209,7 +5515,7 @@ export default function App() {
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 18 }}
           transition={{ duration: 0.24, ease: [0.32, 0.72, 0, 1] }}
-          className="fixed inset-0 w-full z-[130] bg-white"
+          className={`fixed inset-0 w-full z-[130] ${adminTheme === 'dark' ? 'bg-[#000000]' : 'bg-white'}`}
           style={{
             top: 0,
             bottom: 0,
@@ -4218,11 +5524,14 @@ export default function App() {
             width: '100%',
             height: 'var(--app-height, 100dvh)',
             minHeight: 'var(--app-height, 100dvh)',
+            backgroundColor: adminTheme === 'dark' ? '#000000' : '#FFFFFF',
           }}
         >
           <Suspense fallback={null}>
             <AdminLayout
               currentUser={user}
+              adminTheme={adminTheme}
+              onAdminThemeChange={handleAdminThemeChange}
               onExitAdmin={() => {
                 setIsAdminOpen(false);
                 fetchSpots();
@@ -4238,42 +5547,7 @@ export default function App() {
       )}
     </AnimatePresence>
 
-    {/* Uninterruptible Touch & Click Shield while Globe Flight Animation is running */}
-    {isGlobeIntroPlaying && (
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 z-[245] pointer-events-auto touch-none select-none bg-transparent"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        }}
-        onTouchStart={(e) => {
-          e.stopPropagation();
-        }}
-        onTouchMove={(e) => {
-          e.stopPropagation();
-        }}
-        onWheel={(e) => {
-          e.stopPropagation();
-        }}
-      />
-    )}
-
-    {/* White Confetti Burst Overlay (120fps) upon landing in Campos do Jordão */}
-    {activeTab === 'explorar' && arrivalConfettiTrigger > 0 && (
-      <Suspense fallback={null}>
-        <WhiteConfettiOverlay
-          triggerKey={arrivalConfettiTrigger}
-          onComplete={() => setArrivalConfettiTrigger(0)}
-        />
-      </Suspense>
-    )}
-
-    {/* 4-Step Complementary Registration Flow followed by Original Welcome Screen */}
+    {/* Complementary Registration Flow for legacy/Google accounts that still need post-auth onboarding */}
     <Suspense fallback={null}>
       <AnimatePresence mode="wait">
         {showOnboardingQuestions ? (
@@ -4302,6 +5576,8 @@ export default function App() {
                   ...(user || {}),
                   ...(updatedUser || {}),
                   ...(preferences || {}),
+                  map_tutorial_status:
+                    updatedUser?.map_tutorial_status || user?.map_tutorial_status || 'pending',
                   onboarding_step: 3,
                   onboarding_completed: 1,
                 });
@@ -4313,6 +5589,8 @@ export default function App() {
                     ...(prev || {}),
                     ...(updatedUser || {}),
                     ...(preferences || {}),
+                    map_tutorial_status:
+                      updatedUser?.map_tutorial_status || prev?.map_tutorial_status || 'pending',
                     onboarding_step: 3,
                     onboarding_completed: 1,
                   });
@@ -4329,23 +5607,31 @@ export default function App() {
               setShowFirstSignupWelcome(true);
             }}
           />
-        ) : showFirstSignupWelcome ? (
-          <FirstSignupWelcomeScreen
-            key="monvian-first-signup-welcome"
-            theme={theme}
-            onComplete={handleDismissFirstSignupWelcome}
-          />
         ) : null}
       </AnimatePresence>
     </Suspense>
 
-    {isPlatanosWalletOpen && (
+    {(isPlatanosWalletOpen || hasMountedPlatanosWallet) && (
       <Suspense fallback={null}>
         <PlatanosWalletModal
-          isOpen={true}
+          isOpen={isPlatanosWalletOpen}
           onClose={() => setIsPlatanosWalletOpen(false)}
           theme={theme}
           initialTab={platanosWalletTab}
+        />
+      </Suspense>
+    )}
+
+    {/* Interactive Guided Onboarding Tutorial for New Users on Main Map */}
+    {(isMapTutorialOpen || isMapTutorialMounted) && (
+      <Suspense fallback={null}>
+        <MapOnboardingTutorial
+          isOpen={isMapTutorialOpen}
+          theme={theme}
+          userName={user?.name}
+          onComplete={() => handleFinishMapTutorial('completed')}
+          onSkip={() => handleFinishMapTutorial('skipped')}
+          onStepChange={handleTutorialStepChange}
         />
       </Suspense>
     )}
@@ -4354,6 +5640,14 @@ export default function App() {
         );
       })()}
   </AnimatePresence>
+
+  {/* Global Independent 120fps 3D White & Silver Confetti + Ribbons Layer (pointer-events: none) */}
+  {arrivalConfettiTrigger > 0 && (
+    <WhiteConfettiOverlay
+      triggerKey={arrivalConfettiTrigger}
+      onComplete={() => setArrivalConfettiTrigger(0)}
+    />
+  )}
   </>
   );
 }

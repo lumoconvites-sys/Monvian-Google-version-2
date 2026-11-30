@@ -1,0 +1,2182 @@
+{
+  "generatedAt": "2026-11-28T14:34:51.021Z",
+  "uniqueUrlsChecked": 119,
+  "summaryByStatus": {
+    "BROKEN_LOCAL_MISSING": 35,
+    "BROKEN_SUPABASE_402": 26,
+    "OK_REMOTE": 58
+  },
+  "spotsSummary": {
+    "totalSpots": 35,
+    "spotsWithWorkingCover": 7,
+    "spotsWithBrokenCover": 28,
+    "coverStatusBreakdown": {
+      "BROKEN_LOCAL_MISSING": 28,
+      "OK_REMOTE": 7
+    },
+    "totalGalleryImages": 90,
+    "galleryOk": 32,
+    "galleryBroken": 58
+  },
+  "itinerariesCoverStats": {
+    "OK_REMOTE": 6
+  },
+  "postsImageStats": {
+    "OK_REMOTE": 30,
+    "BROKEN_LOCAL_MISSING": 2
+  },
+  "storiesMediaStats": {
+    "BROKEN_LOCAL_MISSING": 1,
+    "OK_REMOTE": 8
+  },
+  "spots": [
+    {
+      "id": "spot-parqu-4362",
+      "name": "Parqu",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793890361770-3yrvsm.png",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 2,
+      "galleryOk": 0,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793890361770-3yrvsm.png",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793890361770-3yrvsm.png",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-portal-de-campos-do-jordao-6900",
+      "name": "Portal de Campos do Jordão",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 0,
+      "galleryOk": 0,
+      "galleryBroken": 0,
+      "galleryDetails": []
+    },
+    {
+      "id": "montanhes-chocolates",
+      "name": "Chocolates Montanhês Capivari",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407835998-xu7o75.jpeg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407835998-xu7o75.jpeg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407835998-xu7o75.jpeg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "baden-baden-6556",
+      "name": "Baden Baden",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407018386-a4x5xq.webp",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 0,
+      "galleryBroken": 3,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407018386-a4x5xq.webp",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "/uploads/spots/baden-baden--1789944686216-e0rj4.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407018386-a4x5xq.webp",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-testekakakakaka-0431",
+      "name": "Testekakakakaka",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 1,
+      "galleryOk": 1,
+      "galleryBroken": 0,
+      "galleryDetails": [
+        {
+          "url": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "spot-teste-7929",
+      "name": "Teste",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793584232028-6wpuxx.jpeg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 2,
+      "galleryOk": 0,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793584232028-6wpuxx.jpeg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793584232028-6wpuxx.jpeg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "krokodilo",
+      "name": "Restaurante Krokodilo",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407671291-jrqh9r.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407671291-jrqh9r.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1578474846511-04ba529f0b88?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407671291-jrqh9r.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "baden-baden",
+      "name": "Cervejaria Baden Baden",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/cervejaria-baden-baden.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 4,
+      "galleryOk": 3,
+      "galleryBroken": 1,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/cervejaria-baden-baden.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1575444758702-4a6b9222336e?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "portal-campos",
+      "name": "Portal de Campos do Jordão",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407530276-99kfca.png",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 2,
+      "galleryBroken": 1,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407530276-99kfca.png",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "morro-do-elefante-8359",
+      "name": "Morro do Elefante",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/morro-do-elefante.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 2,
+      "galleryBroken": 1,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/morro-do-elefante.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "villa-fenix",
+      "name": "Villa de Fênix & Capivari",
+      "is_active": 0,
+      "coverUrl": "/uploads/spots/1793408171809-q7na0l.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793408171809-q7na0l.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793408171809-q7na0l.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-sssssssssssssssssssssss-4082",
+      "name": "sssssssssssssssssssssss",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1794873229554-vxmvep.png",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 2,
+      "galleryOk": 0,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1794873229554-vxmvep.png",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1794873229554-vxmvep.png",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "simpatia",
+      "name": "Simpatia Supermercados",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 2,
+      "galleryOk": 2,
+      "galleryBroken": 0,
+      "galleryDetails": [
+        {
+          "url": "https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "spot-jejs-5790",
+      "name": "Jejs",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 0,
+      "galleryOk": 0,
+      "galleryBroken": 0,
+      "galleryDetails": []
+    },
+    {
+      "id": "spot-nome-7127",
+      "name": "Nome",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1794015909888-wk70bv.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 2,
+      "galleryOk": 0,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1794015909888-wk70bv.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1794015909888-wk70bv.dng",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "toriba-hotel",
+      "name": "Hotel Toriba",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407333260-8zf5ba.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407333260-8zf5ba.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407333260-8zf5ba.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-horto-florestal-1159",
+      "name": "Horto florestal",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1795576222309-m6r0u4.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 2,
+      "galleryOk": 0,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1795576222309-m6r0u4.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795576222309-m6r0u4.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "ducha-prata",
+      "name": "Ducha de Prata",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407109231-yfptrj.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407109231-yfptrj.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407109231-yfptrj.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "parque-das-cerejeiras-3696",
+      "name": "Parque das cerejeiras",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407476445-uygmkw.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 0,
+      "galleryBroken": 3,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407476445-uygmkw.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "/uploads/spots/parque-das-cerejeiras--1790389810789-odcrr.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407476445-uygmkw.avif",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "bosque-silencio",
+      "name": "Bosque do Silêncio",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407734246-ssozm5.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407734246-ssozm5.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407734246-ssozm5.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-museu-carde-8156",
+      "name": "Museu carde",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1795393080512-xo6n9b.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1795393080512-xo6n9b.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795393080512-xo6n9b.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-teste-2-3511",
+      "name": "Teste 2",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793886677905-mh97p4.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 2,
+      "galleryOk": 0,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793886677905-mh97p4.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793886677905-mh97p4.dng",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "palacio-boa-vista",
+      "name": "Palácio Boa Vista",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407371981-9nnicu.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407371981-9nnicu.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1541971875076-8f970d573be6?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407371981-9nnicu.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "pousada-morro-elefante",
+      "name": "Pousada Morro do Elefante",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 2,
+      "galleryOk": 2,
+      "galleryBroken": 0,
+      "galleryDetails": [
+        {
+          "url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "tarundu-7338",
+      "name": "Tarundu",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407986911-m1iapf.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 0,
+      "galleryBroken": 3,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407986911-m1iapf.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "/uploads/spots/tarundu--1790108049924-cpn51.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407986911-m1iapf.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "chocolate-araucaria",
+      "name": "Fábrica de Chocolate Araucária",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 2,
+      "galleryOk": 2,
+      "galleryBroken": 0,
+      "galleryDetails": [
+        {
+          "url": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "itapeva",
+      "name": "Pico do Itapeva",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407564578-jv8rc0.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 4,
+      "galleryOk": 2,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407564578-jv8rc0.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407564578-jv8rc0.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "pico-do-imbiri-0970",
+      "name": "Pico do Imbiri",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407609043-af24p0.JPG",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407609043-af24p0.JPG",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407609043-af24p0.JPG",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "grande-hotel",
+      "name": "Grande Hotel Senac Campos do Jordão",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407222509-qu475g.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407222509-qu475g.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407222509-qu475g.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "auditorio-claudio-santoro",
+      "name": "Auditório Cláudio Santoro & Museu Felícia Leirner",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407786833-y7pc8o.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407786833-y7pc8o.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1465847899084-d164df4dedc6?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407786833-y7pc8o.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "sans-souci",
+      "name": "Sans Souci Bistrô & Confeitaria",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793408224941-frixbh.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 1,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793408224941-frixbh.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=600&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793408224941-frixbh.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-ponte-dos-guardas-chuvas-1156",
+      "name": "Ponte dos guardas chuvas",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1795392723228-56k93c.jpg",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 4,
+      "galleryOk": 1,
+      "galleryBroken": 3,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1795392723228-56k93c.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795392684846-mvm45x.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795392723228-56k93c.jpg",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "amantikir",
+      "name": "Parque Amantikir",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407920055-9fr054.webp",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 4,
+      "galleryOk": 2,
+      "galleryBroken": 2,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407920055-9fr054.webp",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=1000&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407920055-9fr054.webp",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    },
+    {
+      "id": "spot-teste-8184",
+      "name": "Teste",
+      "is_active": 1,
+      "coverUrl": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=800&q=80",
+      "coverStatus": "OK_REMOTE",
+      "coverHttpStatus": 200,
+      "galleryTotal": 1,
+      "galleryOk": 1,
+      "galleryBroken": 0,
+      "galleryDetails": [
+        {
+          "url": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=800&q=80",
+          "status": "OK_REMOTE",
+          "httpStatus": 200
+        }
+      ]
+    },
+    {
+      "id": "parque-capivari-8684",
+      "name": "PARQUE CAPIVARI",
+      "is_active": 1,
+      "coverUrl": "/uploads/spots/1793407432961-xonefn.png",
+      "coverStatus": "BROKEN_LOCAL_MISSING",
+      "coverHttpStatus": 404,
+      "galleryTotal": 3,
+      "galleryOk": 0,
+      "galleryBroken": 3,
+      "galleryDetails": [
+        {
+          "url": "/uploads/spots/1793407432961-xonefn.png",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "/uploads/spots/parque-capivari-1790853070979-6fmfg.jpg",
+          "status": "BROKEN_LOCAL_MISSING",
+          "httpStatus": 404
+        },
+        {
+          "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407432961-xonefn.png",
+          "status": "BROKEN_SUPABASE_402",
+          "httpStatus": 402
+        }
+      ]
+    }
+  ],
+  "allCheckedUrls": [
+    {
+      "url": "/uploads/spots/1793890361770-3yrvsm.png",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-parqu-4362",
+        "spot_gallery:spot-parqu-4362[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793890361770-3yrvsm.png",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-parqu-4362[1]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 211246,
+      "usedIn": [
+        "spot_cover:spot-portal-de-campos-do-jordao-6900"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407835998-xu7o75.jpeg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:montanhes-chocolates",
+        "spot_gallery:montanhes-chocolates[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1549007994-cb92caebd54b?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 151242,
+      "usedIn": [
+        "spot_gallery:montanhes-chocolates[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407835998-xu7o75.jpeg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:montanhes-chocolates[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407018386-a4x5xq.webp",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:baden-baden-6556",
+        "spot_gallery:baden-baden-6556[0]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/baden-baden--1789944686216-e0rj4.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_gallery:baden-baden-6556[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407018386-a4x5xq.webp",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:baden-baden-6556[2]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 167699,
+      "usedIn": [
+        "spot_cover:spot-testekakakakaka-0431",
+        "spot_gallery:spot-testekakakakaka-0431[0]",
+        "spot_gallery:spot-ponte-dos-guardas-chuvas-1156[2]",
+        "spot_cover:spot-teste-8184",
+        "spot_gallery:spot-teste-8184[0]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793584232028-6wpuxx.jpeg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-teste-7929",
+        "spot_gallery:spot-teste-7929[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793584232028-6wpuxx.jpeg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-teste-7929[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407671291-jrqh9r.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:krokodilo",
+        "spot_gallery:krokodilo[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1578474846511-04ba529f0b88?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 75936,
+      "usedIn": [
+        "spot_gallery:krokodilo[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407671291-jrqh9r.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:krokodilo[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/cervejaria-baden-baden.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:baden-baden",
+        "spot_gallery:baden-baden[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 204657,
+      "usedIn": [
+        "spot_gallery:baden-baden[1]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1575444758702-4a6b9222336e?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 141207,
+      "usedIn": [
+        "spot_gallery:baden-baden[2]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1514933651103-005eec06c04b?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 85750,
+      "usedIn": [
+        "spot_gallery:baden-baden[3]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407530276-99kfca.png",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:portal-campos",
+        "spot_gallery:portal-campos[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 312289,
+      "usedIn": [
+        "spot_gallery:portal-campos[1]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 127288,
+      "usedIn": [
+        "spot_gallery:portal-campos[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/morro-do-elefante.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:morro-do-elefante-8359",
+        "spot_gallery:morro-do-elefante-8359[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 96822,
+      "usedIn": [
+        "spot_gallery:morro-do-elefante-8359[1]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 39530,
+      "usedIn": [
+        "spot_gallery:morro-do-elefante-8359[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793408171809-q7na0l.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:villa-fenix",
+        "spot_gallery:villa-fenix[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 91608,
+      "usedIn": [
+        "spot_gallery:villa-fenix[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793408171809-q7na0l.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:villa-fenix[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1794873229554-vxmvep.png",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-sssssssssssssssssssssss-4082",
+        "spot_gallery:spot-sssssssssssssssssssssss-4082[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1794873229554-vxmvep.png",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-sssssssssssssssssssssss-4082[1]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 163078,
+      "usedIn": [
+        "spot_cover:simpatia",
+        "spot_gallery:simpatia[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1578916171728-46686eac8d58?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 99526,
+      "usedIn": [
+        "spot_gallery:simpatia[1]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 65440,
+      "usedIn": [
+        "spot_cover:spot-jejs-5790",
+        "spot_gallery:spot-museu-carde-8156[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1794015909888-wk70bv.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-nome-7127",
+        "spot_gallery:spot-nome-7127[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1794015909888-wk70bv.dng",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-nome-7127[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407333260-8zf5ba.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:toriba-hotel",
+        "spot_gallery:toriba-hotel[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 67971,
+      "usedIn": [
+        "spot_gallery:toriba-hotel[1]",
+        "spot_gallery:grande-hotel[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407333260-8zf5ba.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:toriba-hotel[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1795576222309-m6r0u4.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-horto-florestal-1159",
+        "spot_gallery:spot-horto-florestal-1159[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795576222309-m6r0u4.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-horto-florestal-1159[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407109231-yfptrj.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:ducha-prata",
+        "spot_gallery:ducha-prata[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 238258,
+      "usedIn": [
+        "spot_gallery:ducha-prata[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407109231-yfptrj.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:ducha-prata[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407476445-uygmkw.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:parque-das-cerejeiras-3696",
+        "spot_gallery:parque-das-cerejeiras-3696[0]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/parque-das-cerejeiras--1790389810789-odcrr.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_gallery:parque-das-cerejeiras-3696[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407476445-uygmkw.avif",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:parque-das-cerejeiras-3696[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407734246-ssozm5.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:bosque-silencio",
+        "spot_gallery:bosque-silencio[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 59372,
+      "usedIn": [
+        "spot_gallery:bosque-silencio[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407734246-ssozm5.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:bosque-silencio[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1795393080512-xo6n9b.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-museu-carde-8156",
+        "spot_gallery:spot-museu-carde-8156[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795393080512-xo6n9b.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-museu-carde-8156[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793886677905-mh97p4.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-teste-2-3511",
+        "spot_gallery:spot-teste-2-3511[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793886677905-mh97p4.dng",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-teste-2-3511[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407371981-9nnicu.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:palacio-boa-vista",
+        "spot_gallery:palacio-boa-vista[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1541971875076-8f970d573be6?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 34398,
+      "usedIn": [
+        "spot_gallery:palacio-boa-vista[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407371981-9nnicu.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:palacio-boa-vista[2]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 84786,
+      "usedIn": [
+        "spot_cover:pousada-morro-elefante",
+        "spot_gallery:pousada-morro-elefante[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 52947,
+      "usedIn": [
+        "spot_gallery:pousada-morro-elefante[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407986911-m1iapf.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:tarundu-7338",
+        "spot_gallery:tarundu-7338[0]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/tarundu--1790108049924-cpn51.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_gallery:tarundu-7338[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407986911-m1iapf.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:tarundu-7338[2]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 101749,
+      "usedIn": [
+        "spot_cover:chocolate-araucaria",
+        "spot_gallery:chocolate-araucaria[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1511381939415-e44015466834?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 65500,
+      "usedIn": [
+        "spot_gallery:chocolate-araucaria[1]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407564578-jv8rc0.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:itapeva",
+        "spot_gallery:itapeva[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 116617,
+      "usedIn": [
+        "spot_gallery:itapeva[1]",
+        "itinerary_cover:roteiro-romantico-montanhas"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 180289,
+      "usedIn": [
+        "spot_gallery:itapeva[2]",
+        "itinerary_cover:roteiro-natureza-aventura"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407564578-jv8rc0.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:itapeva[3]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407609043-af24p0.JPG",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:pico-do-imbiri-0970",
+        "spot_gallery:pico-do-imbiri-0970[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 76812,
+      "usedIn": [
+        "spot_gallery:pico-do-imbiri-0970[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407609043-af24p0.JPG",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:pico-do-imbiri-0970[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407222509-qu475g.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:grande-hotel",
+        "spot_gallery:grande-hotel[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407222509-qu475g.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:grande-hotel[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407786833-y7pc8o.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:auditorio-claudio-santoro",
+        "spot_gallery:auditorio-claudio-santoro[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1465847899084-d164df4dedc6?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 34446,
+      "usedIn": [
+        "spot_gallery:auditorio-claudio-santoro[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407786833-y7pc8o.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:auditorio-claudio-santoro[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793408224941-frixbh.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:sans-souci",
+        "spot_gallery:sans-souci[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=600&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 74714,
+      "usedIn": [
+        "spot_gallery:sans-souci[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793408224941-frixbh.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:sans-souci[2]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1795392723228-56k93c.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:spot-ponte-dos-guardas-chuvas-1156",
+        "spot_gallery:spot-ponte-dos-guardas-chuvas-1156[0]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795392684846-mvm45x.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-ponte-dos-guardas-chuvas-1156[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1795392723228-56k93c.jpg",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:spot-ponte-dos-guardas-chuvas-1156[3]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407920055-9fr054.webp",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:amantikir",
+        "spot_gallery:amantikir[0]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 194318,
+      "usedIn": [
+        "spot_gallery:amantikir[1]",
+        "itinerary_cover:roteiro-classico-2-dias"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 755014,
+      "usedIn": [
+        "spot_gallery:amantikir[2]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407920055-9fr054.webp",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:amantikir[3]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/1793407432961-xonefn.png",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_cover:parque-capivari-8684",
+        "spot_gallery:parque-capivari-8684[0]"
+      ]
+    },
+    {
+      "url": "/uploads/spots/parque-capivari-1790853070979-6fmfg.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "spot_gallery:parque-capivari-8684[1]"
+      ]
+    },
+    {
+      "url": "https://gxyqrwebnkbgxqrfdvuj.supabase.co/storage/v1/object/public/monvian-media/spots/1793407432961-xonefn.png",
+      "status": "BROKEN_SUPABASE_402",
+      "httpStatus": 402,
+      "contentType": "application/json;charset=UTF-8",
+      "bytes": 196,
+      "usedIn": [
+        "spot_gallery:parque-capivari-8684[2]"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 178044,
+      "usedIn": [
+        "itinerary_cover:roteiro-gastronomia-chocolates"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 197644,
+      "usedIn": [
+        "itinerary_cover:roteiro-bate-volta-essencial"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1476514525535-07fb3b4ae5f1?auto=format&fit=crop&w=1000&q=80",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 169615,
+      "usedIn": [
+        "itinerary_cover:roteiro-familia-divertida"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 181621,
+      "usedIn": [
+        "post:post-campos-17"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 140455,
+      "usedIn": [
+        "post:post-campos-13",
+        "post:post-campos-30"
+      ]
+    },
+    {
+      "url": "/uploads/post-1791334205204-bda8226d.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "post:post-muxe4uy3-d68515"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 296253,
+      "usedIn": [
+        "post:post-campos-07",
+        "post:post-campos-22"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 179774,
+      "usedIn": [
+        "post:post-campos-03",
+        "post:post-campos-16"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1510812431401-41d2bd2722f3?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 113837,
+      "usedIn": [
+        "post:post-campos-27",
+        "post:post-campos-09"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 153840,
+      "usedIn": [
+        "post:post-campos-23",
+        "post:post-campos-01"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 234241,
+      "usedIn": [
+        "post:post-campos-26",
+        "post:post-campos-10"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 262490,
+      "usedIn": [
+        "post:post-campos-02",
+        "post:post-campos-18"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 140865,
+      "usedIn": [
+        "post:post-campos-06",
+        "post:post-campos-20"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1447752875215-b2761acb3c5d?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 391623,
+      "usedIn": [
+        "post:post-campos-12"
+      ]
+    },
+    {
+      "url": "/uploads/post-1791295983731-475d0d39.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "post:post-muwrdn2f-ce6b97"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 1151401,
+      "usedIn": [
+        "post:post-campos-04",
+        "post:post-campos-21"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 229087,
+      "usedIn": [
+        "post:post-campos-08",
+        "post:post-campos-24"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 139232,
+      "usedIn": [
+        "post:post-campos-14"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 317005,
+      "usedIn": [
+        "post:post-campos-28",
+        "post:post-campos-15"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 223793,
+      "usedIn": [
+        "post:post-campos-25",
+        "post:post-campos-05"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1516483638261-f4dbaf036963?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 548217,
+      "usedIn": [
+        "post:post-campos-29",
+        "post:post-campos-11"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1200&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 269651,
+      "usedIn": [
+        "post:post-campos-19"
+      ]
+    },
+    {
+      "url": "/uploads/stories/story-1791318669399-3ab1ddd8.jpg",
+      "status": "BROKEN_LOCAL_MISSING",
+      "httpStatus": 404,
+      "contentType": null,
+      "bytes": 0,
+      "usedIn": [
+        "story:story-mux4vvgz-f0a596"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 219266,
+      "usedIn": [
+        "story:story-sophia-02"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1542601906990-b4d3fb778b09?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 130607,
+      "usedIn": [
+        "story:story-mv0axzhf-a9534f"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1519501025264-65ba15a82390?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 306849,
+      "usedIn": [
+        "story:story-mariana-01"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 147733,
+      "usedIn": [
+        "story:story-gabriel-01"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 119269,
+      "usedIn": [
+        "story:story-raiane-01"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 194923,
+      "usedIn": [
+        "story:story-muy49aqq-456b75"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 120887,
+      "usedIn": [
+        "story:story-sophia-01"
+      ]
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1080&q=85",
+      "status": "OK_REMOTE",
+      "httpStatus": 200,
+      "contentType": "image/jpeg",
+      "bytes": 223536,
+      "usedIn": [
+        "story:story-silva-01"
+      ]
+    }
+  ]
+}

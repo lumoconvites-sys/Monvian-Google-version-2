@@ -12,4 +12,18 @@ bun.lockb
 *.db
 *.corrupt_backup
 
+# Capacitor / iOS Xcode build artifacts
+ios/App/App/public/
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+*.xcarchive
+*.ipa
+*.xcuserstate
+xcuserdata/
 
+# Raw database dumps (keep photo-inventory.json tracked for Cloudinary recovery)
+backups/**/firestore-backup.json
+backups/**/sqlite-backup.json
+backups/**/firestore-snapshot.json
+public/uploads/

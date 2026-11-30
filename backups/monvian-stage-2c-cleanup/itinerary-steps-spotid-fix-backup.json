@@ -1,0 +1,100 @@
+[
+  {
+    "stepId": "roteiro-natureza-aventura-dia-1-1",
+    "before": {
+      "name": "projects/inspired-nirvana-5dtd0/databases/ai-studio-monvian-57f74cb5-b162-47d6-acac-3774c885a8c4/documents/itinerary_steps/roteiro-natureza-aventura-dia-1-1",
+      "fields": {
+        "notes": {
+          "stringValue": "Patinação no gelo, tirolesa e passeios entre pinheiros."
+        },
+        "day_id": {
+          "stringValue": "roteiro-natureza-aventura-dia-1"
+        },
+        "custom_image": {
+          "stringValue": ""
+        },
+        "id": {
+          "stringValue": "roteiro-natureza-aventura-dia-1-1"
+        },
+        "custom_name": {
+          "stringValue": ""
+        },
+        "step_order": {
+          "integerValue": "1"
+        },
+        "custom_tip": {
+          "stringValue": ""
+        },
+        "custom_description": {
+          "stringValue": ""
+        },
+        "duration_minutes": {
+          "integerValue": "180"
+        },
+        "itinerary_id": {
+          "stringValue": "roteiro-natureza-aventura"
+        },
+        "suggested_time": {
+          "stringValue": "09:00"
+        },
+        "created_at": {
+          "stringValue": "2026-11-28 12:49:52"
+        },
+        "spot_id": {
+          "stringValue": "morro-elefante"
+        }
+      },
+      "createTime": "2026-11-28T14:08:40.276434Z",
+      "updateTime": "2026-11-28T14:08:40.276434Z"
+    }
+  },
+  {
+    "stepId": "roteiro-familia-divertida-dia-1-1",
+    "before": {
+      "name": "projects/inspired-nirvana-5dtd0/databases/ai-studio-monvian-57f74cb5-b162-47d6-acac-3774c885a8c4/documents/itinerary_steps/roteiro-familia-divertida-dia-1-1",
+      "fields": {
+        "duration_minutes": {
+          "integerValue": "180"
+        },
+        "itinerary_id": {
+          "stringValue": "roteiro-familia-divertida"
+        },
+        "created_at": {
+          "stringValue": "2026-11-28 12:49:52"
+        },
+        "custom_name": {
+          "stringValue": ""
+        },
+        "custom_description": {
+          "stringValue": ""
+        },
+        "suggested_time": {
+          "stringValue": "10:00"
+        },
+        "spot_id": {
+          "stringValue": "morro-elefante"
+        },
+        "day_id": {
+          "stringValue": "roteiro-familia-divertida-dia-1"
+        },
+        "custom_image": {
+          "stringValue": ""
+        },
+        "id": {
+          "stringValue": "roteiro-familia-divertida-dia-1-1"
+        },
+        "step_order": {
+          "integerValue": "1"
+        },
+        "notes": {
+          "stringValue": "Mais de 30 atrações ao ar livre, tirolesas e passeios a cavalo."
+        },
+        "custom_tip": {
+          "stringValue": ""
+        }
+      },
+      "createTime": "2026-11-28T14:08:40.868886Z",
+      "updateTime": "2026-11-28T14:08:40.868886Z"
+    }
+  }
+]

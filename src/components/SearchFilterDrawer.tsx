@@ -16,11 +16,17 @@ import {
   SlidersHorizontal,
   Mic,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { getSpotImage, getSpotFallbackImage } from '../utils/spotImages';
 import { VerifiedBadge } from './ui/VerifiedBadge';
 import { AppleBackButton } from './ui/AppleBackButton';
 import { useIOSBackEntry } from '../services/iosNavigationManager';
+import {
+  readUserSearchCategoryFilter,
+  writeUserSearchCategoryFilter,
+  readUserSearchQuery,
+  writeUserSearchQuery,
+} from '../utils/userScopedStorage';
 
 interface SearchFilterDrawerProps {
   isOpen: boolean;
@@ -28,6 +34,7 @@ interface SearchFilterDrawerProps {
   spots: Spot[];
   onSelectSpot: (spot: Spot) => void;
   theme?: 'dark' | 'light';
+  shouldAnimateEntrance?: boolean;
 }
 
 interface CategoryConfig {
@@ -98,40 +105,50 @@ const SEARCH_CATEGORIES: CategoryConfig[] = [
   },
 ];
 
-let cachedSearchQuery = '';
-let cachedSelectedSearchCategoryId: string | null = null;
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('monvian:user_logged_out', () => {
-    cachedSearchQuery = '';
-    cachedSelectedSearchCategoryId = null;
-  });
-}
-
 export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(({
   isOpen,
   onClose,
   spots,
   onSelectSpot,
   theme = 'dark',
+  shouldAnimateEntrance: shouldAnimateEntranceProp = true,
 }) => {
-  const shouldAnimateEntrance = true;
-  const [searchQuery, setSearchQuery] = useState(() => cachedSearchQuery);
-  const [selectedCategory, setSelectedCategory] = useState<CategoryConfig | null>(() =>
-    cachedSelectedSearchCategoryId
-      ? SEARCH_CATEGORIES.find((c) => c.id === cachedSelectedSearchCategoryId) || null
-      : null
-  );
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const shouldAnimateEntrance = Boolean(shouldAnimateEntranceProp && !prefersReducedMotion);
+  const [searchQuery, setSearchQuery] = useState(() => readUserSearchQuery());
+  const [selectedCategory, setSelectedCategory] = useState<CategoryConfig | null>(() => {
+    const savedId = readUserSearchCategoryFilter();
+    return savedId ? SEARCH_CATEGORIES.find((c) => c.id === savedId) || null : null;
+  });
   const [isListening, setIsListening] = useState(false);
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
-    cachedSearchQuery = searchQuery;
+    writeUserSearchQuery(searchQuery);
   }, [searchQuery]);
 
   useEffect(() => {
-    cachedSelectedSearchCategoryId = selectedCategory?.id || null;
+    writeUserSearchCategoryFilter(selectedCategory?.id || null);
   }, [selectedCategory]);
+
+  useEffect(() => {
+    const handleLoggedOut = () => {
+      setSearchQuery('');
+      setSelectedCategory(null);
+    };
+    const handleAccountSwitched = (e: Event) => {
+      const nextUser = (e as CustomEvent)?.detail || null;
+      setSearchQuery(readUserSearchQuery(nextUser));
+      const savedId = readUserSearchCategoryFilter(nextUser);
+      setSelectedCategory(savedId ? SEARCH_CATEGORIES.find((c) => c.id === savedId) || null : null);
+    };
+    window.addEventListener('monvian:user_logged_out', handleLoggedOut);
+    window.addEventListener('monvian:account_switched', handleAccountSwitched);
+    return () => {
+      window.removeEventListener('monvian:user_logged_out', handleLoggedOut);
+      window.removeEventListener('monvian:account_switched', handleAccountSwitched);
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -237,20 +254,25 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
               : { duration: 0 }
           }
           onClick={onClose}
-          className="fixed inset-0 z-45 flex flex-col justify-end md:justify-center md:items-center md:p-6 select-none overflow-hidden transition-colors duration-200 md:bg-black/50"
+          className={`fixed inset-0 z-[55] flex flex-col justify-end md:justify-center md:items-center md:p-6 select-none overflow-hidden transition-colors duration-200 ${
+            isDark ? 'bg-[#000000] md:bg-black/50' : 'bg-[#ffffff] md:bg-black/50'
+          }`}
           style={{
             height: 'var(--app-height, 100dvh)',
             minHeight: 'var(--app-height, 100dvh)',
+            maxHeight: 'var(--app-height, 100dvh)',
+            contain: 'layout paint size',
           }}
         >
           <motion.div
             id="search-filter-panel"
-            initial={shouldAnimateEntrance ? { opacity: 0, y: 8 } : false}
+            data-page-entrance={shouldAnimateEntranceProp ? 'animate' : 'instant'}
+            initial={shouldAnimateEntrance ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
             transition={
               shouldAnimateEntrance
-                ? { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+                ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
                 : { duration: 0 }
             }
             onClick={(e) => e.stopPropagation()}
@@ -301,9 +323,13 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
           ) : null}
 
           <motion.h1
-            initial={{ opacity: 0, scale: 0.88, y: 12 }}
+            initial={shouldAnimateEntrance ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }}
+            transition={
+              shouldAnimateEntrance
+                ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
             className={`text-2xl sm:text-[28px] font-bold tracking-tight ${
               isDark ? 'text-white' : 'text-zinc-950'
             }`}
@@ -318,9 +344,13 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
         {/* Barra de busca exibida apenas na tela inicial de categorias ou busca por texto */}
         {!selectedCategory && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.88, y: 12 }}
+            initial={shouldAnimateEntrance ? { opacity: 0, y: 12, scale: 0.98 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.05 }}
+            transition={
+              shouldAnimateEntrance
+                ? { duration: 0.3, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
             className="mt-1 mb-4"
           >
             <div

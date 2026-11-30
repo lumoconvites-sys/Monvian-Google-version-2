@@ -1,11 +1,11 @@
 import type { Database as SqliteDatabase } from 'better-sqlite3';
 import type { Express, Request, Response } from 'express';
-import { persistStoryToSupabase } from '../services/supabaseSync.ts';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { firestore } from '../services/firestoreSync.ts';
 import { doc, setDoc, deleteDoc, updateDoc, increment } from 'firebase/firestore';
+import { uploadBase64ToCloudinary } from './cloudinaryService.ts';
 
 export interface StoryEntity {
   id: string;
@@ -429,58 +429,49 @@ export function registerStoryRoutes(app: Express, db: SqliteDatabase) {
 
   /**
    * POST /api/stories/upload
-   * Handles cloud/server media upload for photos and videos (base64 data URL)
+   * Persistent cloud media upload via Cloudinary (zero ephemeral disk writes, zero Base64 DB writes)
    */
-  app.post('/api/stories/upload', (req: Request, res: Response) => {
+  app.post('/api/stories/upload', async (req: Request, res: Response) => {
     try {
-      const { dataUrl } = req.body;
+      const hasSessionHeader =
+        Boolean(req.headers.authorization) ||
+        Boolean((req.headers.cookie || '').includes('monvian_session='));
+      if (!hasSessionHeader) {
+        res.status(401).json({ success: false, error: 'Autenticação necessária para enviar story.' });
+        return;
+      }
+
+      const { dataUrl } = req.body || {};
       if (!dataUrl || typeof dataUrl !== 'string') {
         res.status(400).json({ success: false, error: 'Arquivo de mídia não fornecido' });
         return;
       }
 
-      // Detect media type: image or video
-      let mediaType: 'image' | 'video' = 'image';
-      let extension = 'jpg';
+      const isVideo = /^data:video\//i.test(dataUrl);
+      const uploaded = await uploadBase64ToCloudinary({
+        base64Data: dataUrl,
+        folder: 'stories',
+      });
 
-      const match = dataUrl.match(/^data:(image|video)\/([a-zA-Z0-9.-]+);base64,(.+)$/);
-      if (!match) {
-        res.status(400).json({ success: false, error: 'Formato de mídia inválido' });
-        return;
-      }
-
-      const mimeCategory = match[1];
-      const mimeSubtype = match[2];
-      const base64Data = match[3];
-
-      if (mimeCategory === 'video') {
-        mediaType = 'video';
-        extension = mimeSubtype === 'quicktime' ? 'mov' : (mimeSubtype === 'webm' ? 'webm' : 'mp4');
-      } else {
-        mediaType = 'image';
-        extension = mimeSubtype === 'jpeg' ? 'jpg' : mimeSubtype;
-      }
-
-      const buffer = Buffer.from(base64Data, 'base64');
-      const filename = `story-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
-      const uploadsDir = path.resolve(process.cwd(), 'public', 'uploads', 'stories');
-
-      if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
-      }
-
-      const filePath = path.join(uploadsDir, filename);
-      fs.writeFileSync(filePath, buffer);
-
-      const publicUrl = `/uploads/stories/${filename}`;
       res.json({
         success: true,
-        mediaUrl: publicUrl,
-        mediaType
+        mediaUrl: uploaded.secureUrl,
+        mediaType: isVideo ? 'video' : 'image',
+        publicId: uploaded.publicId,
+        storage: 'cloudinary',
       });
     } catch (err: any) {
-      console.error('[Stories] Error uploading media:', err);
-      res.status(500).json({ success: false, error: 'Erro ao processar mídia do story' });
+      const statusCode =
+        typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 600
+          ? err.statusCode
+          : 500;
+      console.error('[Stories] Error uploading media to Cloudinary:', err?.message || err);
+      res.status(statusCode).json({
+        success: false,
+        code: err?.code || 'UPLOAD_FAILED',
+        missingVars: err?.missingVars,
+        error: err?.message || 'Erro ao enviar mídia do story para Cloudinary.',
+      });
     }
   });
 

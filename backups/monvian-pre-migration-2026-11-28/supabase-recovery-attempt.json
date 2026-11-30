@@ -1,0 +1,78 @@
+{
+  "report": {
+    "endpoint": "https://gxyqrwebnkbgxqrfdvuj.supabase.co",
+    "keyPresent": true,
+    "hasServiceRoleKey": false,
+    "testedAt": "2026-11-28T14:00:57.822Z",
+    "tables": {
+      "spots": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "users": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "itineraries": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "map_visual_icons": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "system_settings": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "platanos_wallets": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "platanos_transactions": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "purchases": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "posts": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "stories": {
+        "status": 402,
+        "error": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      }
+    },
+    "storage": {
+      "listSpots": {
+        "status": 402,
+        "body": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to restore service.\"}"
+      },
+      "publicObjects": {
+        "spots/1793407920055-9fr054.webp": {
+          "status": 402,
+          "contentType": "application/json;charset=UTF-8",
+          "contentLength": "196",
+          "bodyPreview": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to re"
+        },
+        "spots/1793407564578-jv8rc0.jpg": {
+          "status": 402,
+          "contentType": "application/json;charset=UTF-8",
+          "contentLength": "196",
+          "bodyPreview": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to re"
+        },
+        "spots/1793407109231-yfptrj.jpg": {
+          "status": 402,
+          "contentType": "application/json;charset=UTF-8",
+          "contentLength": "196",
+          "bodyPreview": "{\"message\":\"Service for this project is restricted due to the following violations: exceed_cached_egress_quota. The project owner must upgrade their plan or remove spend caps to re"
+        }
+      }
+    },
+    "recoveredRowsTotal": 0
+  },
+  "data": {}
+}
