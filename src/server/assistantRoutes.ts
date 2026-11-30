@@ -47,49 +47,38 @@ export function setupAssistantDatabase(db: any) {
 function getAllActiveSpotsFromDb(db: any): AssistantSpotCandidate[] {
   try {
     const rows = db
-      .prepare(`SELECT * FROM spots WHERE COALESCE(is_active, 1) != 0`)
+      .prepare(
+        `SELECT * FROM spots
+         WHERE COALESCE(is_active, 1) != 0
+           AND COALESCE(publish_status, 'draft') = 'published'
+           AND COALESCE(catalog_version, 0) >= 2`
+      )
       .all() as any[];
 
     if (Array.isArray(rows) && rows.length > 0) {
       return rows.map((r) => ({
         id: String(r.id),
         name: String(r.name || ''),
-        category: String(r.category || 'culture'),
+        category: String(r.category || 'attractions'),
         categoryLabel: String(r.category_label || r.categoryLabel || r.category || ''),
-        address: String(r.address || 'Campos do Jordão, SP'),
-        priceRange: String(r.price_range || r.priceRange || '$$'),
-        price: String(r.price || ''),
-        rating: Number(r.rating) || 4.8,
+        address: r.address ? String(r.address) : '',
+        priceRange: String(r.entry_fee || r.price_range || r.priceRange || ''),
+        price: String(r.entry_fee || r.price || ''),
+        rating: r.rating !== null && r.rating !== undefined ? Number(r.rating) : undefined,
         hours: String(r.hours || ''),
-        description: String(r.description || ''),
+        description: String(r.description || r.short_summary || ''),
         touristTip: String(r.tourist_tip || r.touristTip || ''),
-        lat: Number(r.lat) || -22.7192,
-        lng: Number(r.lng) || -45.5669,
+        lat: Number(r.lat),
+        lng: Number(r.lng),
         image: String(r.image || ''),
         highlighted: Boolean(r.highlighted || r.is_star),
       }));
     }
   } catch (err) {
-    console.warn('[Monvian Assistant] Fallback to CAMPOS_SPOTS:', err);
+    console.warn('[Monvian Assistant] Spots query notice:', err);
   }
 
-  return CAMPOS_SPOTS.map((s) => ({
-    id: String(s.id),
-    name: s.name,
-    category: s.category,
-    categoryLabel: s.categoryLabel,
-    address: s.address,
-    priceRange: s.priceRange || '$$',
-    price: s.price,
-    rating: s.rating,
-    hours: s.hours,
-    description: s.description,
-    touristTip: s.touristTip,
-    lat: s.lat,
-    lng: s.lng,
-    image: s.image,
-    highlighted: Boolean(s.highlighted),
-  }));
+  return [];
 }
 
 function getCuratedItinerariesFromDb(db: any) {

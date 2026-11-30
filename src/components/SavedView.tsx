@@ -18,6 +18,7 @@ import { DEFAULT_CURATED_ITINERARIES } from '../data/defaultItineraries';
 import { useFavorites } from '../hooks/useFavorites';
 import { useLanguage } from '../contexts/LanguageContext';
 import { getSpotImage } from '../utils/spotImages';
+import { SpotPhotoPlaceholder } from './ui/SpotPhotoPlaceholder';
 import { triggerHapticFeedback } from '../utils/haptics';
 import { IOS_SPRING_PRESS } from '../utils/iosMotion';
 import {
@@ -1010,12 +1011,20 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                                         </div>
                                       )}
                                       <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 relative transform-gpu">
-                                        <TranslucentSavedPhoto
-                                          src={getSpotImage(spot)}
-                                          alt={spot.name}
-                                          isDark={isDark}
-                                          className="block w-full h-full rounded-xl object-cover object-center"
-                                        />
+                                        {getSpotImage(spot) ? (
+                                          <TranslucentSavedPhoto
+                                            src={getSpotImage(spot)}
+                                            alt={spot.name}
+                                            isDark={isDark}
+                                            className="block w-full h-full rounded-xl object-cover object-center"
+                                          />
+                                        ) : (
+                                          <SpotPhotoPlaceholder
+                                            variant="thumb"
+                                            dark={isDark}
+                                            className="w-full h-full"
+                                          />
+                                        )}
                                       </div>
                                       <div className="flex-1 min-w-0">
                                         <div className="flex items-center gap-1.5 min-w-0">

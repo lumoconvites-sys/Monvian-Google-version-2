@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
-import { CAMPOS_SPOTS, INITIAL_WEATHER } from './data/spots';
+import { INITIAL_WEATHER } from './data/spots';
 import { Spot, MapVisualIcon, MapModeType, MapWorkflowMode, Itinerary, ItineraryStep } from './types';
 import type { TabType } from './components/BottomNavigation';
 import type { MapComponentHandle } from './components/MapComponent';
@@ -38,8 +38,10 @@ import { computeAdaptiveThemeColor, applySystemThemeColor } from './utils/themeC
 import { gpsNavigationManager, calculateHaversineDistance } from './services/gpsNavigation';
 import { ActiveMapRoute, acquireUserGpsForRoute, fetchRealRoadRoute } from './services/mapboxDirections';
 import { deviceHeadingManager } from './utils/deviceHeading';
-import { getSpotImage, getSpotFallbackImage } from './utils/spotImages';
+import { getSpotImage } from './utils/spotImages';
 import { VerifiedBadge } from './components/ui/VerifiedBadge';
+import { SpotPhotoPlaceholder } from './components/ui/SpotPhotoPlaceholder';
+import { isSpotVisibleToPublic } from './utils/spotSchema';
 import { startPreloadResources } from './utils/preloadItineraries';
 import { playMapLayerToggleSound, playSpotClickSound, unlockSpotClickSound } from './utils/soundEffects';
 import { isPresentationCardSeen, markPresentationCardSeen, type PresentationTab } from './components/AirbnbPresentationCard';
@@ -53,7 +55,11 @@ import {
   subscribeToMapVisualIcons,
 } from './services/firestoreSync';
 import { preloadStopIconSymbols } from './utils/mapVisualIcons';
-import { fetchSpotsFromSupabase, subscribeToSpotsChanges } from './services/supabaseSpots';
+import {
+  fetchSpotsFromSupabase,
+  subscribeToSpotsChanges,
+  SPOTS_CACHE_STORAGE_KEY,
+} from './services/supabaseSpots';
 import { broadcastPlatanosWalletUpdate, getAuthHeaders } from './hooks/usePlatanos';
 import { PushAlertBanner } from './components/PushAlertBanner';
 import {
@@ -1129,10 +1135,13 @@ export default function App() {
 
   const [spots, setSpots] = useState<Spot[]>(() => {
     try {
-      const cached = localStorage.getItem('monvian_cached_spots');
+      localStorage.removeItem('monvian_cached_spots');
+      const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.filter((s: Spot) => isSpotVisibleToPublic(s));
+        }
       }
     } catch (e) {}
     return [];
@@ -1237,12 +1246,17 @@ export default function App() {
   const fetchSpots = useCallback(async () => {
     try {
       const spotsData = await fetchSpotsFromSupabase();
-      if (spotsData && spotsData.length > 0) {
+      if (Array.isArray(spotsData)) {
+        const publicSpots = spotsData.filter((s) => isSpotVisibleToPublic(s));
         hasFullCatalogLoadedRef.current = true;
-        setSpots(spotsData);
+        setSpots(publicSpots);
+        setSelectedSpot((prev) => {
+          if (!prev) return prev;
+          return publicSpots.find((s) => s.id === prev.id) || null;
+        });
       }
     } catch (e) {
-      console.warn('Using offline spots fallback', e);
+      console.warn('Using offline spots cache', e);
     }
   }, []);
 
@@ -1392,21 +1406,38 @@ export default function App() {
     });
 
     const handleSpotsUpdated = (e: any) => {
-      const updated = e.detail?.spot || e.detail;
+      const detail = e?.detail;
+      if (detail?.action === 'delete' && detail.id) {
+        setSpots((prev) => {
+          const next = prev.filter((s) => s.id !== detail.id);
+          try {
+            localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(next));
+          } catch {}
+          return next;
+        });
+        setSelectedSpot((prev) => (prev && prev.id === detail.id ? null : prev));
+        return;
+      }
+
+      const updated = detail?.spot || detail;
       if (updated && updated.id) {
+        const shouldDisplay = isSpotVisibleToPublic(updated);
         setSpots((prev) => {
           const exists = prev.some((s) => s.id === updated.id);
-          const next = exists
-            ? prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s))
-            : [updated, ...prev];
+          const next = shouldDisplay
+            ? exists
+              ? prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s))
+              : [updated, ...prev]
+            : prev.filter((s) => s.id !== updated.id);
           try {
-            localStorage.setItem('monvian_cached_spots', JSON.stringify(next));
+            localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(next));
           } catch (err) {}
           return next;
         });
-        setSelectedSpot((prev) =>
-          prev && prev.id === updated.id ? { ...prev, ...updated } : prev
-        );
+        setSelectedSpot((prev) => {
+          if (!prev || prev.id !== updated.id) return prev;
+          return shouldDisplay ? { ...prev, ...updated } : null;
+        });
       }
       if (hasFullCatalogLoadedRef.current) {
         fetchSpots();
@@ -1894,25 +1925,44 @@ export default function App() {
       if (spot.isActive === false) return false;
 
       // Category filter
-      if (selectedCategoryFilter) {
+      if (selectedCategoryFilter && selectedCategoryFilter !== 'all') {
         let matchesCat = true;
         if (selectedCategoryFilter === 'hotels') matchesCat = spot.category === 'hotels';
-        else if (selectedCategoryFilter === 'restaurants') matchesCat = spot.category === 'gastronomy' || spot.category === 'restaurants';
+        else if (selectedCategoryFilter === 'restaurants' || selectedCategoryFilter === 'gastronomy') {
+          matchesCat = spot.category === 'gastronomy' || spot.category === 'restaurants';
+        }
         else if (selectedCategoryFilter === 'cafes') matchesCat = spot.category === 'cafes';
         else if (selectedCategoryFilter === 'sweets') matchesCat = spot.category === 'sweets';
-        else if (selectedCategoryFilter === 'attractions') matchesCat = spot.category === 'attractions' || spot.category === 'viewpoint' || spot.category === 'parks';
-        else if (selectedCategoryFilter === 'pharmacies') matchesCat = spot.category === 'pharmacies' || spot.category === 'services';
+        else if (selectedCategoryFilter === 'parks') matchesCat = spot.category === 'parks';
+        else if (selectedCategoryFilter === 'nature') matchesCat = spot.category === 'nature';
+        else if (selectedCategoryFilter === 'viewpoint') matchesCat = spot.category === 'viewpoint';
+        else if (selectedCategoryFilter === 'culture') matchesCat = spot.category === 'culture';
+        else if (selectedCategoryFilter === 'attractions') matchesCat = spot.category === 'attractions';
+        else if (selectedCategoryFilter === 'pharmacies' || selectedCategoryFilter === 'services') {
+          matchesCat = spot.category === 'pharmacies' || spot.category === 'services';
+        }
         if (!matchesCat) return false;
       }
 
-      // Search query filter (covers spot name, description, category label, address)
+      // Search query filter (covers spot name, popular name, summary, description, category label, neighborhood, address)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const matchesName = (spot.name || '').toLowerCase().includes(q);
+        const matchesPopular = (spot.popularName || '').toLowerCase().includes(q);
+        const matchesSummary = (spot.shortSummary || '').toLowerCase().includes(q);
         const matchesDesc = (spot.description || '').toLowerCase().includes(q);
         const matchesCatLabel = (spot.categoryLabel || '').toLowerCase().includes(q);
+        const matchesNeighborhood = (spot.neighborhood || '').toLowerCase().includes(q);
         const matchesAddress = (spot.address || '').toLowerCase().includes(q);
-        return matchesName || matchesDesc || matchesCatLabel || matchesAddress;
+        return (
+          matchesName ||
+          matchesPopular ||
+          matchesSummary ||
+          matchesDesc ||
+          matchesCatLabel ||
+          matchesNeighborhood ||
+          matchesAddress
+        );
       }
 
       return true;
@@ -5485,23 +5535,30 @@ export default function App() {
                     }}
                     className="w-full flex items-center gap-3 p-2.5 rounded-2xl hover:bg-zinc-900/5 dark:hover:bg-white/5 active:scale-[0.98] transition-all text-left cursor-pointer group"
                   >
-                    <img
-                      src={getSpotImage(spot)}
-                      alt={spot.name}
-                      className="w-12 h-12 rounded-xl object-cover shrink-0 border border-black/5 dark:border-white/10 shadow-xs group-hover:scale-105 transition-transform"
-                      referrerPolicy="no-referrer"
-                      loading="lazy"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = getSpotFallbackImage(spot.name, spot.category);
-                      }}
-                    />
+                    {getSpotImage(spot) ? (
+                      <img
+                        src={getSpotImage(spot)}
+                        alt={spot.name}
+                        className="w-12 h-12 rounded-xl object-cover shrink-0 border border-black/5 dark:border-white/10 shadow-xs group-hover:scale-105 transition-transform"
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 border border-black/5 dark:border-white/10">
+                        <SpotPhotoPlaceholder
+                          variant="compact"
+                          dark={theme === 'dark'}
+                          className="w-full h-full"
+                        />
+                      </div>
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-1.5 mb-0.5 min-w-0">
                         <span className="text-[13.5px] font-bold text-zinc-900 dark:text-white truncate">
                           {spot.name}
                         </span>
                         <VerifiedBadge className="w-3.5 h-3.5 shrink-0" />
-                        {spot.rating && (
+                        {typeof spot.rating === 'number' && spot.rating > 0 && (
                           <div className="flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-black shrink-0 ml-auto">
                             <Star className="w-2.5 h-2.5 fill-current" />
                             <span>{spot.rating.toFixed(1)}</span>

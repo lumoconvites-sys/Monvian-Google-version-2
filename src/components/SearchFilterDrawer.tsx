@@ -17,8 +17,9 @@ import {
   Mic,
 } from 'lucide-react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
-import { getSpotImage, getSpotFallbackImage } from '../utils/spotImages';
+import { getSpotImage } from '../utils/spotImages';
 import { VerifiedBadge } from './ui/VerifiedBadge';
+import { SpotPhotoPlaceholder } from './ui/SpotPhotoPlaceholder';
 import { AppleBackButton } from './ui/AppleBackButton';
 import { useIOSBackEntry } from '../services/iosNavigationManager';
 import {
@@ -40,8 +41,6 @@ interface SearchFilterDrawerProps {
 interface CategoryConfig {
   id: string;
   name: string;
-  countLabel: string;
-  countNumber: number;
   icon?: React.ComponentType<{ className?: string }>;
   image?: string;
   matchCategories: SpotCategory[];
@@ -52,8 +51,6 @@ const SEARCH_CATEGORIES: CategoryConfig[] = [
   {
     id: 'hoteis',
     name: 'Hotéis',
-    countLabel: '30 opções disponíveis',
-    countNumber: 30,
     image: '/hotel.png',
     matchCategories: ['hotels'],
     keywords: ['hotel', 'pousada', 'chalé', 'hospedagem', 'resort', 'quarto'],
@@ -61,17 +58,13 @@ const SEARCH_CATEGORIES: CategoryConfig[] = [
   {
     id: 'restaurantes',
     name: 'Restaurantes',
-    countLabel: '20 opções disponíveis',
-    countNumber: 20,
     image: '/restaurante.png',
     matchCategories: ['gastronomy', 'restaurants'],
-    keywords: ['restaurante', 'fondue', 'cervejaria', 'carne', 'almoço', 'jantar', 'bistrô', 'truta', 'baden'],
+    keywords: ['restaurante', 'fondue', 'cervejaria', 'carne', 'almoço', 'jantar', 'bistrô', 'truta'],
   },
   {
     id: 'cafes',
     name: 'Cafés',
-    countLabel: '15 opções disponíveis',
-    countNumber: 15,
     image: '/cafe.png',
     matchCategories: ['cafes'],
     keywords: ['café', 'coffee', 'bistrô', 'chá', 'croissant', 'padaria'],
@@ -79,26 +72,20 @@ const SEARCH_CATEGORIES: CategoryConfig[] = [
   {
     id: 'doces',
     name: 'Doces',
-    countLabel: '12 opções disponíveis',
-    countNumber: 12,
     image: '/doce.png',
     matchCategories: ['sweets'],
-    keywords: ['doce', 'chocolate', 'araucária', 'trufa', 'bombom', 'sobremesa', 'waffle'],
+    keywords: ['doce', 'chocolate', 'trufa', 'bombom', 'sobremesa', 'waffle'],
   },
   {
     id: 'atracoes',
     name: 'Atrações',
-    countLabel: '20 opções disponíveis',
-    countNumber: 20,
     image: '/atracoes.png',
     matchCategories: ['attractions', 'viewpoint', 'parks', 'nature', 'culture'],
-    keywords: ['parque', 'mirante', 'teleférico', 'amantikir', 'itapeva', 'bosque', 'passeio', 'trilha', 'palácio'],
+    keywords: ['parque', 'mirante', 'teleférico', 'bosque', 'passeio', 'trilha', 'palácio', 'museu'],
   },
   {
     id: 'farmacias',
     name: 'Farmácias',
-    countLabel: '10 opções disponíveis',
-    countNumber: 10,
     image: '/medicacao.png',
     matchCategories: ['pharmacies', 'services'],
     keywords: ['farmácia', 'drogaria', 'remédio', 'medicamento', 'saúde', '24h'],
@@ -214,10 +201,28 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
   const indexedSpots = useMemo(() => {
     return spots.map((spot) => ({
       spot,
-      catSearch: `${spot.name} ${spot.description} ${spot.categoryLabel}`.toLowerCase(),
-      fullSearch: `${spot.name} ${spot.description} ${spot.categoryLabel} ${spot.tagLabel} ${spot.address}`.toLowerCase(),
+      catSearch: `${spot.name} ${spot.popularName || ''} ${spot.description || ''} ${spot.shortSummary || ''} ${spot.categoryLabel || ''}`.toLowerCase(),
+      fullSearch: `${spot.name} ${spot.popularName || ''} ${spot.neighborhood || ''} ${spot.description || ''} ${spot.shortSummary || ''} ${spot.categoryLabel || ''} ${spot.tagLabel || ''} ${spot.address || ''}`.toLowerCase(),
     }));
   }, [spots]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const cat of SEARCH_CATEGORIES) {
+      let count = 0;
+      for (let i = 0; i < indexedSpots.length; i++) {
+        const item = indexedSpots[i];
+        if (
+          cat.matchCategories.includes(item.spot.category as SpotCategory) ||
+          cat.keywords.some((kw) => item.catSearch.includes(kw))
+        ) {
+          count += 1;
+        }
+      }
+      counts[cat.id] = count;
+    }
+    return counts;
+  }, [indexedSpots]);
 
   // Calculate spots matching either search query or active category
   const filteredSpots = useMemo(() => {
@@ -228,7 +233,7 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
       const item = indexedSpots[i];
       if (selectedCategory) {
         const matchesCat =
-          selectedCategory.matchCategories.includes(item.spot.category) ||
+          selectedCategory.matchCategories.includes(item.spot.category as SpotCategory) ||
           selectedCategory.keywords.some((kw) => item.catSearch.includes(kw));
         if (!matchesCat) continue;
       }
@@ -481,7 +486,12 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
                       <p className={`text-xs font-medium mt-0.5 leading-snug ${
                         isDark ? 'text-zinc-400' : 'text-zinc-500'
                       }`}>
-                        {cat.countLabel}
+                        {(() => {
+                          const count = categoryCounts[cat.id] ?? 0;
+                          if (count === 0) return 'Nenhum local cadastrado';
+                          if (count === 1) return '1 opção disponível';
+                          return `${count} opções disponíveis`;
+                        })()}
                       </p>
                     </div>
                   </div>
@@ -514,13 +524,22 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
                   isDark ? 'text-zinc-600' : 'text-zinc-400'
                 }`} />
                 <p className={`font-bold ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-                  Nenhum local encontrado em Campos do Jordão.
+                  {spots.length === 0
+                    ? 'Nenhuma atração publicada ainda em Campos do Jordão.'
+                    : 'Nenhum local encontrado em Campos do Jordão.'}
                 </p>
-                <p className="text-xs text-zinc-500 mt-1">Toque na seta para voltar às categorias.</p>
+                <p className="text-xs text-zinc-500 mt-1">
+                  {spots.length === 0
+                    ? 'O catálogo oficial está em preparação e receberá atrações reais em breve.'
+                    : 'Toque na seta para voltar às categorias.'}
+                </p>
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredSpots.map((spot, idx) => (
+                {filteredSpots.map((spot, idx) => {
+                  const spotImg = getSpotImage(spot);
+                  const hasRating = typeof spot.rating === 'number' && spot.rating > 0;
+                  return (
                   <motion.div
                     key={spot.id}
                     id={`spot-result-${spot.id}`}
@@ -553,28 +572,33 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
                       <div className={`w-[68px] h-[68px] sm:w-[72px] sm:h-[72px] rounded-[20px] overflow-hidden shrink-0 border ${
                         isDark ? 'bg-zinc-900 border-white/10' : 'bg-zinc-200 border-black/5'
                       }`}>
-                        <motion.img
-                          initial={shouldAnimateEntrance ? { opacity: 0, scale: 0.88, y: 8 } : false}
-                          animate={{ opacity: 1, scale: 1, y: 0 }}
-                          transition={
-                            shouldAnimateEntrance
-                              ? {
-                                  type: 'spring',
-                                  stiffness: 380,
-                                  damping: 22,
-                                  delay: Math.min(idx * 0.035, 0.35),
-                                }
-                              : { duration: 0 }
-                          }
-                          src={getSpotImage(spot)}
-                          alt={spot.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = getSpotFallbackImage(spot.name, spot.category);
-                          }}
-                        />
+                        {spotImg ? (
+                          <motion.img
+                            initial={shouldAnimateEntrance ? { opacity: 0, scale: 0.88, y: 8 } : false}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            transition={
+                              shouldAnimateEntrance
+                                ? {
+                                    type: 'spring',
+                                    stiffness: 380,
+                                    damping: 22,
+                                    delay: Math.min(idx * 0.035, 0.35),
+                                  }
+                                : { duration: 0 }
+                            }
+                            src={spotImg}
+                            alt={spot.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            referrerPolicy="no-referrer"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <SpotPhotoPlaceholder
+                            variant="thumb"
+                            dark={isDark}
+                            className="w-full h-full"
+                          />
+                        )}
                       </div>
 
                       {/* Informações: Título, Categoria e Linha com Estrela Dourada + Cidade */}
@@ -595,17 +619,22 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
                         <div className={`flex items-center gap-2 text-[12.5px] mt-1.5 ${
                           isDark ? 'text-zinc-400' : 'text-zinc-500'
                         }`}>
-                          <span className="flex items-center gap-1 text-amber-500 dark:text-amber-400 font-bold">
-                            <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 dark:fill-amber-400 dark:text-amber-400" />
-                            {spot.rating || 4.8}
-                          </span>
-                          <span>•</span>
+                          {hasRating && (
+                            <>
+                              <span className="flex items-center gap-1 text-amber-500 dark:text-amber-400 font-bold">
+                                <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 dark:fill-amber-400 dark:text-amber-400" />
+                                {spot.rating!.toFixed(1)}
+                              </span>
+                              <span>•</span>
+                            </>
+                          )}
                           <span className="truncate">{spot.address ? spot.address.split(',')[0] : 'Campos do Jordão'}</span>
                         </div>
                       </div>
                     </div>
                   </motion.div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

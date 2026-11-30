@@ -233,30 +233,52 @@ export interface FirestoreSession {
 export interface FirestoreSpot {
   id: string;
   name: string;
+  popular_name?: string | null;
   short_name?: string;
   tag_label?: string;
   category: string;
   category_label?: string;
   lat: number;
   lng: number;
-  image: string;
+  image?: string | null;
   gallery?: string;
-  description?: string;
-  tourist_tip?: string;
-  rating?: number;
+  gallery_metadata?: string;
+  image_source?: string | null;
+  image_rights?: string | null;
+  description?: string | null;
+  short_summary?: string | null;
+  history_context?: string | null;
+  tourist_tip?: string | null;
+  visitor_recommendations?: string | null;
+  important_notes?: string | null;
+  rating?: number | null;
   review_count?: number;
-  hours?: string;
-  address?: string;
-  price_range?: string;
-  popular_times?: string;
+  hours?: string | null;
+  opening_days?: string | null;
+  address?: string | null;
+  neighborhood?: string | null;
+  entry_fee?: string | null;
+  free_entry_info?: string | null;
+  parking_info?: string | null;
+  average_visit_duration?: string | null;
+  price_range?: string | null;
+  price?: string | null;
+  popular_times?: string | null;
   visitors_today?: number;
   badge?: string;
   highlighted?: number;
   is_active?: number;
   is_verified?: number;
-  website?: string;
-  phone?: string;
-  maps_url?: string;
+  website?: string | null;
+  phone?: string | null;
+  instagram?: string | null;
+  accessibility_info?: string | null;
+  visitation_status?: string | null;
+  info_source?: string | null;
+  last_verified_at?: string | null;
+  publish_status?: 'draft' | 'published';
+  catalog_version?: number;
+  maps_url?: string | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -990,6 +1012,7 @@ export async function persistSpotToFirestore(spot: FirestoreSpot | any): Promise
         {
           ...spot,
           id: String(spot.id),
+          catalog_version: Number(spot.catalog_version ?? spot.catalogVersion ?? 2),
           updated_at: new Date().toISOString(),
         },
         { merge: true }
@@ -1018,12 +1041,17 @@ export async function deleteSpotFromFirestore(spotId: string): Promise<void> {
   }
 }
 
-export async function fetchCloudSpots(): Promise<any[]> {
-  // Cloud Firestore is the primary source of truth
+export async function fetchCloudSpots(options?: { includeDrafts?: boolean }): Promise<any[]> {
   try {
-    const spotsSnap = await withTimeout(getDocs(collection(firestore, 'spots')), 3500, null as any);
+    const includeDrafts = Boolean(options?.includeDrafts);
+    const spotsTarget = includeDrafts
+      ? collection(firestore, 'spots')
+      : query(collection(firestore, 'spots'), where('publish_status', '==', 'published'));
+    const spotsSnap = await withTimeout(getDocs(spotsTarget), 3500, null as any);
     if (spotsSnap && !spotsSnap.empty) {
-      return spotsSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+      return spotsSnap.docs
+        .map((d: any) => ({ id: d.id, ...d.data() }))
+        .filter((d: any) => Number(d.catalog_version ?? d.catalogVersion ?? 0) >= 2);
     }
   } catch (err: any) {
     if (err?.code === 'permission-denied') {
@@ -1033,11 +1061,42 @@ export async function fetchCloudSpots(): Promise<any[]> {
   return [];
 }
 
-export function subscribeToSpotsInFirestore(onUpdate: () => void): () => void {
+/**
+ * Physically deletes legacy pre-cleanup documents (catalog_version < 2) from Cloud Firestore
+ * when an authenticated admin opens the Spots Admin Panel.
+ */
+export async function purgeLegacyFirestoreSpots(): Promise<number> {
+  if (!auth.currentUser) return 0;
+  try {
+    const snap = await withTimeout(getDocs(collection(firestore, 'spots')), 5000, null as any);
+    if (!snap || snap.empty) return 0;
+    let deleted = 0;
+    for (const d of snap.docs) {
+      const data = d.data() as any;
+      if (Number(data?.catalog_version ?? 0) < 2) {
+        try {
+          await deleteDoc(doc(firestore, 'spots', d.id));
+          deleted++;
+        } catch {}
+      }
+    }
+    return deleted;
+  } catch {
+    return 0;
+  }
+}
+
+export function subscribeToSpotsInFirestore(
+  onUpdate: () => void,
+  options?: { includeDrafts?: boolean }
+): () => void {
   try {
     let initialized = false;
+    const target = options?.includeDrafts
+      ? collection(firestore, 'spots')
+      : query(collection(firestore, 'spots'), where('publish_status', '==', 'published'));
     return onSnapshot(
-      collection(firestore, 'spots'),
+      target,
       () => {
         if (!initialized) {
           initialized = true;
@@ -1366,136 +1425,141 @@ export async function syncDatabaseWithFirestore(sqliteDb: any): Promise<void> {
       try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN maps_url TEXT;`); } catch (e) {}
       try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN is_active INTEGER DEFAULT 1;`); } catch (e) {}
 
-      const spotsSnap = await withTimeout(getDocs(collection(firestore, 'spots')), 7000, null as any);
-      
-      const upsertSpot = sqliteDb.prepare(`
-        INSERT INTO spots (
-          id, name, short_name, tag_label, category, category_label,
-          lat, lng, image, gallery, description, tourist_tip,
-          rating, review_count, hours, address, price_range,
-          popular_times, visitors_today, badge, highlighted, is_active, is_verified,
-          website, phone, maps_url, created_at, updated_at
-        ) VALUES (
-          ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?
-        )
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          short_name = excluded.short_name,
-          tag_label = excluded.tag_label,
-          category = excluded.category,
-          category_label = excluded.category_label,
-          lat = excluded.lat,
-          lng = excluded.lng,
-          image = excluded.image,
-          gallery = excluded.gallery,
-          description = excluded.description,
-          tourist_tip = excluded.tourist_tip,
-          rating = excluded.rating,
-          review_count = excluded.review_count,
-          hours = excluded.hours,
-          address = excluded.address,
-          price_range = excluded.price_range,
-          popular_times = excluded.popular_times,
-          visitors_today = excluded.visitors_today,
-          badge = excluded.badge,
-          highlighted = excluded.highlighted,
-          is_active = excluded.is_active,
-          is_verified = excluded.is_verified,
-          website = excluded.website,
-          phone = excluded.phone,
-          maps_url = excluded.maps_url,
-          updated_at = excluded.updated_at
-      `);
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN short_summary TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN opening_days TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN entry_fee TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN instagram TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN accessibility_info TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN visitation_status TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN info_source TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN last_verified_at TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN publish_status TEXT DEFAULT 'draft';`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN image_source TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN image_rights TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN gallery_metadata TEXT;`); } catch (e) {}
+      try { sqliteDb.exec(`ALTER TABLE spots ADD COLUMN catalog_version INTEGER DEFAULT 2;`); } catch (e) {}
+
+      // Only restore published v2 catalog spots from Firestore (never resurrect legacy pre-cleanup docs)
+      const spotsSnap = await withTimeout(
+        getDocs(query(collection(firestore, 'spots'), where('publish_status', '==', 'published'))),
+        7000,
+        null as any
+      );
 
       if (spotsSnap && !spotsSnap.empty) {
-        console.log(`[FirestoreSync] Restoring ${spotsSnap.size} spots from Cloud Firestore...`);
-        const validSpotIds = new Set<string>();
+        const upsertSpot = sqliteDb.prepare(`
+          INSERT INTO spots (
+            id, name, short_name, tag_label, category, category_label,
+            lat, lng, image, gallery, gallery_metadata, image_source, image_rights,
+            description, short_summary, tourist_tip, rating, review_count,
+            hours, opening_days, address, entry_fee, price_range, price,
+            website, phone, instagram, accessibility_info, visitation_status,
+            info_source, last_verified_at, publish_status, catalog_version,
+            badge, highlighted, is_active, is_verified, maps_url, created_at, updated_at
+          ) VALUES (
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?,
+            ?, ?, ?, ?, ?,
+            ?, ?, ?, ?,
+            ?, ?, ?, ?, ?, ?, ?
+          )
+          ON CONFLICT(id) DO UPDATE SET
+            name = excluded.name,
+            short_name = excluded.short_name,
+            tag_label = excluded.tag_label,
+            category = excluded.category,
+            category_label = excluded.category_label,
+            lat = excluded.lat,
+            lng = excluded.lng,
+            image = excluded.image,
+            gallery = excluded.gallery,
+            gallery_metadata = excluded.gallery_metadata,
+            image_source = excluded.image_source,
+            image_rights = excluded.image_rights,
+            description = excluded.description,
+            short_summary = excluded.short_summary,
+            tourist_tip = excluded.tourist_tip,
+            rating = excluded.rating,
+            review_count = excluded.review_count,
+            hours = excluded.hours,
+            opening_days = excluded.opening_days,
+            address = excluded.address,
+            entry_fee = excluded.entry_fee,
+            price_range = excluded.price_range,
+            price = excluded.price,
+            website = excluded.website,
+            phone = excluded.phone,
+            instagram = excluded.instagram,
+            accessibility_info = excluded.accessibility_info,
+            visitation_status = excluded.visitation_status,
+            info_source = excluded.info_source,
+            last_verified_at = excluded.last_verified_at,
+            publish_status = excluded.publish_status,
+            catalog_version = excluded.catalog_version,
+            badge = excluded.badge,
+            highlighted = excluded.highlighted,
+            is_active = excluded.is_active,
+            is_verified = excluded.is_verified,
+            maps_url = excluded.maps_url,
+            updated_at = excluded.updated_at
+        `);
 
         spotsSnap.forEach((docSnap: any) => {
           const s = docSnap.data() as FirestoreSpot;
-          if (s && s.id && s.name && !isNaN(Number(s.lat)) && !isNaN(Number(s.lng))) {
-            validSpotIds.add(s.id);
+          if (
+            s &&
+            s.id &&
+            s.name &&
+            Number(s.catalog_version ?? 0) >= 2 &&
+            !isNaN(Number(s.lat)) &&
+            !isNaN(Number(s.lng))
+          ) {
             upsertSpot.run(
               toSqliteParam(s.id),
               toSqliteParam(s.name),
               toSqliteParam(s.short_name || s.name),
               toSqliteParam(s.tag_label || s.name),
-              toSqliteParam(s.category || 'culture'),
+              toSqliteParam(s.category || 'attractions'),
               toSqliteParam(s.category_label || s.category),
               Number(s.lat),
               Number(s.lng),
-              toSqliteParam(s.image || ''),
+              toSqliteParam(s.image ?? null),
               toSqliteParam(typeof s.gallery === 'string' ? s.gallery : JSON.stringify(s.gallery || [])),
-              toSqliteParam(s.description || ''),
-              toSqliteParam(s.tourist_tip || ''),
-              Number(s.rating || 4.5),
+              toSqliteParam(typeof s.gallery_metadata === 'string' ? s.gallery_metadata : JSON.stringify(s.gallery_metadata || [])),
+              toSqliteParam(s.image_source ?? null),
+              toSqliteParam(s.image_rights ?? null),
+              toSqliteParam(s.description ?? null),
+              toSqliteParam(s.short_summary ?? null),
+              toSqliteParam(s.tourist_tip ?? null),
+              s.rating !== null && s.rating !== undefined ? Number(s.rating) : null,
               Number(s.review_count || 0),
-              toSqliteParam(s.hours || ''),
-              toSqliteParam(s.address || ''),
-              toSqliteParam(s.price_range || '$$'),
-              toSqliteParam(typeof s.popular_times === 'object' ? JSON.stringify(s.popular_times) : (s.popular_times || '')),
-              Number(s.visitors_today || 0),
+              toSqliteParam(s.hours ?? null),
+              toSqliteParam(s.opening_days ?? null),
+              toSqliteParam(s.address ?? null),
+              toSqliteParam(s.entry_fee ?? s.price ?? null),
+              toSqliteParam(s.price_range ?? null),
+              toSqliteParam(s.entry_fee ?? s.price ?? null),
+              toSqliteParam(s.website ?? null),
+              toSqliteParam(s.phone ?? null),
+              toSqliteParam(s.instagram ?? null),
+              toSqliteParam(s.accessibility_info ?? null),
+              toSqliteParam(s.visitation_status ?? null),
+              toSqliteParam(s.info_source ?? null),
+              toSqliteParam(s.last_verified_at ?? null),
+              toSqliteParam(s.publish_status || 'draft'),
+              Number(s.catalog_version ?? 2),
               toSqliteParam(s.badge || ''),
               Number(s.highlighted || 0),
               Number(s.is_active !== undefined ? (s.is_active ? 1 : 0) : 1),
               Number(s.is_verified !== undefined ? (s.is_verified ? 1 : 0) : 1),
-              toSqliteParam(s.website || ''),
-              toSqliteParam(s.phone || ''),
-              toSqliteParam(s.maps_url || ''),
+              toSqliteParam(s.maps_url ?? null),
               toSqliteParam(s.created_at || new Date().toISOString()),
               toSqliteParam(s.updated_at || new Date().toISOString())
             );
           }
         });
-
-        // Delete any local SQLite spots that were deleted by the admin or stale seed pins
-        const localSpots = sqliteDb.prepare('SELECT id FROM spots').all() as { id: string }[];
-        for (const local of localSpots) {
-          if (!validSpotIds.has(local.id)) {
-            sqliteDb.prepare('DELETE FROM spots WHERE id = ?').run(local.id);
-          }
-        }
-      } else {
-        // If Firestore had no spots yet, seed from SQLite and store permanently in Cloud Firestore
-        const localSpots = sqliteDb.prepare('SELECT * FROM spots').all();
-        for (const spot of localSpots) {
-          if (spot.id) {
-            await persistSpotToFirestore({
-              id: spot.id,
-              name: spot.name,
-              short_name: spot.short_name,
-              tag_label: spot.tag_label,
-              category: spot.category,
-              category_label: spot.category_label,
-              lat: Number(spot.lat),
-              lng: Number(spot.lng),
-              image: spot.image,
-              gallery: spot.gallery,
-              description: spot.description,
-              tourist_tip: spot.tourist_tip,
-              rating: Number(spot.rating || 4.5),
-              review_count: Number(spot.review_count || 0),
-              hours: spot.hours,
-              address: spot.address,
-              price_range: spot.price_range,
-              popular_times: spot.popular_times,
-              visitors_today: Number(spot.visitors_today || 0),
-              badge: spot.badge,
-              highlighted: Number(spot.highlighted || 0),
-              is_active: Number(spot.is_active !== undefined ? spot.is_active : 1),
-              is_verified: Number(spot.is_verified !== undefined ? spot.is_verified : 1),
-              website: spot.website,
-              phone: spot.phone,
-              maps_url: spot.maps_url,
-              created_at: spot.created_at,
-              updated_at: spot.updated_at
-            });
-          }
-        }
       }
     } catch (e) {
       console.warn('[FirestoreSync] Spots sync notice:', e);

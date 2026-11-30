@@ -1,7 +1,7 @@
 // Monvian PWA Service Worker - Offline Caching Engine for Spots & Assets
-const STATIC_CACHE = 'monvian-static-v12';
-const API_CACHE = 'monvian-api-v10';
-const IMAGES_CACHE = 'monvian-images-v10';
+const STATIC_CACHE = 'monvian-static-v13';
+const API_CACHE = 'monvian-api-v11';
+const IMAGES_CACHE = 'monvian-images-v11';
 const MAX_IMAGE_CACHE_ENTRIES = 120;
 
 const PRECACHE_ASSETS = [

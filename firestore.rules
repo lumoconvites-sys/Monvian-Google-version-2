@@ -66,7 +66,8 @@ service cloud.firestore {
     function isValidSpotData(data) {
       return data.id is string && data.id.size() > 0 && data.id.size() <= 160 &&
         data.name is string && data.name.size() > 0 && data.name.size() <= 240 &&
-        (!('image' in data) || data.image == null || isNonBase64Url(data.image));
+        (!('image' in data) || data.image == null || data.image == '' || isNonBase64Url(data.image)) &&
+        (!('publish_status' in data) || data.publish_status in ['draft', 'published']);
     }
 
     function isValidMapVisualIconData(data) {
@@ -111,7 +112,7 @@ service cloud.firestore {
     // 1. PUBLIC CATALOG COLLECTIONS (Public Read, Admin-Only Write)
     // ---------------------------------------------------------------
     match /spots/{spotId} {
-      allow read: if true;
+      allow read: if isAdmin() || resource.data.publish_status == 'published';
       allow create, update: if isValidId(spotId) && isAdmin() && isValidSpotData(request.resource.data);
       allow delete: if isValidId(spotId) && isAdmin();
     }

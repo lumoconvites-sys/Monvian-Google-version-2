@@ -4,14 +4,37 @@ import {
   MapPin,
   Upload,
   CheckCircle2,
-  Sparkles,
   Loader2,
+  Star,
+  Trash2,
+  RefreshCw,
+  Globe,
+  Phone,
+  Instagram,
+  Clock,
+  Calendar,
+  Ticket,
+  Accessibility,
+  FileText,
+  BookOpen,
+  ShieldAlert,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { AdminMapPicker } from './AdminMapPicker';
-import { persistSpotToFirestore } from '../../services/firestoreSync';
-import { uploadMediaToCloudinary } from '../../services/mediaUpload';
+import { SpotPhotoPlaceholder } from '../ui/SpotPhotoPlaceholder';
+import { uploadMediaToCloudinary, deleteUploadedMedia } from '../../services/mediaUpload';
 import { saveSpotToSupabase } from '../../services/supabaseSpots';
-import { CAMPOS_SPOTS } from '../../data/spots';
+import {
+  STANDARD_SPOT_CATEGORIES,
+  VISITATION_STATUS_OPTIONS,
+  getCategoryLabel,
+  normalizeGalleryList,
+  normalizeGalleryMetadata,
+  removePhotoFromSpot,
+  setMainPhoto,
+  validateCoordinates,
+} from '../../utils/spotSchema';
+import type { SpotGalleryItem, SpotPublishStatus, SpotVisitationStatus } from '../../types';
 
 export interface AdminSpotModalProps {
   isOpen: boolean;
@@ -20,15 +43,83 @@ export interface AdminSpotModalProps {
   onSaveSuccess?: (savedSpot: any) => void;
 }
 
-const CATEGORIES = [
-  { id: 'attractions', label: 'Atrações & Parques' },
-  { id: 'gastronomy', label: 'Restaurantes & Gastronomia' },
-  { id: 'hotels', label: 'Hotéis & Pousadas' },
-  { id: 'cafes', label: 'Cafés & Bistrôs' },
-  { id: 'sweets', label: 'Chocolates & Doces' },
-  { id: 'viewpoint', label: 'Mirantes & Natureza' },
-  { id: 'pharmacies', label: 'Farmácias & Serviços' },
-];
+interface SpotFormState {
+  id: string;
+  name: string;
+  popular_name: string;
+  short_name: string;
+  category: string;
+  category_label: string;
+  short_summary: string;
+  description: string;
+  history_context: string;
+  address: string;
+  neighborhood: string;
+  lat: string;
+  lng: string;
+  maps_url: string;
+  image: string | null;
+  gallery: string[];
+  gallery_metadata: SpotGalleryItem[];
+  hours: string;
+  opening_days: string;
+  entry_fee: string;
+  free_entry_info: string;
+  parking_info: string;
+  average_visit_duration: string;
+  website: string;
+  phone: string;
+  instagram: string;
+  tourist_tip: string;
+  accessibility_info: string;
+  visitor_recommendations: string;
+  important_notes: string;
+  visitation_status: SpotVisitationStatus | '';
+  info_source: string;
+  last_verified_at: string;
+  publish_status: SpotPublishStatus;
+  is_active: number;
+  updated_at: string | null;
+}
+
+const createInitialFormState = (): SpotFormState => ({
+  id: '',
+  name: '',
+  popular_name: '',
+  short_name: '',
+  category: 'attractions',
+  category_label: getCategoryLabel('attractions'),
+  short_summary: '',
+  description: '',
+  history_context: '',
+  address: '',
+  neighborhood: '',
+  lat: '',
+  lng: '',
+  maps_url: '',
+  image: null,
+  gallery: [],
+  gallery_metadata: [],
+  hours: '',
+  opening_days: '',
+  entry_fee: '',
+  free_entry_info: '',
+  parking_info: '',
+  average_visit_duration: '',
+  website: '',
+  phone: '',
+  instagram: '',
+  tourist_tip: '',
+  accessibility_info: '',
+  visitor_recommendations: '',
+  important_notes: '',
+  visitation_status: '',
+  info_source: '',
+  last_verified_at: '',
+  publish_status: 'draft',
+  is_active: 1,
+  updated_at: null,
+});
 
 export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
   isOpen,
@@ -36,727 +127,1022 @@ export const AdminSpotModal: React.FC<AdminSpotModalProps> = ({
   spotToEdit,
   onSaveSuccess,
 }) => {
-  const [formData, setFormData] = useState({
-    id: '',
-    name: '',
-    short_name: '',
-    tag_label: '',
-    category: 'attractions',
-    category_label: 'Atrações & Parques',
-    lat: -22.7192,
-    lng: -45.5673,
-    image: '',
-    gallery: [] as string[],
-    description: '',
-    tourist_tip: '',
-    rating: 4.8,
-    review_count: 120,
-    hours: '09:00 às 18:00',
-    address: 'Campos do Jordão, SP',
-    price_range: '$$',
-    price: 'Entrada Franca',
-    maps_url: '',
-    is_active: 1,
-  });
-
-  const [newGalleryUrl, setNewGalleryUrl] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [formData, setFormData] = useState<SpotFormState>(createInitialFormState);
+  const [savingMode, setSavingMode] = useState<SpotPublishStatus | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [replacingUrl, setReplacingUrl] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [isMapPickerOpen, setIsMapPickerOpen] = useState(false);
-  const [isMagicLoading, setIsMagicLoading] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleMagicPencilFill = async () => {
-    if (spotToEdit) return;
-    const q = formData.name.trim();
-    if (!q) {
-      setErrorMsg('Digite primeiro o nome do local para o Lápis Mágico pesquisar.');
-      return;
-    }
-    setIsMagicLoading(true);
-    setErrorMsg('');
-
-    try {
-      await new Promise((r) => setTimeout(r, 600));
-
-      const normalizedQuery = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-
-      const matched = CAMPOS_SPOTS.find((s) => {
-        const sName = s.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        const sShort = (s.shortName || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        return sName.includes(normalizedQuery) || normalizedQuery.includes(sName) || sShort.includes(normalizedQuery);
-      });
-
-      if (matched) {
-        setFormData((prev) => ({
-          ...prev,
-          name: matched.name,
-          short_name: prev.short_name.trim() ? prev.short_name : matched.shortName || matched.name,
-          tag_label: prev.tag_label.trim() ? prev.tag_label : matched.tagLabel || matched.name,
-          category: matched.category || prev.category,
-          category_label: matched.categoryLabel || prev.category_label,
-          lat: matched.lat || prev.lat,
-          lng: matched.lng || prev.lng,
-          description: prev.description.trim() ? prev.description : matched.description || prev.description,
-          tourist_tip: prev.tourist_tip.trim() ? prev.tourist_tip : matched.touristTip || prev.tourist_tip,
-          rating: matched.rating || prev.rating,
-          review_count: matched.reviewCount || prev.review_count,
-          hours: matched.hours || prev.hours,
-          address: matched.address || prev.address,
-          price_range: matched.priceRange || prev.price_range,
-        }));
-      } else {
-        const lowerQ = normalizedQuery;
-        let cat = 'attractions';
-        let catLabel = 'Atrações & Parques';
-        if (lowerQ.includes('hotel') || lowerQ.includes('pousada') || lowerQ.includes('resort')) {
-          cat = 'hotels';
-          catLabel = 'Hotéis & Pousadas';
-        } else if (lowerQ.includes('restaurante') || lowerQ.includes('bistro') || lowerQ.includes('fondue') || lowerQ.includes('choperia') || lowerQ.includes('pizza') || lowerQ.includes('massa')) {
-          cat = 'gastronomy';
-          catLabel = 'Restaurantes & Gastronomia';
-        } else if (lowerQ.includes('cafe') || lowerQ.includes('padaria') || lowerQ.includes('confeitaria') || lowerQ.includes('cha')) {
-          cat = 'cafes';
-          catLabel = 'Cafés & Bistrôs';
-        } else if (lowerQ.includes('chocolate') || lowerQ.includes('doce') || lowerQ.includes('cacau')) {
-          cat = 'sweets';
-          catLabel = 'Chocolates & Doces';
-        } else if (lowerQ.includes('mirante') || lowerQ.includes('pico') || lowerQ.includes('parque') || lowerQ.includes('trilha') || lowerQ.includes('bosque')) {
-          cat = 'viewpoint';
-          catLabel = 'Mirantes & Natureza';
-        } else if (lowerQ.includes('farmacia') || lowerQ.includes('drogaria') || lowerQ.includes('hospital') || lowerQ.includes('posto')) {
-          cat = 'pharmacies';
-          catLabel = 'Farmácias & Serviços';
-        }
-
-        const generatedDesc = `Localizado em Campos do Jordão, ${q} é um estabelecimento de referência que une sofisticação, conforto e atendimento acolhedor. Perfeito para visitantes que buscam momentos memoráveis na Serra da Mantiqueira, oferecendo excelente infraestrutura e charme alpino.`;
-        const generatedTip = `Dica do Guia Monvian: Recomenda-se verificar horários de pico nos finais de semana e desfrutar da atmosfera única da serra com tranquilidade.`;
-
-        setFormData((prev) => ({
-          ...prev,
-          short_name: prev.short_name.trim() ? prev.short_name : q.split(' ')[0] || q,
-          tag_label: prev.tag_label.trim() ? prev.tag_label : q,
-          category: cat,
-          category_label: catLabel,
-          lat: prev.lat === -22.7192 ? -22.7350 + (Math.random() - 0.5) * 0.02 : prev.lat,
-          lng: prev.lng === -45.5673 ? -45.5850 + (Math.random() - 0.5) * 0.02 : prev.lng,
-          description: prev.description.trim() ? prev.description : generatedDesc,
-          tourist_tip: prev.tourist_tip.trim() ? prev.tourist_tip : generatedTip,
-          rating: 4.8,
-          review_count: 150,
-          hours: 'Diariamente das 09h00 às 19h00',
-          address: 'Avenida Principal, Campos do Jordão - SP',
-          price_range: '$$',
-        }));
-      }
-    } catch (err) {
-      console.error(err);
-      setErrorMsg('Erro ao pesquisar com o Lápis Mágico.');
-    } finally {
-      setIsMagicLoading(false);
-    }
-  };
+  const replaceFileInputRef = useRef<HTMLInputElement>(null);
+  const replaceTargetUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setErrorMsg('');
+    setIsMapPickerOpen(false);
+    setReplacingUrl(null);
+
     if (spotToEdit) {
-      let parsedGallery: string[] = [];
-      if (Array.isArray(spotToEdit.gallery)) {
-        parsedGallery = spotToEdit.gallery;
-      } else if (typeof spotToEdit.gallery === 'string' && spotToEdit.gallery.trim()) {
-        try {
-          const g = JSON.parse(spotToEdit.gallery);
-          if (Array.isArray(g)) parsedGallery = g;
-        } catch {
-          parsedGallery = spotToEdit.gallery.split(',').map((s: string) => s.trim()).filter(Boolean);
-        }
-      }
+      const mainImg = spotToEdit.image ? String(spotToEdit.image).trim() : null;
+      const gallery = normalizeGalleryList(spotToEdit.gallery, mainImg);
+      const resolvedMain = mainImg || gallery[0] || null;
+      const galleryMetadata = normalizeGalleryMetadata(
+        gallery,
+        spotToEdit.galleryMetadata ?? spotToEdit.gallery_metadata,
+        resolvedMain,
+        spotToEdit.imageSource ?? spotToEdit.image_source,
+        spotToEdit.imageRights ?? spotToEdit.image_rights
+      );
+      const cat = String(spotToEdit.category || 'attractions');
       setFormData({
-        id: spotToEdit.id || '',
-        name: spotToEdit.name || '',
-        short_name: spotToEdit.short_name || spotToEdit.shortName || spotToEdit.name || '',
-        tag_label: spotToEdit.tag_label || spotToEdit.tagLabel || spotToEdit.shortName || spotToEdit.name || '',
-        category: spotToEdit.category || 'attractions',
-        category_label:
-          spotToEdit.category_label ||
-          spotToEdit.categoryLabel ||
-          CATEGORIES.find((c) => c.id === spotToEdit.category)?.label ||
-          'Atrações & Parques',
-        lat: Number(spotToEdit.lat ?? -22.7192),
-        lng: Number(spotToEdit.lng ?? -45.5673),
-        image: spotToEdit.image || '',
-        gallery: parsedGallery,
-        description: spotToEdit.description || '',
-        tourist_tip: spotToEdit.tourist_tip || spotToEdit.touristTip || '',
-        rating: Number(spotToEdit.rating ?? 4.8),
-        review_count: Number(spotToEdit.review_count ?? spotToEdit.reviewCount ?? 120),
-        hours: spotToEdit.hours || '',
-        address: spotToEdit.address || 'Campos do Jordão, SP',
-        price_range: spotToEdit.price_range || spotToEdit.priceRange || '',
-        price:
-          spotToEdit.price ||
-          (spotToEdit.price_range && !/^\${1,4}$/.test(spotToEdit.price_range)
-            ? spotToEdit.price_range
-            : spotToEdit.priceRange && !/^\${1,4}$/.test(spotToEdit.priceRange)
-              ? spotToEdit.priceRange
-              : ''),
-        maps_url: spotToEdit.maps_url || spotToEdit.mapsUrl || '',
-        is_active: spotToEdit.is_active !== undefined ? Number(spotToEdit.is_active) : spotToEdit.isActive === false ? 0 : 1,
+        id: String(spotToEdit.id || ''),
+        name: String(spotToEdit.name || ''),
+        popular_name: String(spotToEdit.popularName || spotToEdit.popular_name || ''),
+        short_name: String(spotToEdit.shortName || spotToEdit.short_name || ''),
+        category: cat,
+        category_label: String(spotToEdit.categoryLabel || spotToEdit.category_label || getCategoryLabel(cat)),
+        short_summary: String(spotToEdit.shortSummary || spotToEdit.short_summary || ''),
+        description: String(spotToEdit.description || ''),
+        history_context: String(spotToEdit.historyContext || spotToEdit.history_context || ''),
+        address: String(spotToEdit.address || ''),
+        neighborhood: String(spotToEdit.neighborhood || ''),
+        lat: spotToEdit.lat !== undefined && spotToEdit.lat !== null && Number(spotToEdit.lat) !== 0 ? String(spotToEdit.lat) : '',
+        lng: spotToEdit.lng !== undefined && spotToEdit.lng !== null && Number(spotToEdit.lng) !== 0 ? String(spotToEdit.lng) : '',
+        maps_url: String(spotToEdit.mapsUrl || spotToEdit.maps_url || ''),
+        image: resolvedMain,
+        gallery,
+        gallery_metadata: galleryMetadata,
+        hours: String(spotToEdit.hours || ''),
+        opening_days: String(spotToEdit.openingDays || spotToEdit.opening_days || ''),
+        entry_fee: String(spotToEdit.entryFee || spotToEdit.entry_fee || spotToEdit.price || ''),
+        free_entry_info: String(spotToEdit.freeEntryInfo || spotToEdit.free_entry_info || ''),
+        parking_info: String(spotToEdit.parkingInfo || spotToEdit.parking_info || ''),
+        average_visit_duration: String(spotToEdit.averageVisitDuration || spotToEdit.average_visit_duration || ''),
+        website: String(spotToEdit.website || ''),
+        phone: String(spotToEdit.phone || ''),
+        instagram: String(spotToEdit.instagram || ''),
+        tourist_tip: String(spotToEdit.touristTip || spotToEdit.tourist_tip || ''),
+        accessibility_info: String(spotToEdit.accessibilityInfo || spotToEdit.accessibility_info || ''),
+        visitor_recommendations: String(spotToEdit.visitorRecommendations || spotToEdit.visitor_recommendations || ''),
+        important_notes: String(spotToEdit.importantNotes || spotToEdit.important_notes || ''),
+        visitation_status: (spotToEdit.visitationStatus || spotToEdit.visitation_status || '') as SpotVisitationStatus | '',
+        info_source: String(spotToEdit.infoSource || spotToEdit.info_source || ''),
+        last_verified_at: String(spotToEdit.lastVerifiedAt || spotToEdit.last_verified_at || ''),
+        publish_status: (spotToEdit.publishStatus || spotToEdit.publish_status || 'draft') as SpotPublishStatus,
+        is_active: spotToEdit.isActive === false || spotToEdit.is_active === 0 ? 0 : 1,
+        updated_at: spotToEdit.updatedAt || spotToEdit.updated_at || null,
       });
     } else {
-      setFormData({
-        id: '',
-        name: '',
-        short_name: '',
-        tag_label: '',
-        category: 'attractions',
-        category_label: 'Atrações & Parques',
-        lat: -22.7192,
-        lng: -45.5673,
-        image: '',
-        gallery: [],
-        description: '',
-        tourist_tip: '',
-        rating: 4.8,
-        review_count: 120,
-        hours: '',
-        address: 'Campos do Jordão, SP',
-        price_range: '',
-        price: '',
-        maps_url: '',
-        is_active: 1,
-      });
+      setFormData(createInitialFormState());
     }
   }, [spotToEdit, isOpen]);
 
   if (!isOpen) return null;
 
-  const handleCategoryChange = (catId: string) => {
-    const found = CATEGORIES.find((c) => c.id === catId);
-    setFormData((prev) => ({
-      ...prev,
-      category: catId,
-      category_label: found ? found.label : catId,
-    }));
-  };
-
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFilesUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
     setUploadingImage(true);
     setErrorMsg('');
 
     try {
-      // Optimize to WebP (max 1280px) and upload via backend Cloudinary proxy
-      const finalUrl = await uploadMediaToCloudinary(file, 'spots', {
-        maxDimension: 1280,
-        quality: 0.82,
-        filename: file.name,
-      });
-
-      if (!finalUrl) {
-        setErrorMsg('Não foi possível enviar a imagem selecionada. Tente uma imagem menor ou tente novamente.');
-        return;
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        if (!file.type.startsWith('image/')) {
+          throw new Error(`Arquivo "${file.name}" não é uma imagem válida.`);
+        }
+        const url = await uploadMediaToCloudinary(file, 'spots', {
+          maxDimension: 1440,
+          quality: 0.84,
+          filename: file.name,
+        });
+        if (url) uploadedUrls.push(url);
       }
 
-      setFormData((prev) => ({
-        ...prev,
-        image: finalUrl,
-        gallery: prev.gallery.includes(finalUrl) ? prev.gallery : [finalUrl, ...prev.gallery],
-      }));
+      if (uploadedUrls.length > 0) {
+        setFormData((prev) => {
+          const nextGallery = [...prev.gallery];
+          for (const u of uploadedUrls) {
+            if (!nextGallery.includes(u)) nextGallery.push(u);
+          }
+          const nextMain = prev.image || nextGallery[0] || null;
+          const nextMeta = normalizeGalleryMetadata(nextGallery, prev.gallery_metadata, nextMain);
+          return {
+            ...prev,
+            image: nextMain,
+            gallery: nextGallery,
+            gallery_metadata: nextMeta,
+          };
+        });
+      }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Não foi possível processar a imagem selecionada.');
+      setErrorMsg(err?.message || 'Erro ao enviar fotografia.');
     } finally {
       setUploadingImage(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formData.name.trim()) {
-      setErrorMsg('Informe o nome do ponto turístico.');
-      return;
-    }
-
-    setSaving(true);
+  const handleReplacePhotoUpload = async (files: FileList | null) => {
+    const targetUrl = replaceTargetUrlRef.current;
+    if (!files || files.length === 0 || !targetUrl) return;
+    const file = files[0];
+    setReplacingUrl(targetUrl);
     setErrorMsg('');
 
     try {
-      const spotId =
-        spotToEdit?.id ||
-        formData.id ||
-        `spot-${formData.name
-          .toLowerCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '')
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '')}-${Date.now().toString().slice(-4)}`;
+      const newUrl = await uploadMediaToCloudinary(file, 'spots', {
+        maxDimension: 1440,
+        quality: 0.84,
+        filename: file.name,
+      });
+      if (!newUrl) throw new Error('Falha ao enviar fotografia substituta.');
 
-      const finalGallery =
-        formData.gallery.length > 0
-          ? formData.gallery
-          : formData.image
-            ? [formData.image]
-            : [];
+      setFormData((prev) => {
+        const nextGallery = prev.gallery.map((u) => (u === targetUrl ? newUrl : u));
+        const nextMain = prev.image === targetUrl ? newUrl : prev.image;
+        const nextMeta = prev.gallery_metadata.map((m) =>
+          m.url === targetUrl ? { ...m, url: newUrl } : m
+        );
+        return {
+          ...prev,
+          image: nextMain,
+          gallery: nextGallery,
+          gallery_metadata: normalizeGalleryMetadata(nextGallery, nextMeta, nextMain),
+        };
+      });
 
-      const preserveStar = Boolean(spotToEdit?.isStar || spotToEdit?.is_star === 1 || spotToEdit?.badge === 'Estrela');
-      const payload = {
-        ...formData,
-        id: spotId,
-        name: formData.name.trim(),
-        short_name: (formData.short_name || formData.name).trim(),
-        shortName: (formData.short_name || formData.name).trim(),
-        tag_label: (formData.tag_label || formData.short_name || formData.name).trim(),
-        tagLabel: (formData.tag_label || formData.short_name || formData.name).trim(),
-        category_label: formData.category_label,
-        categoryLabel: formData.category_label,
-        lat: Number(formData.lat),
-        lng: Number(formData.lng),
-        gallery: finalGallery,
-        touristTip: formData.tourist_tip,
-        reviewCount: Number(formData.review_count),
-        price: formData.price.trim(),
-        price_range: (formData.price_range || formData.price).trim(),
-        priceRange: (formData.price_range || formData.price).trim(),
-        mapsUrl: formData.maps_url,
-        isActive: formData.is_active === 1,
-        isStar: preserveStar,
-        is_star: preserveStar ? 1 : 0,
-        badge: spotToEdit?.badge || '',
-        highlighted: Boolean(spotToEdit?.highlighted || preserveStar),
-      };
-
-      // Persist authoritatively to Backend API (SQLite + Supabase + Cloud Firestore)
-      const savedSpot = await saveSpotToSupabase(payload, Boolean(spotToEdit?.id));
-
-      // Best-effort secondary sync to Firestore client SDK for instant realtime listeners
-      try {
-        persistSpotToFirestore({
-          ...savedSpot,
-          gallery: JSON.stringify(finalGallery),
-          is_star: preserveStar ? 1 : 0,
-          isStar: preserveStar,
-          is_deleted: 0,
-        }).catch(() => {});
-      } catch {}
-
-      onSaveSuccess?.(savedSpot);
-      onClose();
+      void deleteUploadedMedia(targetUrl);
     } catch (err: any) {
-      console.error('Error saving spot:', err);
-      setErrorMsg(err.message || 'Erro ao salvar ponto turístico.');
+      setErrorMsg(err?.message || 'Erro ao substituir fotografia.');
     } finally {
-      setSaving(false);
+      setReplacingUrl(null);
+      replaceTargetUrlRef.current = null;
+      if (replaceFileInputRef.current) replaceFileInputRef.current.value = '';
     }
   };
 
+  const handleSetMainPhoto = (url: string) => {
+    setFormData((prev) => {
+      const updated = setMainPhoto(prev.gallery, prev.gallery_metadata, url);
+      return {
+        ...prev,
+        image: updated.image,
+        gallery: updated.gallery,
+        gallery_metadata: updated.galleryMetadata,
+      };
+    });
+  };
+
+  const handleRemovePhoto = (url: string) => {
+    setFormData((prev) => {
+      const updated = removePhotoFromSpot(prev.image, prev.gallery, prev.gallery_metadata, url);
+      return {
+        ...prev,
+        image: updated.image,
+        gallery: updated.gallery,
+        gallery_metadata: updated.galleryMetadata,
+      };
+    });
+    void deleteUploadedMedia(url);
+  };
+
+  const handleUpdatePhotoMeta = (url: string, field: 'source' | 'rights' | 'caption', value: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      gallery_metadata: prev.gallery_metadata.map((item) =>
+        item.url === url ? { ...item, [field]: value.trim() ? value : null } : item
+      ),
+    }));
+  };
+
+  const handleSave = async (targetPublishStatus: SpotPublishStatus) => {
+    setErrorMsg('');
+    const trimmedName = formData.name.trim();
+    if (!trimmedName) {
+      setErrorMsg('Informe o nome oficial da atração.');
+      return;
+    }
+
+    const coordCheck = validateCoordinates(formData.lat, formData.lng);
+    if (!coordCheck.valid || coordCheck.lat === null || coordCheck.lng === null) {
+      setErrorMsg(coordCheck.error || 'Informe latitude e longitude válidas (ou selecione no mapa).');
+      return;
+    }
+
+    setSavingMode(targetPublishStatus);
+    try {
+      const mainMeta = formData.image
+        ? formData.gallery_metadata.find((m) => m.url === formData.image)
+        : undefined;
+
+      const payload = {
+        id: formData.id || undefined,
+        name: trimmedName,
+        popular_name: formData.popular_name.trim() || null,
+        short_name: formData.short_name.trim() || trimmedName,
+        category: formData.category,
+        category_label: getCategoryLabel(formData.category),
+        short_summary: formData.short_summary.trim() || null,
+        description: formData.description.trim() || null,
+        history_context: formData.history_context.trim() || null,
+        address: formData.address.trim() || null,
+        neighborhood: formData.neighborhood.trim() || null,
+        lat: coordCheck.lat,
+        lng: coordCheck.lng,
+        maps_url: formData.maps_url.trim() || null,
+        image: formData.image || null,
+        gallery: formData.gallery,
+        gallery_metadata: formData.gallery_metadata,
+        image_source: mainMeta?.source || null,
+        image_rights: mainMeta?.rights || null,
+        hours: formData.hours.trim() || null,
+        opening_days: formData.opening_days.trim() || null,
+        entry_fee: formData.entry_fee.trim() || null,
+        free_entry_info: formData.free_entry_info.trim() || null,
+        parking_info: formData.parking_info.trim() || null,
+        average_visit_duration: formData.average_visit_duration.trim() || null,
+        price: formData.entry_fee.trim() || null,
+        website: formData.website.trim() || null,
+        phone: formData.phone.trim() || null,
+        instagram: formData.instagram.trim() || null,
+        tourist_tip: formData.tourist_tip.trim() || null,
+        accessibility_info: formData.accessibility_info.trim() || null,
+        visitor_recommendations: formData.visitor_recommendations.trim() || null,
+        important_notes: formData.important_notes.trim() || null,
+        visitation_status: formData.visitation_status || null,
+        info_source: formData.info_source.trim() || null,
+        last_verified_at: formData.last_verified_at.trim() || null,
+        publish_status: targetPublishStatus,
+        is_active: formData.is_active,
+        notifyUsers: false,
+      };
+
+      const saved = await saveSpotToSupabase(payload, Boolean(spotToEdit));
+      onSaveSuccess?.(saved);
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Erro ao salvar a atração.');
+    } finally {
+      setSavingMode(null);
+    }
+  };
+
+  const parsedLat = Number(formData.lat.replace(',', '.'));
+  const parsedLng = Number(formData.lng.replace(',', '.'));
+  const pickerLat = Number.isFinite(parsedLat) && parsedLat !== 0 ? parsedLat : -22.7392;
+  const pickerLng = Number.isFinite(parsedLng) && parsedLng !== 0 ? parsedLng : -45.5914;
+
+  const inputClass =
+    'w-full px-3.5 py-2.5 bg-zinc-50 admin-dark:bg-[#0B0B0E] border border-zinc-200 admin-dark:border-white/[0.12] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-600 focus:outline-none focus:border-blue-500 transition-colors';
+  const labelClass =
+    'block text-[11px] font-bold uppercase tracking-wider text-zinc-600 admin-dark:text-zinc-400 mb-1.5';
+  const sectionClass =
+    'p-4 sm:p-5 rounded-2xl border border-zinc-200/80 admin-dark:border-white/[0.08] bg-white admin-dark:bg-[#0D0D10] space-y-4';
+
   return (
-    <>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 admin-dark:bg-black/80 backdrop-blur-[2px] p-3 sm:p-5 overflow-y-auto">
-        <div className="bg-white admin-dark:bg-[#111114] border border-zinc-200 admin-dark:border-white/[0.10] rounded-3xl max-w-2xl w-full text-zinc-900 admin-dark:text-white shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col">
-          {/* Header */}
-          <div className="px-6 py-4 border-b border-zinc-200 admin-dark:border-white/[0.08] flex items-center justify-between bg-zinc-50 admin-dark:bg-[#16161B] shrink-0">
-            <div>
-              <h3 className="text-lg font-black tracking-tight text-zinc-900 admin-dark:text-white">
-                {spotToEdit ? `Editar: ${spotToEdit.name}` : 'Novo Ponto Turístico'}
-              </h3>
-              <p className="text-xs text-zinc-500 admin-dark:text-zinc-400">
-                Sincronizado em tempo real com o Mapa Interativo
-              </p>
+    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 backdrop-blur-xs p-2 sm:p-5 overflow-y-auto">
+      <div className="relative w-full max-w-4xl max-h-[94vh] bg-zinc-50 admin-dark:bg-[#000000] rounded-3xl border border-zinc-200 admin-dark:border-white/[0.12] shadow-2xl flex flex-col overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 bg-white admin-dark:bg-[#0A0A0D] border-b border-zinc-200 admin-dark:border-white/[0.08] shrink-0">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h2 className="text-lg sm:text-xl font-black text-zinc-900 admin-dark:text-white tracking-tight">
+                {spotToEdit ? 'Editar Atração Turística' : 'Nova Atração Turística'}
+              </h2>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  formData.publish_status === 'published'
+                    ? 'bg-emerald-100 text-emerald-700 admin-dark:bg-emerald-500/20 admin-dark:text-emerald-300'
+                    : 'bg-amber-100 text-amber-800 admin-dark:bg-amber-500/20 admin-dark:text-amber-300'
+                }`}
+              >
+                {formData.publish_status === 'published' ? 'Publicado' : 'Rascunho'}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-500 hover:text-zinc-900 admin-dark:bg-white/[0.06] admin-dark:hover:bg-white/[0.12] admin-dark:text-zinc-400 admin-dark:hover:text-white transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-0.5">
+              Preencha apenas dados verificados. Campos não confirmados podem permanecer em branco.
+              {formData.updated_at && (
+                <span className="ml-2 text-zinc-400 admin-dark:text-zinc-500">
+                  Última atualização: {new Date(formData.updated_at).toLocaleString('pt-BR')}
+                </span>
+              )}
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar formulário"
+            className="p-2 rounded-xl text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 admin-dark:text-zinc-400 admin-dark:hover:text-white admin-dark:hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-          {/* Form Body */}
-          <form onSubmit={handleSave} className="p-6 overflow-y-auto space-y-5 flex-1 bg-white admin-dark:bg-[#111114]">
-            {errorMsg && (
-              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 admin-dark:bg-rose-500/15 admin-dark:border-rose-500/30 admin-dark:text-rose-300 text-xs font-bold">
-                {errorMsg}
-              </div>
-            )}
+        {/* Scrollable Form Body */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          {errorMsg && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-rose-50 admin-dark:bg-rose-500/15 border border-rose-200 admin-dark:border-rose-500/30 text-rose-700 admin-dark:text-rose-300 text-xs font-semibold flex items-center gap-2"
+            >
+              <ShieldAlert className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="sm:col-span-2">
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider">
-                    Nome do Ponto Turístico / Estabelecimento *
-                  </label>
-                  {!spotToEdit && (
-                    <button
-                      type="button"
-                      onClick={handleMagicPencilFill}
-                      disabled={isMagicLoading}
-                      className="flex items-center gap-1.5 px-3 py-1 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white rounded-lg text-xs font-bold shadow-sm shadow-amber-500/20 transition-all cursor-pointer disabled:opacity-50"
-                      title="Lápis Mágico Inteligente: Preenche automaticamente dados reais e dicas de guia sem alterar fotos"
-                    >
-                      {isMagicLoading ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Pesquisando dados...
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-3.5 h-3.5 text-amber-200" />
-                          Lápis Mágico ✨
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
+          {/* 1. Identificação e Descrição */}
+          <section className={sectionClass}>
+            <div className="flex items-center gap-2 text-sm font-black text-zinc-900 admin-dark:text-white">
+              <FileText className="w-4 h-4 text-blue-600 admin-dark:text-blue-400" />
+              <span>1. Identificação e Descrição</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="md:col-span-2">
+                <label htmlFor="spot-name" className={labelClass}>
+                  Nome oficial da atração *
+                </label>
                 <input
+                  id="spot-name"
                   type="text"
                   required
-                  placeholder="Ex: Parque Amantikir"
                   value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
+                  onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                  placeholder="Ex.: Parque Amantikir"
+                  className={inputClass}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Nome Curto (Pino do Mapa)
+                <label htmlFor="spot-popular-name" className={labelClass}>
+                  Nome popular (opcional)
                 </label>
                 <input
+                  id="spot-popular-name"
                   type="text"
-                  placeholder="Ex: Amantikir"
-                  value={formData.short_name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, short_name: e.target.value, tag_label: e.target.value })
-                  }
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
+                  value={formData.popular_name}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, popular_name: e.target.value }))}
+                  placeholder="Ex.: Horto Florestal, Vista Chinesa..."
+                  className={inputClass}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Categoria *
+                <label htmlFor="spot-short-name" className={labelClass}>
+                  Nome curto (opcional — rótulo no mapa)
+                </label>
+                <input
+                  id="spot-short-name"
+                  type="text"
+                  value={formData.short_name}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, short_name: e.target.value }))}
+                  placeholder="Deixe vazio para usar o nome oficial"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label htmlFor="spot-category" className={labelClass}>
+                  Categoria turística *
                 </label>
                 <select
+                  id="spot-category"
                   value={formData.category}
-                  onChange={(e) => handleCategoryChange(e.target.value)}
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
+                  onChange={(e) => {
+                    const cat = e.target.value;
+                    setFormData((prev) => ({
+                      ...prev,
+                      category: cat,
+                      category_label: getCategoryLabel(cat),
+                    }));
+                  }}
+                  className={inputClass}
                 >
-                  {CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id} className="bg-white text-zinc-900 admin-dark:bg-[#18181D] admin-dark:text-white">
+                  {STANDARD_SPOT_CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
                       {c.label}
                     </option>
                   ))}
                 </select>
               </div>
-            </div>
 
-            {/* Coordinates + Interactive Map Picker */}
-            <div className="p-4 rounded-2xl bg-zinc-50 admin-dark:bg-[#16161B] border border-zinc-200 admin-dark:border-white/[0.08] space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-zinc-700 admin-dark:text-zinc-300 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-blue-600 admin-dark:text-[#60A5FA]" />
-                  Coordenadas GPS no Mapa de Campos do Jordão
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsMapPickerOpen(true)}
-                  className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 admin-dark:bg-[#1668FF]/18 admin-dark:hover:bg-[#1668FF]/28 admin-dark:text-[#60A5FA] admin-dark:border-[#1668FF]/35 text-xs font-bold transition-colors cursor-pointer"
-                >
-                  Selecionar no Mapa
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-zinc-500 admin-dark:text-zinc-400 font-bold mb-1">Latitude</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={formData.lat}
-                    onChange={(e) => setFormData({ ...formData, lat: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-white admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-lg text-xs font-mono text-zinc-900 admin-dark:text-white focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-500 admin-dark:text-zinc-400 font-bold mb-1">Longitude</label>
-                  <input
-                    type="number"
-                    step="any"
-                    value={formData.lng}
-                    onChange={(e) => setFormData({ ...formData, lng: parseFloat(e.target.value) || 0 })}
-                    className="w-full px-3 py-2 bg-white admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-lg text-xs font-mono text-zinc-900 admin-dark:text-white focus:outline-none focus:border-blue-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Image & Cloudinary Upload */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider">
-                  Foto Principal (URL ou Upload Cloudinary)
+              <div className="md:col-span-2">
+                <label htmlFor="spot-short-summary" className={labelClass}>
+                  Resumo curto (opcional)
                 </label>
+                <input
+                  id="spot-short-summary"
+                  type="text"
+                  maxLength={220}
+                  value={formData.short_summary}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, short_summary: e.target.value }))}
+                  placeholder="Síntese objetiva em 1 frase sobre a atração"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label htmlFor="spot-description" className={labelClass}>
+                  Descrição completa e informativa (opcional)
+                </label>
+                <textarea
+                  id="spot-description"
+                  rows={4}
+                  value={formData.description}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder="Informações reais sobre atrativos e experiência de visitação..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label htmlFor="spot-history-context" className={labelClass}>
+                  História e contexto verificável (opcional)
+                </label>
+                <textarea
+                  id="spot-history-context"
+                  rows={3}
+                  value={formData.history_context}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, history_context: e.target.value }))}
+                  placeholder="Origem histórica, fundação, arquitetura ou relevância cultural verificada..."
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Localização e Coordenadas Geográficas */}
+          <section className={sectionClass}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-black text-zinc-900 admin-dark:text-white">
+                <MapPin className="w-4 h-4 text-blue-600 admin-dark:text-blue-400" />
+                <span>2. Localização e Mapa</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMapPickerOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 admin-dark:bg-blue-500/15 admin-dark:hover:bg-blue-500/25 admin-dark:text-blue-300 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>{isMapPickerOpen ? 'Ocultar mapa' : 'Visualizar / ajustar no mapa'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-2">
+                <label htmlFor="spot-address" className={labelClass}>
+                  Endereço completo (opcional)
+                </label>
+                <input
+                  id="spot-address"
+                  type="text"
+                  value={formData.address}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, address: e.target.value }))}
+                  placeholder="Rua, número, bairro — Campos do Jordão, SP"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-neighborhood" className={labelClass}>
+                  Bairro / Região (opcional)
+                </label>
+                <input
+                  id="spot-neighborhood"
+                  type="text"
+                  value={formData.neighborhood}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, neighborhood: e.target.value }))}
+                  placeholder="Ex.: Capivari, Alto da Boa Vista..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-lat" className={labelClass}>
+                  Latitude *
+                </label>
+                <input
+                  id="spot-lat"
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={formData.lat}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, lat: e.target.value }))}
+                  placeholder="-22.739200"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-lng" className={labelClass}>
+                  Longitude *
+                </label>
+                <input
+                  id="spot-lng"
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  value={formData.lng}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, lng: e.target.value }))}
+                  placeholder="-45.591400"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-maps-url" className={labelClass}>
+                  Link Google Maps (opcional)
+                </label>
+                <input
+                  id="spot-maps-url"
+                  type="url"
+                  value={formData.maps_url}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, maps_url: e.target.value }))}
+                  placeholder="https://maps.google.com/..."
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {isMapPickerOpen && (
+              <div className="pt-2">
+                <AdminMapPicker
+                  lat={pickerLat}
+                  lng={pickerLng}
+                  onChange={(newLat, newLng) => {
+                    setFormData((prev) => ({
+                      ...prev,
+                      lat: newLat.toFixed(6),
+                      lng: newLng.toFixed(6),
+                    }));
+                  }}
+                />
+              </div>
+            )}
+          </section>
+
+          {/* 3. Fotografias Reais e Galeria */}
+          <section className={sectionClass}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-black text-zinc-900 admin-dark:text-white">
+                  <ImageIcon className="w-4 h-4 text-blue-600 admin-dark:text-blue-400" />
+                  <span>3. Fotografias Reais da Atração</span>
+                </div>
+                <p className="text-[11px] text-zinc-500 admin-dark:text-zinc-400 mt-0.5">
+                  Envie apenas fotografias reais desta atração. Imagens geradas por IA ou fotos genéricas são proibidas.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/*"
-                  onChange={handleFileUpload}
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  multiple
                   className="hidden"
+                  onChange={(e) => handleFilesUpload(e.target.files)}
+                />
+                <input
+                  ref={replaceFileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/avif"
+                  className="hidden"
+                  onChange={(e) => handleReplacePhotoUpload(e.target.files)}
                 />
                 <button
                   type="button"
                   disabled={uploadingImage}
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 admin-dark:bg-emerald-500/15 admin-dark:hover:bg-emerald-500/25 admin-dark:text-emerald-300 admin-dark:border-emerald-500/30 text-xs font-bold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
                   {uploadingImage ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Enviando...
-                    </>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <>
-                      <Upload className="w-3.5 h-3.5" />
-                      Enviar Foto
-                    </>
+                    <Upload className="w-3.5 h-3.5" />
                   )}
+                  <span>{uploadingImage ? 'Enviando e otimizando...' : 'Enviar fotografias'}</span>
                 </button>
               </div>
-
-              <div className="flex gap-3 items-center">
-                <input
-                  type="text"
-                  placeholder="https://... ou envie do dispositivo"
-                  value={formData.image}
-                  onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                  className="flex-1 px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
-                />
-                {formData.image && (
-                  <img
-                    src={formData.image}
-                    alt="Preview"
-                    className="w-12 h-12 rounded-xl object-cover border border-zinc-200 admin-dark:border-white/[0.12] shrink-0"
-                  />
-                )}
-              </div>
             </div>
 
-            {/* Description & Tourist Tip */}
-            <div>
-              <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                Descrição do Local
-              </label>
-              <textarea
-                rows={3}
-                placeholder="Descreva a experiência e os diferenciais do local..."
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500 resize-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500 admin-dark:text-amber-400" />
-                Dica de Ouro para o Turista
-              </label>
-              <input
-                type="text"
-                placeholder="Ex: Chegue antes das 16h30 para ver o pôr do sol no mirante."
-                value={formData.tourist_tip}
-                onChange={(e) => setFormData({ ...formData, tourist_tip: e.target.value })}
-                className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
-              />
-            </div>
-
-            {/* Address, Hours, Rating & Price */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Endereço
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ex: Av. Macedo Soares, 123 - Capivari"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
+            {formData.gallery.length === 0 ? (
+              <div className="rounded-2xl overflow-hidden border border-dashed border-zinc-300 admin-dark:border-white/[0.14]">
+                <SpotPhotoPlaceholder
+                  variant="hero"
+                  className="h-44 w-full"
+                  label="Nenhuma fotografia real cadastrada"
+                  showSublabel
                 />
               </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {formData.gallery.map((url, idx) => {
+                  const isMain = formData.image === url || (!formData.image && idx === 0);
+                  const meta = formData.gallery_metadata.find((m) => m.url === url);
+                  const isReplacing = replacingUrl === url;
 
-              <div>
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Horário de Funcionamento
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ex: 09h às 17h · Todos os dias"
-                  value={formData.hours}
-                  onChange={(e) => setFormData({ ...formData, hours: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Valor da Entrada / Preço
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ex: R$ 30, Gratuito, R$ 45 por pessoa..."
-                  value={formData.price}
-                  onChange={(e) =>
-                    setFormData({
-                      ...formData,
-                      price: e.target.value,
-                      price_range: e.target.value.trim()
-                        ? e.target.value
-                        : formData.price_range,
-                    })
-                  }
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
-                />
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  {[
-                    { label: 'Gratuito', value: 'Gratuito' },
-                    { label: 'R$ 20', value: 'R$ 20 por pessoa' },
-                    { label: 'R$ 30', value: 'R$ 30 por pessoa' },
-                    { label: 'R$ 50', value: 'R$ 50 por pessoa' },
-                    { label: '$', value: '$' },
-                    { label: '$$', value: '$$' },
-                    { label: '$$$', value: '$$$' },
-                  ].map((preset) => {
-                    const isSelected =
-                      formData.price.trim().toLowerCase() ===
-                      preset.value.toLowerCase();
-                    return (
-                      <button
-                        key={preset.label}
-                        type="button"
-                        onClick={() =>
-                          setFormData({
-                            ...formData,
-                            price: preset.value,
-                            price_range: preset.value,
-                          })
-                        }
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'bg-blue-600 text-white border-blue-600'
-                            : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-700 border-zinc-200 admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-300 admin-dark:border-white/[0.10]'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                  {formData.price && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData({
-                          ...formData,
-                          price: '',
-                          price_range: '',
-                        })
-                      }
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 admin-dark:text-rose-400 admin-dark:hover:bg-rose-500/15 border border-transparent transition-colors cursor-pointer"
+                  return (
+                    <div
+                      key={url}
+                      className={`rounded-2xl border overflow-hidden bg-zinc-50 admin-dark:bg-[#09090C] ${
+                        isMain
+                          ? 'border-blue-500 ring-1 ring-blue-500/30'
+                          : 'border-zinc-200 admin-dark:border-white/[0.10]'
+                      }`}
                     >
-                      Limpar preço
-                    </button>
-                  )}
-                </div>
-              </div>
+                      <div className="relative h-40 w-full bg-zinc-200 admin-dark:bg-zinc-900">
+                        <img
+                          src={url}
+                          alt={`Foto ${idx + 1} de ${formData.name || 'atração'}`}
+                          className="w-full h-full object-cover"
+                        />
+                        {isMain && (
+                          <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600 text-white text-[10px] font-black uppercase shadow-sm">
+                            <Star className="w-3 h-3 fill-white" />
+                            Principal
+                          </span>
+                        )}
+                        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                          {!isMain && (
+                            <button
+                              type="button"
+                              onClick={() => handleSetMainPhoto(url)}
+                              className="px-2 py-1 rounded-lg bg-black/75 hover:bg-blue-600 text-white text-[10px] font-bold transition-colors cursor-pointer"
+                            >
+                              Definir principal
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isReplacing}
+                            onClick={() => {
+                              replaceTargetUrlRef.current = url;
+                              replaceFileInputRef.current?.click();
+                            }}
+                            title="Substituir fotografia"
+                            aria-label="Substituir fotografia"
+                            className="p-1.5 rounded-lg bg-black/75 hover:bg-zinc-900 text-white transition-colors cursor-pointer"
+                          >
+                            {isReplacing ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhoto(url)}
+                            title="Excluir fotografia"
+                            aria-label="Excluir fotografia"
+                            className="p-1.5 rounded-lg bg-black/75 hover:bg-rose-600 text-white transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
 
+                      <div className="p-3 space-y-2">
+                        <input
+                          type="text"
+                          value={meta?.source || ''}
+                          onChange={(e) => handleUpdatePhotoMeta(url, 'source', e.target.value)}
+                          placeholder="Origem / fonte da foto (opcional)"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white admin-dark:bg-[#111115] border border-zinc-200 admin-dark:border-white/[0.10] rounded-lg text-zinc-800 admin-dark:text-zinc-200 placeholder-zinc-400"
+                        />
+                        <input
+                          type="text"
+                          value={meta?.rights || ''}
+                          onChange={(e) => handleUpdatePhotoMeta(url, 'rights', e.target.value)}
+                          placeholder="Direitos de uso / crédito do autor (opcional)"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white admin-dark:bg-[#111115] border border-zinc-200 admin-dark:border-white/[0.10] rounded-lg text-zinc-800 admin-dark:text-zinc-200 placeholder-zinc-400"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* 4. Funcionamento, Valores e Visitação */}
+          <section className={sectionClass}>
+            <div className="flex items-center gap-2 text-sm font-black text-zinc-900 admin-dark:text-white">
+              <Clock className="w-4 h-4 text-blue-600 admin-dark:text-blue-400" />
+              <span>4. Funcionamento e Visitação</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Avaliação (0.0 a 5.0)
+                <label htmlFor="spot-opening-days" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="w-3 h-3" /> Dias de funcionamento (opcional)
+                  </span>
                 </label>
                 <input
-                  type="number"
-                  step="0.1"
-                  min="1"
-                  max="5"
-                  value={formData.rating}
-                  onChange={(e) => setFormData({ ...formData, rating: parseFloat(e.target.value) || 4.8 })}
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-zinc-600 admin-dark:text-zinc-400 uppercase tracking-wider mb-1.5">
-                  Link Google Maps (Opcional)
-                </label>
-                <input
+                  id="spot-opening-days"
                   type="text"
-                  placeholder="https://maps.google.com/..."
-                  value={formData.maps_url}
-                  onChange={(e) => setFormData({ ...formData, maps_url: e.target.value })}
-                  className="w-full px-4 py-3 bg-zinc-50 admin-dark:bg-[#18181D] border border-zinc-200 admin-dark:border-white/[0.10] rounded-xl text-sm text-zinc-900 admin-dark:text-white placeholder-zinc-400 admin-dark:placeholder-zinc-500 focus:outline-none focus:bg-white admin-dark:focus:bg-[#1E1E25] focus:border-blue-500"
+                  value={formData.opening_days}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, opening_days: e.target.value }))}
+                  placeholder="Ex.: Quarta a domingo (fechado às terças)"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-hours" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" /> Horário de funcionamento (opcional)
+                  </span>
+                </label>
+                <input
+                  id="spot-hours"
+                  type="text"
+                  value={formData.hours}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, hours: e.target.value }))}
+                  placeholder="Ex.: 09h00 às 17h00"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-entry-fee" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Ticket className="w-3 h-3" /> Valor de entrada (opcional)
+                  </span>
+                </label>
+                <input
+                  id="spot-entry-fee"
+                  type="text"
+                  value={formData.entry_fee}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, entry_fee: e.target.value }))}
+                  placeholder="Ex.: Gratuito / R$ 80 inteira (meia R$ 40)"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-free-entry" className={labelClass}>
+                  Gratuidade / Meia-entrada (opcional)
+                </label>
+                <input
+                  id="spot-free-entry"
+                  type="text"
+                  value={formData.free_entry_info}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, free_entry_info: e.target.value }))}
+                  placeholder="Ex.: Entrada gratuita às quartas / Moradores isentos..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-parking" className={labelClass}>
+                  Estacionamento (opcional)
+                </label>
+                <input
+                  id="spot-parking"
+                  type="text"
+                  value={formData.parking_info}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, parking_info: e.target.value }))}
+                  placeholder="Ex.: Estacionamento pago no local / Vagas na via..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-duration" className={labelClass}>
+                  Tempo médio de visitação (opcional)
+                </label>
+                <input
+                  id="spot-duration"
+                  type="text"
+                  value={formData.average_visit_duration}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, average_visit_duration: e.target.value }))}
+                  placeholder="Ex.: 1h30 a 2h30"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-visitation-status" className={labelClass}>
+                  Status de funcionamento / visitação (opcional)
+                </label>
+                <select
+                  id="spot-visitation-status"
+                  value={formData.visitation_status}
+                  onChange={(e) =>
+                    setFormData((prev) => ({
+                      ...prev,
+                      visitation_status: e.target.value as SpotVisitationStatus | '',
+                    }))
+                  }
+                  className={inputClass}
+                >
+                  <option value="">Não informado</option>
+                  {VISITATION_STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          </section>
+
+          {/* 5. Contatos Oficiais, Guia e Acessibilidade */}
+          <section className={sectionClass}>
+            <div className="flex items-center gap-2 text-sm font-black text-zinc-900 admin-dark:text-white">
+              <Globe className="w-4 h-4 text-blue-600 admin-dark:text-blue-400" />
+              <span>5. Canais Oficiais, Dica do Guia e Acessibilidade</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="spot-website" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Globe className="w-3 h-3" /> Site oficial (opcional)
+                  </span>
+                </label>
+                <input
+                  id="spot-website"
+                  type="url"
+                  value={formData.website}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, website: e.target.value }))}
+                  placeholder="https://..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-phone" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Phone className="w-3 h-3" /> Telefone / contato (opcional)
+                  </span>
+                </label>
+                <input
+                  id="spot-phone"
+                  type="text"
+                  value={formData.phone}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
+                  placeholder="(12) 3662-0000"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-instagram" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Instagram className="w-3 h-3" /> Instagram oficial (opcional)
+                  </span>
+                </label>
+                <input
+                  id="spot-instagram"
+                  type="text"
+                  value={formData.instagram}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, instagram: e.target.value }))}
+                  placeholder="@perfiloficial"
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label htmlFor="spot-tourist-tip" className={labelClass}>
+                  Dica especial do guia turístico (opcional)
+                </label>
+                <textarea
+                  id="spot-tourist-tip"
+                  rows={2}
+                  value={formData.tourist_tip}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, tourist_tip: e.target.value }))}
+                  placeholder="Orientação prática e real para quem visita o local..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label htmlFor="spot-accessibility" className={labelClass}>
+                  <span className="inline-flex items-center gap-1">
+                    <Accessibility className="w-3 h-3" /> Informações de acessibilidade (opcional)
+                  </span>
+                </label>
+                <textarea
+                  id="spot-accessibility"
+                  rows={2}
+                  value={formData.accessibility_info}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, accessibility_info: e.target.value }))}
+                  placeholder="Rampas, estacionamento acessível, trilhas pavimentadas, banheiros adaptados..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label htmlFor="spot-recommendations" className={labelClass}>
+                  Recomendações para visitantes (opcional)
+                </label>
+                <textarea
+                  id="spot-recommendations"
+                  rows={2}
+                  value={formData.visitor_recommendations}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, visitor_recommendations: e.target.value }))}
+                  placeholder="Calçados recomendados, agasalho, melhor horário, compra antecipada..."
+                  className={inputClass}
+                />
+              </div>
+
+              <div className="md:col-span-3">
+                <label htmlFor="spot-important-notes" className={labelClass}>
+                  Observações importantes (opcional)
+                </label>
+                <textarea
+                  id="spot-important-notes"
+                  rows={2}
+                  value={formData.important_notes}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, important_notes: e.target.value }))}
+                  placeholder="Regras de visitação, avisos sazonais, acesso por estrada de terra, etc."
+                  className={inputClass}
                 />
               </div>
             </div>
+          </section>
 
-            {/* Footer Actions */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-zinc-200 admin-dark:border-white/[0.08]">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-5 py-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 admin-dark:bg-[#18181D] admin-dark:hover:bg-[#23232A] admin-dark:text-zinc-200 text-sm font-bold transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex items-center gap-2 px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-sm font-bold shadow-lg shadow-blue-600/20 admin-dark:shadow-none transition-all cursor-pointer"
-              >
-                {saving ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Salvando no Firebase...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle2 className="w-4 h-4" />
-                    Salvar Ponto Turístico
-                  </>
-                )}
-              </button>
+          {/* 6. Curadoria, Verificação e Publicação */}
+          <section className={sectionClass}>
+            <div className="flex items-center gap-2 text-sm font-black text-zinc-900 admin-dark:text-white">
+              <BookOpen className="w-4 h-4 text-blue-600 admin-dark:text-blue-400" />
+              <span>6. Curadoria, Fonte e Publicação</span>
             </div>
-          </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="spot-info-source" className={labelClass}>
+                  Fonte de referência das informações (opcional)
+                </label>
+                <input
+                  id="spot-info-source"
+                  type="text"
+                  value={formData.info_source}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, info_source: e.target.value }))}
+                  placeholder="Ex.: Site oficial / Prefeitura de Campos do Jordão"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="spot-last-verified" className={labelClass}>
+                  Data da última verificação (opcional)
+                </label>
+                <input
+                  id="spot-last-verified"
+                  type="date"
+                  value={formData.last_verified_at ? formData.last_verified_at.slice(0, 10) : ''}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, last_verified_at: e.target.value }))}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          </section>
         </div>
-      </div>
 
-      {isMapPickerOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 admin-dark:bg-black/80 backdrop-blur-[2px] p-4">
-          <div className="bg-white admin-dark:bg-[#111114] border border-zinc-200 admin-dark:border-white/[0.12] rounded-3xl p-5 max-w-lg w-full space-y-4 shadow-2xl text-zinc-900 admin-dark:text-white">
-            <div className="flex items-center justify-between">
-              <h4 className="text-sm font-black text-zinc-900 admin-dark:text-white">Toque no mapa para definir as coordenadas</h4>
-              <button
-                type="button"
-                onClick={() => setIsMapPickerOpen(false)}
-                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-              >
-                Concluir
-              </button>
-            </div>
-            <AdminMapPicker
-              lat={formData.lat}
-              lng={formData.lng}
-              onChange={(lat, lng) => {
-                setFormData((prev) => ({ ...prev, lat, lng }));
-              }}
-            />
+        {/* Footer Actions */}
+        <div className="px-5 sm:px-6 py-4 bg-white admin-dark:bg-[#0A0A0D] border-t border-zinc-200 admin-dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <button
+            type="button"
+            disabled={savingMode !== null}
+            onClick={onClose}
+            className="px-4 py-2.5 rounded-xl border border-zinc-200 admin-dark:border-white/[0.12] text-zinc-700 admin-dark:text-zinc-300 hover:bg-zinc-100 admin-dark:hover:bg-white/10 text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+          >
+            Cancelar
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={savingMode !== null || uploadingImage}
+              onClick={() => handleSave('draft')}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 admin-dark:bg-amber-500/20 admin-dark:hover:bg-amber-500/30 admin-dark:text-amber-200 text-xs sm:text-sm font-black transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {savingMode === 'draft' && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Salvar como Rascunho</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={savingMode !== null || uploadingImage}
+              onClick={() => handleSave('published')}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-black shadow-lg shadow-blue-600/25 transition-all cursor-pointer disabled:opacity-50"
+            >
+              {savingMode === 'published' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+              <span>Salvar e Publicar</span>
+            </button>
           </div>
         </div>
-      )}
-    </>
+      </div>
+    </div>
   );
 };
-
-export default AdminSpotModal;

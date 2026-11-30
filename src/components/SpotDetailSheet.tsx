@@ -17,13 +17,32 @@ import {
   ArrowRight,
   ChevronRight,
   Clock,
-  Ticket
+  Ticket,
+  Instagram,
+  Accessibility,
+  Calendar,
+  Info,
+  CheckCircle2,
+  Compass,
+  Car,
+  Hourglass,
+  BookOpen,
+  AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'motion/react';
 import { SpotQrModal } from './SpotQrModal';
 import { RoundedNavigationIcon } from './RoundedNavigationIcon';
-import { getSpotImage, getSpotFallbackImage } from '../utils/spotImages';
+import { getSpotImage } from '../utils/spotImages';
 import { VerifiedBadge } from './ui/VerifiedBadge';
+import { SpotPhotoPlaceholder } from './ui/SpotPhotoPlaceholder';
+import {
+  VISITATION_STATUS_LABELS,
+  sanitizeExternalUrl,
+  getInstagramUrl,
+  normalizeInstagram,
+  normalizeGalleryList,
+} from '../utils/spotSchema';
 import {
   SpotVideo,
   fetchSpotVideos,
@@ -224,10 +243,16 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
     onPop: () => setIsQrModalOpen(false),
   });
 
-  // Live Rating & Reviews state synced with database
-  const [liveRating, setLiveRating] = useState<number>(Number(spot?.rating ?? 5.0));
-  const [liveReviewCount, setLiveReviewCount] = useState<number>(Number(spot?.reviewCount ?? 120));
+  // Live Rating & Reviews state synced with database (strictly real values, zero fabricated defaults)
+  const [liveRating, setLiveRating] = useState<number | null>(
+    typeof spot?.rating === 'number' && spot.rating > 0 ? spot.rating : null
+  );
+  const [liveReviewCount, setLiveReviewCount] = useState<number>(
+    typeof spot?.reviewCount === 'number' && spot.reviewCount > 0 ? spot.reviewCount : 0
+  );
   const [reviewsList, setReviewsList] = useState<any[]>([]);
+  const [activePhotoIndex, setActivePhotoIndex] = useState<number>(0);
+  const [heroImgError, setHeroImgError] = useState<boolean>(false);
   const [userRatingInput, setUserRatingInput] = useState<number>(5);
   const [userCommentInput, setUserCommentInput] = useState<string>('');
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
@@ -235,8 +260,11 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
 
   useEffect(() => {
     if (!spot?.id) return;
-    setLiveRating(Number(spot.rating ?? 5.0));
-    setLiveReviewCount(Number(spot.reviewCount ?? 120));
+    setLiveRating(typeof spot.rating === 'number' && spot.rating > 0 ? spot.rating : null);
+    setLiveReviewCount(typeof spot.reviewCount === 'number' && spot.reviewCount > 0 ? spot.reviewCount : 0);
+    setReviewsList([]);
+    setActivePhotoIndex(0);
+    setHeroImgError(false);
     setReviewSubmittedMsg(null);
     setIsAllReviewsOpen(false);
     setShowWriteReviewForm(false);
@@ -246,8 +274,10 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
       .then((res) => res.json())
       .then((data) => {
         if (!active || !data?.success) return;
-        if (typeof data.rating === 'number' && !isNaN(data.rating)) {
+        if (typeof data.rating === 'number' && !isNaN(data.rating) && data.rating > 0) {
           setLiveRating(data.rating);
+        } else if (Array.isArray(data.reviews) && data.reviews.length === 0) {
+          setLiveRating(null);
         }
         if (typeof data.reviewCount === 'number' && !isNaN(data.reviewCount)) {
           setLiveReviewCount(data.reviewCount);
@@ -715,11 +745,40 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
     }
   };
 
-  const distance = "1,4 km";
-  const views = ((spot.visitorsToday || 0) * 112 + 15000).toLocaleString('pt-BR');
+  const spotPhotos = normalizeGalleryList(spot.gallery, spot.image);
+  const safePhotoIndex = activePhotoIndex < spotPhotos.length ? activePhotoIndex : 0;
+  const activeHeroPhoto = !heroImgError ? (spotPhotos[safePhotoIndex] || getSpotImage(spot)) : '';
+  const activePhotoMeta = Array.isArray(spot.galleryMetadata)
+    ? spot.galleryMetadata.find((m) => m.url === activeHeroPhoto) || spot.galleryMetadata[safePhotoIndex]
+    : null;
+  const activePhotoAttribution = [
+    activePhotoMeta?.rights || spot.imageRights,
+    activePhotoMeta?.source || spot.imageSource,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-  const phoneHref = spot.phone ? `tel:${spot.phone}` : 'tel:+551236631234';
-  const websiteHref = spot.website || spot.mapsUrl || 'https://www.camposdojordao.sp.gov.br/turismo';
+  const phoneHref = spot.phone ? `tel:${spot.phone.replace(/[^\d+]/g, '')}` : null;
+  const websiteHref = sanitizeExternalUrl(spot.website || spot.mapsUrl);
+  const instagramHandle = normalizeInstagram(spot.instagram);
+  const instagramUrl = getInstagramUrl(spot.instagram);
+  const visitationLabel = spot.visitationStatus
+    ? VISITATION_STATUS_LABELS[spot.visitationStatus] || 'Aberto para visitação'
+    : 'Aberto para visitação';
+  const entryDisplay =
+    spot.entryFee ||
+    spot.price ||
+    (spot.priceRange === 'Grátis' ? 'Gratuito' : spot.priceRange) ||
+    null;
+  const hoursDisplay = spot.hours || null;
+  const openingDaysDisplay = spot.openingDays || null;
+  const formattedLastVerified = (() => {
+    if (!spot.lastVerifiedAt) return null;
+    const parsed = new Date(spot.lastVerifiedAt);
+    if (Number.isNaN(parsed.getTime())) return spot.lastVerifiedAt;
+    return parsed.toLocaleDateString('pt-BR');
+  })();
+  const actionLinksCount = (phoneHref ? 1 : 0) + (websiteHref ? 1 : 0) + (instagramUrl ? 1 : 0);
 
   const handleShare = () => {
     if (navigator.share) {
@@ -902,20 +961,27 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                 willChange: 'transform',
               }}
             >
-              {/* Base Cover Photo (stays for 1s, then cross-fades under the translucent video) */}
-              <img 
-                src={getSpotImage(spot)} 
-                alt={spot.name} 
-                className={`w-full h-full object-cover pointer-events-none transition-all duration-700 ease-out ${
-                  showHeroVideo && currentHeroVideo ? 'opacity-0 scale-105 blur-md' : 'opacity-100 scale-100 blur-0'
-                }`}
-                loading="eager"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = getSpotFallbackImage(spot.name, spot.category);
-                }}
-              />
+              {/* Base Cover Photo (real photo or clean placeholder) */}
+              {activeHeroPhoto ? (
+                <img
+                  src={activeHeroPhoto}
+                  alt={spot.name}
+                  className={`w-full h-full object-cover pointer-events-none transition-all duration-700 ease-out ${
+                    showHeroVideo && currentHeroVideo ? 'opacity-0 scale-105 blur-md' : 'opacity-100 scale-100 blur-0'
+                  }`}
+                  loading="eager"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgError(true)}
+                />
+              ) : (
+                <SpotPhotoPlaceholder
+                  variant="hero"
+                  dark
+                  showSublabel
+                  className="w-full h-full"
+                />
+              )}
 
               {/* Autoplay 1.2x Community Video inside Top Hero Area */}
               {!isDesktop && showHeroVideo && currentHeroVideo && (
@@ -1013,80 +1079,158 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
               WebkitBackfaceVisibility: 'hidden',
             }}
           >
-            {/* 1. Título forte + Selo de verificação azul */}
+            {/* 1. Título forte + nome popular + Selo de verificação azul + resumo curto */}
             <motion.div
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ type: 'spring', stiffness: 400, damping: 30, delay: 0.08 }}
-              className="flex items-center gap-2.5 mb-4"
+              className="mb-4 space-y-1.5"
             >
-              <h1 className="text-[26px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.15]">
-                {spot.name}
-              </h1>
-              <VerifiedBadge className="w-[21px] h-[21px] shrink-0" />
+              <div className="flex items-center gap-2.5">
+                <h1 className="text-[26px] sm:text-[28px] font-extrabold tracking-[-0.02em] text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.15]">
+                  {spot.name}
+                </h1>
+                <VerifiedBadge className="w-[21px] h-[21px] shrink-0" />
+              </div>
+              {spot.popularName && spot.popularName.toLowerCase() !== spot.name.toLowerCase() && (
+                <p className="text-[12.5px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                  Também conhecido como {spot.popularName}
+                </p>
+              )}
+              {spot.shortSummary && (
+                <p className="text-[14px] text-[#52525B] dark:text-[#A1A1AA] leading-snug">
+                  {spot.shortSummary}
+                </p>
+              )}
             </motion.div>
 
-            {/* 2. Três indicadores distribuídos uniformemente pela largura */}
+            {/* Galeria de fotos reais (quando houver mais de 1 fotografia cadastrada) */}
+            {spotPhotos.length > 1 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
+                {spotPhotos.map((photoUrl, idx) => (
+                  <button
+                    key={`${photoUrl}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setHeroImgError(false);
+                      setActivePhotoIndex(idx);
+                    }}
+                    className={`w-16 h-12 rounded-xl overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
+                      safePhotoIndex === idx
+                        ? 'border-[#0B0B0C] dark:border-white scale-[1.02]'
+                        : 'border-transparent opacity-70 hover:opacity-100'
+                    }`}
+                    aria-label={`Ver foto ${idx + 1} de ${spot.name}`}
+                  >
+                    <img
+                      src={photoUrl}
+                      alt={`${spot.name} - foto ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 2. Indicadores reais (Avaliação, Status de visitação, Categoria) */}
             <motion.div
               initial={{ opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ type: 'spring', stiffness: 420, damping: 28, delay: 0.12 }}
-              className="grid grid-cols-3 gap-2.5 mb-5"
+              className="flex flex-wrap items-center gap-2 mb-5"
             >
-              <div className="h-[42px] px-2.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0 tabular-nums">
-                <Star className="w-[16px] h-[16px] fill-[#111111] text-[#111111] dark:fill-white dark:text-white shrink-0" />
-                <span className="text-[14px] font-bold text-[#111111] dark:text-[#FFFFFF] leading-none">
-                  {Number(liveRating).toFixed(1)}
-                </span>
-                <span className="text-[13.5px] font-medium text-[#71717A] dark:text-[#A1A1AA] leading-none">
-                  ({liveReviewCount})
+              {liveRating !== null && liveReviewCount > 0 ? (
+                <div className="h-[38px] px-3.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 tabular-nums">
+                  <Star className="w-[15px] h-[15px] fill-[#111111] text-[#111111] dark:fill-white dark:text-white shrink-0" />
+                  <span className="text-[13.5px] font-bold text-[#111111] dark:text-[#FFFFFF] leading-none">
+                    {liveRating.toFixed(1)}
+                  </span>
+                  <span className="text-[13px] font-medium text-[#71717A] dark:text-[#A1A1AA] leading-none">
+                    ({liveReviewCount})
+                  </span>
+                </div>
+              ) : (
+                <div className="h-[38px] px-3.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5">
+                  <Star className="w-[14px] h-[14px] text-[#71717A] dark:text-[#A1A1AA] shrink-0" />
+                  <span className="text-[12.5px] font-semibold text-[#52525B] dark:text-[#D4D4D8] leading-none">
+                    Sem avaliações
+                  </span>
+                </div>
+              )}
+
+              <div className="h-[38px] px-3.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0">
+                <CheckCircle2 className="w-[14px] h-[14px] text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-[12.5px] font-semibold text-[#52525B] dark:text-[#D4D4D8] leading-none truncate">
+                  {visitationLabel}
                 </span>
               </div>
 
-              <div className="h-[42px] px-2.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0 tabular-nums">
-                <MapPin className="w-[16px] h-[16px] text-[#111111] dark:text-white shrink-0" strokeWidth={2} />
-                <span className="text-[14px] font-semibold text-[#52525B] dark:text-[#D4D4D8] leading-none truncate">
-                  {distance}
-                </span>
-              </div>
-
-              <div className="h-[42px] px-2.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0 tabular-nums">
-                <Eye className="w-[17px] h-[17px] text-[#3F3F46] dark:text-[#A1A1AA] shrink-0" strokeWidth={1.9} />
-                <span className="text-[14px] font-semibold text-[#52525B] dark:text-[#D4D4D8] leading-none truncate">
-                  {views}
-                </span>
-              </div>
+              {spot.categoryLabel && (
+                <div className="h-[38px] px-3.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center min-w-0">
+                  <span className="text-[12.5px] font-semibold text-[#52525B] dark:text-[#D4D4D8] leading-none truncate">
+                    {spot.categoryLabel}
+                  </span>
+                </div>
+              )}
             </motion.div>
 
-            {/* 3. Botões principais — Ligar e Site (2 colunas iguais, altura e destaque premium) */}
-            <motion.div
-              initial={{ opacity: 0, y: 14, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 28, delay: 0.16 }}
-              className="grid grid-cols-2 gap-3 mb-7"
-            >
-              <motion.a
-                whileTap={{ scale: 0.95 }}
-                href={phoneHref}
-                className="h-[54px] px-4 rounded-full bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black shadow-[0_6px_18px_rgba(0,0,0,0.12)] flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-                title="Ligar para o estabelecimento"
+            {/* 3. Canais oficiais reais — Ligar, Site e Instagram (exibidos somente quando cadastrados) */}
+            {actionLinksCount > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 400, damping: 28, delay: 0.16 }}
+                className={`grid gap-2.5 mb-7 ${
+                  actionLinksCount === 3
+                    ? 'grid-cols-3'
+                    : actionLinksCount === 2
+                      ? 'grid-cols-2'
+                      : 'grid-cols-1'
+                }`}
               >
-                <Phone className="w-[19px] h-[19px] shrink-0" strokeWidth={2} />
-                <span className="text-[16px] font-semibold tracking-[-0.01em]">Ligar</span>
-              </motion.a>
+                {phoneHref && (
+                  <motion.a
+                    whileTap={{ scale: 0.95 }}
+                    href={phoneHref}
+                    className="h-[52px] px-4 rounded-full bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black shadow-[0_6px_18px_rgba(0,0,0,0.12)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    title="Ligar para o estabelecimento"
+                  >
+                    <Phone className="w-[18px] h-[18px] shrink-0" strokeWidth={2} />
+                    <span className="text-[15px] font-semibold tracking-[-0.01em]">Ligar</span>
+                  </motion.a>
+                )}
 
-              <motion.a
-                whileTap={{ scale: 0.95 }}
-                href={websiteHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="h-[54px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#FAFAFA] text-[#111111] dark:bg-[#1C1C1E] dark:text-white border border-[#E5E5EA] dark:border-white/15 shadow-[0_4px_14px_rgba(0,0,0,0.05)] flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
-                title="Acessar Website"
-              >
-                <Globe className="w-[19px] h-[19px] shrink-0" strokeWidth={1.9} />
-                <span className="text-[16px] font-semibold tracking-[-0.01em]">Site</span>
-              </motion.a>
-            </motion.div>
+                {websiteHref && (
+                  <motion.a
+                    whileTap={{ scale: 0.95 }}
+                    href={websiteHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-[52px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#FAFAFA] text-[#111111] dark:bg-[#1C1C1E] dark:text-white border border-[#E5E5EA] dark:border-white/15 shadow-[0_4px_14px_rgba(0,0,0,0.05)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    title="Acessar Website Oficial"
+                  >
+                    <Globe className="w-[18px] h-[18px] shrink-0" strokeWidth={1.9} />
+                    <span className="text-[15px] font-semibold tracking-[-0.01em]">Site</span>
+                  </motion.a>
+                )}
+
+                {instagramUrl && (
+                  <motion.a
+                    whileTap={{ scale: 0.95 }}
+                    href={instagramUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-[52px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#FAFAFA] text-[#111111] dark:bg-[#1C1C1E] dark:text-white border border-[#E5E5EA] dark:border-white/15 shadow-[0_4px_14px_rgba(0,0,0,0.05)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    title={instagramHandle || 'Instagram Oficial'}
+                  >
+                    <Instagram className="w-[18px] h-[18px] shrink-0" strokeWidth={1.9} />
+                    <span className="text-[15px] font-semibold tracking-[-0.01em] truncate">Instagram</span>
+                  </motion.a>
+                )}
+              </motion.div>
+            )}
 
             {/* 4. Navegação por abas */}
             <motion.div
@@ -1134,7 +1278,7 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                   transition={{ type: 'spring', stiffness: 420, damping: 30, delay: 0.04 }}
                   className="space-y-5"
                 >
-                  {/* 5. Cartões informativos lado a lado (Horário de funcionamento e Entrada) */}
+                  {/* 5. Cartões informativos lado a lado (Horário de funcionamento e Entrada — apenas dados reais) */}
                   <motion.div
                     initial={{ opacity: 0, y: 14, scale: 0.97 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1151,9 +1295,16 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                           Horário de Funcionamento
                         </span>
                       </div>
-                      <span className="mt-3 text-[15.5px] font-bold text-[#111111] dark:text-[#FFFFFF] leading-[1.3] block">
-                        {spot.hours || '09:00 - 18:00'}
-                      </span>
+                      <div className="mt-3 space-y-0.5">
+                        <span className="text-[15.5px] font-bold text-[#111111] dark:text-[#FFFFFF] leading-[1.3] block">
+                          {hoursDisplay || 'Não informado'}
+                        </span>
+                        {openingDaysDisplay && (
+                          <span className="text-[12px] text-[#71717A] dark:text-[#A1A1AA] block">
+                            {openingDaysDisplay}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="p-4 rounded-[22px] bg-[#F6F6F8] dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/10 flex flex-col justify-between min-h-[124px]">
@@ -1167,45 +1318,148 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                         </span>
                       </div>
                       <span className="mt-3 text-[15.5px] font-bold text-[#111111] dark:text-[#FFFFFF] leading-[1.3] block">
-                        {spot.price
-                          ? spot.price
-                          : spot.priceRange === 'Grátis'
-                            ? 'Gratuito'
-                            : spot.priceRange || 'Consultar'}
+                        {entryDisplay || 'Não informado'}
                       </span>
                     </div>
                   </motion.div>
 
-                  {/* 6. Botão de GPS proeminente */}
-                  <motion.button
-                    initial={{ opacity: 0, y: 14, scale: 0.97 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ type: 'spring', stiffness: 400, damping: 28, delay: 0.25 }}
-                    whileTap={{ scale: 0.96 }}
-                    type="button"
-                    onClick={() => openDirectionsMap(spot)}
-                    className="w-full h-[58px] rounded-full px-6 flex items-center justify-between bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black shadow-[0_8px_22px_rgba(0,0,0,0.14)] transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-3">
-                      <RoundedNavigationIcon className="w-[20px] h-[20px] shrink-0" size={20} />
-                      <span className="text-[16.5px] font-bold tracking-[-0.01em]">
-                        Como chegar no GPS
-                      </span>
-                    </div>
-                    <ArrowRight className="w-[21px] h-[21px] shrink-0" strokeWidth={2.2} />
-                  </motion.button>
+                  {/* 6. Botões de navegação: Como chegar no GPS + Ver no mapa */}
+                  <div className="space-y-2.5">
+                    <motion.button
+                      initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={{ type: 'spring', stiffness: 400, damping: 28, delay: 0.25 }}
+                      whileTap={{ scale: 0.96 }}
+                      type="button"
+                      onClick={() => openDirectionsMap(spot)}
+                      className="w-full h-[56px] rounded-full px-6 flex items-center justify-between bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black shadow-[0_8px_22px_rgba(0,0,0,0.14)] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3">
+                        <RoundedNavigationIcon className="w-[20px] h-[20px] shrink-0" size={20} />
+                        <span className="text-[16px] font-bold tracking-[-0.01em]">
+                          Como chegar no GPS
+                        </span>
+                      </div>
+                      <ArrowRight className="w-[20px] h-[20px] shrink-0" strokeWidth={2.2} />
+                    </motion.button>
 
-                  {/* Descrição e endereço do estabelecimento preservados abaixo */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        persistHeroPlaybackPosition();
+                        onNavigateTo(spot);
+                      }}
+                      className="w-full h-[48px] rounded-full px-5 flex items-center justify-center gap-2 bg-[#F3F3F5] hover:bg-[#E7E7EB] text-[#111111] dark:bg-[#1C1C1E] dark:hover:bg-[#27272A] dark:text-white border border-black/[0.05] dark:border-white/10 text-[14.5px] font-semibold transition-colors cursor-pointer"
+                    >
+                      <MapPin className="w-[17px] h-[17px] shrink-0" strokeWidth={2} />
+                      <span>Ver no mapa</span>
+                    </button>
+                  </div>
+
+                  {/* DICA DO GUIA — Bloco editorial destacado */}
+                  {spot.touristTip && (
+                    <div className="p-4 rounded-[22px] bg-[#FAF7F2] dark:bg-[#171512] border border-[#E6DEC8] dark:border-amber-500/20 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <Compass className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                        <span className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-amber-800 dark:text-amber-300">
+                          DICA DO GUIA
+                        </span>
+                      </div>
+                      <p className="text-[14px] text-[#27272A] dark:text-zinc-200 leading-relaxed">
+                        {spot.touristTip}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Descrição completa */}
                   {spot.description && (
-                    <p className="text-[14.5px] text-[#52525B] dark:text-zinc-300 leading-relaxed pt-1">
-                      {spot.description}
-                    </p>
+                    <div className="space-y-1.5 pt-1">
+                      <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
+                        Sobre a atração
+                      </h3>
+                      <p className="text-[14.5px] text-[#3F3F46] dark:text-zinc-300 leading-relaxed">
+                        {spot.description}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* História e contexto verificável */}
+                  {spot.historyContext && (
+                    <div className="p-4 rounded-[22px] bg-[#F6F6F8] dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/10 space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <BookOpen className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                        <h3 className="text-[12px] font-bold uppercase tracking-wider text-[#111111] dark:text-white">
+                          História e contexto
+                        </h3>
+                      </div>
+                      <p className="text-[13.5px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                        {spot.historyContext}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Detalhes práticos (Gratuidade, Tempo médio, Estacionamento) */}
+                  {(spot.freeEntryInfo || spot.averageVisitDuration || spot.parkingInfo) && (
+                    <div className="space-y-2.5">
+                      {spot.freeEntryInfo && (
+                        <div className="flex items-start gap-2.5 text-[13.5px] text-[#3F3F46] dark:text-zinc-300">
+                          <Ticket className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>
+                            <strong className="text-[#111111] dark:text-white">Gratuidade / Meia:</strong> {spot.freeEntryInfo}
+                          </span>
+                        </div>
+                      )}
+                      {spot.averageVisitDuration && (
+                        <div className="flex items-start gap-2.5 text-[13.5px] text-[#3F3F46] dark:text-zinc-300">
+                          <Hourglass className="w-4 h-4 shrink-0 mt-0.5 text-[#52525B] dark:text-[#A1A1AA]" />
+                          <span>
+                            <strong className="text-[#111111] dark:text-white">Tempo médio de visita:</strong> {spot.averageVisitDuration}
+                          </span>
+                        </div>
+                      )}
+                      {spot.parkingInfo && (
+                        <div className="flex items-start gap-2.5 text-[13.5px] text-[#3F3F46] dark:text-zinc-300">
+                          <Car className="w-4 h-4 shrink-0 mt-0.5 text-[#52525B] dark:text-[#A1A1AA]" />
+                          <span>
+                            <strong className="text-[#111111] dark:text-white">Estacionamento:</strong> {spot.parkingInfo}
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   )}
 
                   {spot.address && (
-                    <div className="flex items-center gap-2 text-[13px] text-[#71717A] dark:text-[#A1A1AA]">
-                      <MapPin className="w-4 h-4 shrink-0 text-[#52525B] dark:text-[#A1A1AA]" />
-                      <span>{spot.address}</span>
+                    <div className="flex items-start gap-2 text-[13px] text-[#71717A] dark:text-[#A1A1AA]">
+                      <MapPin className="w-4 h-4 shrink-0 mt-0.5 text-[#52525B] dark:text-[#A1A1AA]" />
+                      <span>
+                        {spot.address}
+                        {spot.neighborhood && !spot.address.toLowerCase().includes(spot.neighborhood.toLowerCase())
+                          ? ` — ${spot.neighborhood}`
+                          : ''}
+                      </span>
+                    </div>
+                  )}
+
+                  {(spot.infoSource || formattedLastVerified || activePhotoAttribution) && (
+                    <div className="pt-2.5 border-t border-black/[0.06] dark:border-white/10 space-y-1 text-[11.5px] text-[#71717A] dark:text-[#A1A1AA]">
+                      {(spot.infoSource || formattedLastVerified) && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                          {spot.infoSource && (
+                            <span className="inline-flex items-center gap-1">
+                              <Info className="w-3.5 h-3.5 shrink-0" />
+                              Fonte: {spot.infoSource}
+                            </span>
+                          )}
+                          {formattedLastVerified && (
+                            <span>Verificado em {formattedLastVerified}</span>
+                          )}
+                        </div>
+                      )}
+                      {activePhotoAttribution && (
+                        <p className="text-[11px] text-[#8E8E93] dark:text-zinc-500">
+                          Foto: {activePhotoAttribution}
+                        </p>
+                      )}
                     </div>
                   )}
                 </motion.div>
@@ -1219,35 +1473,98 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                   transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                   className="space-y-4"
                 >
-                  <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 space-y-3">
-                    <h3 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">O que esperar</h3>
-                    <ul className="space-y-2.5 text-sm text-[#52525B] dark:text-zinc-300">
-                      <li className="flex items-start gap-2">
-                        <span className="text-[#111111] dark:text-white font-bold">✓</span>
-                        <span>Mirante panorâmico com vista de tirar o fôlego para vales e montanhas</span>
-                      </li>
-                      <li className="flex items-start gap-2">
-                        <span className="text-[#111111] dark:text-white font-bold">✓</span>
-                        <span>Excelente ponto para fotografia e contemplação do pôr do sol</span>
-                      </li>
-                      <li className="flex items-start gap-2">
-                        <span className="text-[#111111] dark:text-white font-bold">✓</span>
-                        <span>Estacionamento e cafés típicos nas imediações</span>
-                      </li>
-                    </ul>
-                  </div>
+                  {spot.touristTip && (
+                    <div className="p-4 bg-[#FAF7F2] dark:bg-[#171512] rounded-[22px] border border-[#E6DEC8] dark:border-amber-500/20">
+                      <div className="flex items-center gap-2 mb-2">
+                        <Compass className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
+                        <h4 className="font-extrabold text-amber-800 dark:text-amber-300 text-xs uppercase tracking-wider">
+                          DICA DO GUIA
+                        </h4>
+                      </div>
+                      <p className="text-sm text-[#27272A] dark:text-zinc-200 leading-relaxed">
+                        {spot.touristTip}
+                      </p>
+                    </div>
+                  )}
 
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 30, delay: 0.04 }}
-                    className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10"
-                  >
-                    <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider mb-2">Dica de quem foi</h4>
-                    <p className="text-sm text-[#52525B] dark:text-zinc-300 leading-relaxed">
-                      {spot.touristTip || 'Leve um casaco quentinho, especialmente no final da tarde, pois a altitude faz a temperatura cair rapidamente!'}
-                    </p>
-                  </motion.div>
+                  {spot.visitorRecommendations && (
+                    <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                        <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                          Recomendações para visitantes
+                        </h4>
+                      </div>
+                      <p className="text-sm text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                        {spot.visitorRecommendations}
+                      </p>
+                    </div>
+                  )}
+
+                  {spot.importantNotes && (
+                    <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                          Observações importantes
+                        </h4>
+                      </div>
+                      <p className="text-sm text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                        {spot.importantNotes}
+                      </p>
+                    </div>
+                  )}
+
+                  {spot.accessibilityInfo && (
+                    <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Accessibility className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                        <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                          Acessibilidade
+                        </h4>
+                      </div>
+                      <p className="text-sm text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                        {spot.accessibilityInfo}
+                      </p>
+                    </div>
+                  )}
+
+                  {(openingDaysDisplay || spot.visitationStatus || spot.parkingInfo || spot.averageVisitDuration) && (
+                    <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Calendar className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                        <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                          Visitação e Infraestrutura
+                        </h4>
+                      </div>
+                      <p className="text-sm text-[#52525B] dark:text-zinc-300">
+                        Status: <strong className="text-[#111111] dark:text-white">{visitationLabel}</strong>
+                      </p>
+                      {openingDaysDisplay && (
+                        <p className="text-sm text-[#52525B] dark:text-zinc-300">
+                          Dias de funcionamento: <strong className="text-[#111111] dark:text-white">{openingDaysDisplay}</strong>
+                        </p>
+                      )}
+                      {spot.averageVisitDuration && (
+                        <p className="text-sm text-[#52525B] dark:text-zinc-300">
+                          Tempo médio: <strong className="text-[#111111] dark:text-white">{spot.averageVisitDuration}</strong>
+                        </p>
+                      )}
+                      {spot.parkingInfo && (
+                        <p className="text-sm text-[#52525B] dark:text-zinc-300">
+                          Estacionamento: <strong className="text-[#111111] dark:text-white">{spot.parkingInfo}</strong>
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {!spot.touristTip && !spot.accessibilityInfo && !openingDaysDisplay && !spot.visitationStatus && !spot.visitorRecommendations && !spot.importantNotes && (
+                    <div className="p-5 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 text-center">
+                      <p className="text-sm text-[#52525B] dark:text-zinc-400">
+                        Informações complementares de visitação ainda não foram registradas para este ponto turístico.
+                      </p>
+                    </div>
+                  )}
                 </motion.div>
               )}
 
@@ -1259,93 +1576,90 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                   transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                   className="space-y-4 pt-0.5 bg-transparent"
                 >
-                  {/* 3. Resumo das avaliações — Card único, amplo e minimalista */}
+                  {/* 3. Resumo das avaliações — dados reais do banco */}
                   <div className="flex items-center justify-between px-5 py-6 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]">
                     <div className="w-[43%] flex flex-col items-center justify-center pr-2">
                       <span className="text-[48px] leading-none font-extrabold text-[#0B0B0C] dark:text-[#FFFFFF] tracking-[-0.03em] tabular-nums">
-                        {Number(liveRating).toFixed(1)}
+                        {liveRating !== null ? liveRating.toFixed(1) : '—'}
                       </span>
                       <span className="text-[14.5px] font-normal text-[#6E6E73] dark:text-[#858585] mt-2 tracking-[-0.01em]">
                         {tr('de 5.0 estrelas')}
                       </span>
                     </div>
 
-                    {/* Separação visual discreta entre a nota e as estrelas */}
                     <div className="w-[1px] h-[58px] bg-[#DCDCE1] dark:bg-white/10 shrink-0" />
 
                     <div className="w-[56%] flex flex-col items-center justify-center pl-2">
-                      <SummaryRatingStars rating={Number(liveRating)} idPrefix="mobile-summary" />
+                      <SummaryRatingStars rating={Number(liveRating ?? 0)} idPrefix="mobile-summary" />
                       <span className="text-[15px] font-normal text-[#6E6E73] dark:text-[#858585] mt-2.5 tracking-[-0.01em] tabular-nums">
-                        {tr(`${liveReviewCount} avaliações`)}
+                        {liveReviewCount === 1
+                          ? tr('1 avaliação')
+                          : tr(`${liveReviewCount} avaliações`)}
                       </span>
                     </div>
                   </div>
 
-                  {/* 4. Avaliações dos usuários — Cards modernos seguindo exatamente a referência */}
-                  {(reviewsList.length > 0
-                    ? reviewsList.slice(0, 2)
-                    : [
-                        {
-                          id: 'default-1',
-                          user_name: 'Mariana Costa',
-                          rating: 5,
-                          comment:
-                            'Lugar espetacular! Vista incrível de Campos do Jordão e clima super agradável.',
-                          created_at: 'Há 2 dias',
-                        },
-                        {
-                          id: 'default-2',
-                          user_name: 'Lucas Ferreira',
-                          rating: 5,
-                          comment:
-                            'Pôr do sol inesquecível. Recomendo chegar pelo menos 40 minutos antes.',
-                          created_at: 'Há 1 semana',
-                        },
-                      ]
-                  ).map((rev, idx) => (
-                    <motion.div
-                      key={rev.id || idx}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1], delay: 0.04 * Math.min(idx, 4) }}
-                      className="p-5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <img
-                            src={getReviewUserAvatar(rev, idx)}
-                            alt={rev.user_name || 'Visitante'}
-                            className="w-[48px] h-[48px] rounded-full object-cover shrink-0 bg-[#E5E5EA] dark:bg-[#262626]"
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = REVIEW_AVATAR_FALLBACKS[idx % REVIEW_AVATAR_FALLBACKS.length];
-                            }}
-                          />
-                          <div className="flex flex-col min-w-0">
-                            <span className="text-[17px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.2] tracking-[-0.015em] truncate">
-                              {rev.user_name || 'Visitante'}
-                            </span>
-                            <span className="text-[14px] font-normal text-[#8E8E93] dark:text-[#858585] leading-[1.2] mt-1">
-                              {formatReviewDateLabel(rev.created_at)}
-                            </span>
+                  {/* 4. Avaliações reais dos usuários */}
+                  {reviewsList.length > 0 ? (
+                    reviewsList.slice(0, 2).map((rev, idx) => (
+                      <motion.div
+                        key={rev.id || idx}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1], delay: 0.04 * Math.min(idx, 4) }}
+                        className="p-5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <img
+                              src={getReviewUserAvatar(rev, idx)}
+                              alt={rev.user_name || 'Visitante'}
+                              className="w-[48px] h-[48px] rounded-full object-cover shrink-0 bg-[#E5E5EA] dark:bg-[#262626]"
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = REVIEW_AVATAR_FALLBACKS[idx % REVIEW_AVATAR_FALLBACKS.length];
+                              }}
+                            />
+                            <div className="flex flex-col min-w-0">
+                              <span className="text-[17px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.2] tracking-[-0.015em] truncate">
+                                {rev.user_name || 'Visitante'}
+                              </span>
+                              <span className="text-[14px] font-normal text-[#8E8E93] dark:text-[#858585] leading-[1.2] mt-1">
+                                {formatReviewDateLabel(rev.created_at)}
+                              </span>
+                            </div>
                           </div>
+                          <UserReviewStars rating={Number(rev.rating ?? 5)} />
                         </div>
-                        <UserReviewStars rating={Number(rev.rating ?? 5)} />
-                      </div>
-                      <p className="mt-3.5 text-[16px] font-normal text-[#1C1C1E] dark:text-zinc-200 leading-[1.42] tracking-[-0.01em]">
-                        {rev.comment}
+                        <p className="mt-3.5 text-[16px] font-normal text-[#1C1C1E] dark:text-zinc-200 leading-[1.42] tracking-[-0.01em]">
+                          {rev.comment}
+                        </p>
+                      </motion.div>
+                    ))
+                  ) : (
+                    <div className="p-6 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 text-center">
+                      <p className="text-[15px] font-semibold text-[#0B0B0C] dark:text-white">
+                        Ainda não há avaliações para este local
                       </p>
-                    </motion.div>
-                  ))}
+                      <p className="text-[13px] text-[#6E6E73] dark:text-[#858585] mt-1">
+                        Seja o primeiro visitante a compartilhar sua experiência real.
+                      </p>
+                    </div>
+                  )}
 
-                  {/* 5. Botão inferior — Ver todas as avaliações */}
+                  {/* 5. Botão inferior — Ver ou escrever avaliações */}
                   <button
                     type="button"
-                    onClick={() => setIsAllReviewsOpen(true)}
+                    onClick={() => {
+                      setIsAllReviewsOpen(true);
+                      if (reviewsList.length === 0) setShowWriteReviewForm(true);
+                    }}
                     className="w-full h-[56px] rounded-full bg-[#FFFFFF] dark:bg-[#171717] border border-[#E5E5EA] dark:border-white/10 shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-none flex items-center justify-center gap-1.5 text-[16.5px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] tracking-[-0.01em] hover:bg-[#FAFAFC] dark:hover:bg-[#222222] active:scale-[0.98] transition-all cursor-pointer"
                   >
-                    <span>{tr('Ver todas as avaliações')}</span>
+                    <span>
+                      {reviewsList.length > 0 ? tr('Ver todas as avaliações') : tr('Avaliar este local')}
+                    </span>
                     <ChevronRight className="w-[19px] h-[19px] text-[#0B0B0C] dark:text-[#FFFFFF] shrink-0" strokeWidth={2.4} />
                   </button>
                 </motion.div>
@@ -1377,19 +1691,59 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
             onClick={handleToggleHeroPlayPause}
             className="relative w-full h-full rounded-[18px] overflow-hidden bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/60 dark:border-[#262626] cursor-pointer"
           >
-            <img
-              src={getSpotImage(spot)}
-              alt={spot.name}
-              className={`w-full h-full object-cover select-none transition-all duration-700 ease-out ${
-                showHeroVideo && currentHeroVideo ? 'opacity-0 scale-105 blur-md' : 'opacity-100 scale-100 blur-0'
-              }`}
-              loading="eager"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = getSpotFallbackImage(spot.name, spot.category);
-              }}
-            />
+            {activeHeroPhoto ? (
+              <img
+                src={activeHeroPhoto}
+                alt={spot.name}
+                className={`w-full h-full object-cover select-none transition-all duration-700 ease-out ${
+                  showHeroVideo && currentHeroVideo ? 'opacity-0 scale-105 blur-md' : 'opacity-100 scale-100 blur-0'
+                }`}
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() => setHeroImgError(true)}
+              />
+            ) : (
+              <SpotPhotoPlaceholder
+                variant="hero"
+                dark
+                showSublabel
+                className="w-full h-full"
+              />
+            )}
+
+            {/* Desktop Gallery Selector (when spot has > 1 real photo) */}
+            {spotPhotos.length > 1 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-3.5 left-3.5 z-20 flex items-center gap-1.5 p-1.5 rounded-2xl bg-black/55 backdrop-blur-md border border-white/15 max-w-[calc(100%-64px)] overflow-x-auto scrollbar-none"
+              >
+                {spotPhotos.map((photoUrl, idx) => (
+                  <button
+                    key={`${photoUrl}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      setHeroImgError(false);
+                      setActivePhotoIndex(idx);
+                    }}
+                    className={`w-12 h-9 rounded-lg overflow-hidden shrink-0 border-2 transition-all cursor-pointer ${
+                      safePhotoIndex === idx
+                        ? 'border-white scale-[1.03]'
+                        : 'border-transparent opacity-70 hover:opacity-100'
+                    }`}
+                    aria-label={`Ver foto ${idx + 1} de ${spot.name}`}
+                  >
+                    <img
+                      src={photoUrl}
+                      alt={`${spot.name} - foto ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Autoplay 1.2x Community Video on Desktop Hero */}
             {isDesktop && showHeroVideo && currentHeroVideo && (
@@ -1540,53 +1894,100 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
 
         {/* RIGHT COLUMN (42-44% on Desktop): Structured Info, Actions & Integrated Tabs */}
         <div className="flex-1 lg:w-[44%] xl:w-[42%] h-full min-h-0 flex flex-col bg-white dark:bg-[#000000] px-5 py-4 lg:px-7 lg:py-6 overflow-hidden">
-          {/* 1 & 2. Full Name + Verification Indicator */}
-          <div className="flex items-center gap-2.5 shrink-0 bg-transparent">
-            <h1 className="text-2xl xl:text-[27px] font-extrabold tracking-[-0.02em] text-[#0B0B0C] dark:text-white leading-tight">
-              {spot.name}
-            </h1>
-            <VerifiedBadge className="w-[20px] h-[20px] shrink-0" />
+          {/* 1 & 2. Full Name + Popular Name + Verification Indicator + Short Summary */}
+          <div className="shrink-0 bg-transparent space-y-1">
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl xl:text-[27px] font-extrabold tracking-[-0.02em] text-[#0B0B0C] dark:text-white leading-tight">
+                {spot.name}
+              </h1>
+              <VerifiedBadge className="w-[20px] h-[20px] shrink-0" />
+            </div>
+            {spot.popularName && spot.popularName.toLowerCase() !== spot.name.toLowerCase() && (
+              <p className="text-[12px] font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                Também conhecido como {spot.popularName}
+              </p>
+            )}
+            {spot.shortSummary && (
+              <p className="text-[13px] text-[#52525B] dark:text-[#A1A1AA] leading-snug">
+                {spot.shortSummary}
+              </p>
+            )}
           </div>
 
-          {/* 3. Three Uniform Indicators (Rating, Distance, Views) */}
-          <div className="grid grid-cols-3 gap-2 mt-3.5 shrink-0 bg-transparent">
-            <div className="h-[38px] px-2.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0 tabular-nums">
-              <Star className="w-4 h-4 fill-[#111111] text-[#111111] dark:fill-white dark:text-white shrink-0" />
-              <span className="text-[13px] font-bold text-[#111111] dark:text-white">{Number(liveRating).toFixed(1)}</span>
-              <span className="text-[12.5px] font-medium text-[#71717A] dark:text-[#A1A1AA]">({liveReviewCount})</span>
+          {/* 3. Real Indicators (Rating, Visitation Status, Category) */}
+          <div className="flex flex-wrap items-center gap-2 mt-3.5 shrink-0 bg-transparent">
+            {liveRating !== null && liveReviewCount > 0 ? (
+              <div className="h-[34px] px-3 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 tabular-nums">
+                <Star className="w-3.5 h-3.5 fill-[#111111] text-[#111111] dark:fill-white dark:text-white shrink-0" />
+                <span className="text-[12.5px] font-bold text-[#111111] dark:text-white">{liveRating.toFixed(1)}</span>
+                <span className="text-[12px] font-medium text-[#71717A] dark:text-[#A1A1AA]">({liveReviewCount})</span>
+              </div>
+            ) : (
+              <div className="h-[34px] px-3 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5">
+                <Star className="w-3.5 h-3.5 text-[#71717A] dark:text-[#A1A1AA] shrink-0" />
+                <span className="text-[12px] font-semibold text-[#52525B] dark:text-[#D4D4D8]">Sem avaliações</span>
+              </div>
+            )}
+            <div className="h-[34px] px-3 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span className="text-[12px] font-semibold text-[#52525B] dark:text-[#D4D4D8] truncate">{visitationLabel}</span>
             </div>
-            <div className="h-[38px] px-2.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0 tabular-nums">
-              <MapPin className="w-4 h-4 text-[#111111] dark:text-white shrink-0" strokeWidth={2} />
-              <span className="text-[13px] font-semibold text-[#52525B] dark:text-[#D4D4D8] truncate">{distance}</span>
-            </div>
-            <div className="h-[38px] px-2.5 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center gap-1.5 min-w-0 tabular-nums">
-              <Eye className="w-4 h-4 text-[#3F3F46] dark:text-[#A1A1AA] shrink-0" strokeWidth={1.9} />
-              <span className="text-[13px] font-semibold text-[#52525B] dark:text-[#D4D4D8] truncate">{views}</span>
-            </div>
+            {spot.categoryLabel && (
+              <div className="h-[34px] px-3 rounded-full bg-[#F3F3F5] dark:bg-[#1C1C1E] dark:border dark:border-white/10 flex items-center justify-center min-w-0">
+                <span className="text-[12px] font-semibold text-[#52525B] dark:text-[#D4D4D8] truncate">{spot.categoryLabel}</span>
+              </div>
+            )}
           </div>
 
-          {/* 4. Action Buttons Side-by-Side (Ligar, Site) */}
-          <div className="grid grid-cols-2 gap-3 mt-4 shrink-0">
-            <a
-              href={phoneHref}
-              className="h-[48px] px-4 rounded-full bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black text-[14.5px] font-semibold flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(0,0,0,0.12)] transition-colors cursor-pointer"
-              title="Ligar para o local"
+          {/* 4. Action Buttons Side-by-Side (only for confirmed channels) */}
+          {actionLinksCount > 0 && (
+            <div
+              className={`grid gap-2.5 mt-4 shrink-0 ${
+                actionLinksCount === 3
+                  ? 'grid-cols-3'
+                  : actionLinksCount === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-1'
+              }`}
             >
-              <Phone className="w-[17px] h-[17px] shrink-0" strokeWidth={2} />
-              <span>Ligar</span>
-            </a>
+              {phoneHref && (
+                <a
+                  href={phoneHref}
+                  className="h-[46px] px-4 rounded-full bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black text-[14px] font-semibold flex items-center justify-center gap-2 shadow-[0_6px_16px_rgba(0,0,0,0.12)] transition-colors cursor-pointer"
+                  title="Ligar para o local"
+                >
+                  <Phone className="w-[16px] h-[16px] shrink-0" strokeWidth={2} />
+                  <span>Ligar</span>
+                </a>
+              )}
 
-            <a
-              href={websiteHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="h-[48px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#FAFAFA] text-[#111111] dark:bg-[#1C1C1E] dark:text-white border border-[#E5E5EA] dark:border-white/15 text-[14.5px] font-semibold flex items-center justify-center gap-2 shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-colors cursor-pointer"
-              title="Acessar site oficial"
-            >
-              <Globe className="w-[17px] h-[17px] shrink-0" strokeWidth={1.9} />
-              <span>Site</span>
-            </a>
-          </div>
+              {websiteHref && (
+                <a
+                  href={websiteHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-[46px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#FAFAFA] text-[#111111] dark:bg-[#1C1C1E] dark:text-white border border-[#E5E5EA] dark:border-white/15 text-[14px] font-semibold flex items-center justify-center gap-2 shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-colors cursor-pointer"
+                  title="Acessar site oficial"
+                >
+                  <Globe className="w-[16px] h-[16px] shrink-0" strokeWidth={1.9} />
+                  <span>Site</span>
+                </a>
+              )}
+
+              {instagramUrl && (
+                <a
+                  href={instagramUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-[46px] px-4 rounded-full bg-[#FFFFFF] hover:bg-[#FAFAFA] text-[#111111] dark:bg-[#1C1C1E] dark:text-white border border-[#E5E5EA] dark:border-white/15 text-[14px] font-semibold flex items-center justify-center gap-2 shadow-[0_4px_12px_rgba(0,0,0,0.05)] transition-colors cursor-pointer"
+                  title={instagramHandle || 'Instagram Oficial'}
+                >
+                  <Instagram className="w-[16px] h-[16px] shrink-0" strokeWidth={1.9} />
+                  <span>Instagram</span>
+                </a>
+              )}
+            </div>
+          )}
 
           {/* 5. Horizontal Desktop Tab Navigation (Sobre, Experiência, Avaliações) */}
           <div className="grid grid-cols-3 border-b border-[#EFEFF1] dark:border-[#262626] mt-5 shrink-0" role="tablist">
@@ -1637,9 +2038,16 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                         Horário de Funcionamento
                       </span>
                     </div>
-                    <span className="mt-2.5 text-[14.5px] font-bold text-[#111111] dark:text-white leading-snug block">
-                      {spot.hours || '09:00 - 18:00'}
-                    </span>
+                    <div className="mt-2.5 space-y-0.5">
+                      <span className="text-[14.5px] font-bold text-[#111111] dark:text-white leading-snug block">
+                        {hoursDisplay || 'Não informado'}
+                      </span>
+                      {openingDaysDisplay && (
+                        <span className="text-[11.5px] text-[#71717A] dark:text-[#A1A1AA] block">
+                          {openingDaysDisplay}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="p-4 rounded-[20px] bg-[#F6F6F8] dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/10 flex flex-col justify-between min-h-[108px]">
                     <div className="flex items-start gap-2">
@@ -1649,38 +2057,139 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                       </span>
                     </div>
                     <span className="mt-2.5 text-[14.5px] font-bold text-[#111111] dark:text-white leading-snug block">
-                      {spot.price
-                        ? spot.price
-                        : spot.priceRange === 'Grátis'
-                          ? 'Gratuito'
-                          : spot.priceRange || 'Consultar'}
+                      {entryDisplay || 'Não informado'}
                     </span>
                   </div>
                 </div>
 
-                {/* Desktop GPS CTA */}
-                <button
-                  type="button"
-                  onClick={() => openDirectionsMap(spot)}
-                  className="w-full h-[52px] rounded-full px-5 flex items-center justify-between bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black shadow-[0_6px_18px_rgba(0,0,0,0.12)] transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <RoundedNavigationIcon className="w-[18px] h-[18px] shrink-0" size={18} />
-                    <span className="text-[15px] font-bold">Como chegar no GPS</span>
+                {/* Desktop GPS CTA + Ver no mapa */}
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => openDirectionsMap(spot)}
+                    className="w-full h-[50px] rounded-full px-5 flex items-center justify-between bg-[#0B0B0C] hover:bg-[#1C1C1E] text-white dark:bg-white dark:text-black shadow-[0_6px_18px_rgba(0,0,0,0.12)] transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <RoundedNavigationIcon className="w-[18px] h-[18px] shrink-0" size={18} />
+                      <span className="text-[14.5px] font-bold">Como chegar no GPS</span>
+                    </div>
+                    <ArrowRight className="w-[18px] h-[18px] shrink-0" strokeWidth={2.2} />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      persistHeroPlaybackPosition();
+                      onNavigateTo(spot);
+                    }}
+                    className="w-full h-[42px] rounded-full px-4 flex items-center justify-center gap-2 bg-[#F3F3F5] hover:bg-[#E7E7EB] text-[#111111] dark:bg-[#1C1C1E] dark:hover:bg-[#27272A] dark:text-white border border-black/[0.05] dark:border-white/10 text-[13.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <MapPin className="w-4 h-4 shrink-0" strokeWidth={2} />
+                    <span>Ver no mapa</span>
+                  </button>
+                </div>
+
+                {/* DICA DO GUIA — Bloco editorial destacado */}
+                {spot.touristTip && (
+                  <div className="p-3.5 rounded-[18px] bg-[#FAF7F2] dark:bg-[#171512] border border-[#E6DEC8] dark:border-amber-500/20 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <Compass className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <span className="text-[11px] font-extrabold uppercase tracking-[0.08em] text-amber-800 dark:text-amber-300">
+                        DICA DO GUIA
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-[#27272A] dark:text-zinc-200 leading-relaxed">
+                      {spot.touristTip}
+                    </p>
                   </div>
-                  <ArrowRight className="w-[19px] h-[19px] shrink-0" strokeWidth={2.2} />
-                </button>
+                )}
 
                 {spot.description && (
-                  <p className="text-[13.5px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
-                    {spot.description}
-                  </p>
+                  <div className="space-y-1">
+                    <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#71717A] dark:text-[#A1A1AA]">
+                      Sobre a atração
+                    </h3>
+                    <p className="text-[13.5px] text-[#3F3F46] dark:text-zinc-300 leading-relaxed">
+                      {spot.description}
+                    </p>
+                  </div>
+                )}
+
+                {spot.historyContext && (
+                  <div className="p-3.5 rounded-[18px] bg-[#F6F6F8] dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/10 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-[#111111] dark:text-white shrink-0" />
+                      <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#111111] dark:text-white">
+                        História e contexto
+                      </h3>
+                    </div>
+                    <p className="text-[12.5px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                      {spot.historyContext}
+                    </p>
+                  </div>
+                )}
+
+                {(spot.freeEntryInfo || spot.averageVisitDuration || spot.parkingInfo) && (
+                  <div className="space-y-2 text-[12.5px] text-[#3F3F46] dark:text-zinc-300">
+                    {spot.freeEntryInfo && (
+                      <div className="flex items-start gap-2">
+                        <Ticket className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>
+                          <strong className="text-[#111111] dark:text-white">Gratuidade / Meia:</strong> {spot.freeEntryInfo}
+                        </span>
+                      </div>
+                    )}
+                    {spot.averageVisitDuration && (
+                      <div className="flex items-start gap-2">
+                        <Hourglass className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#52525B] dark:text-[#A1A1AA]" />
+                        <span>
+                          <strong className="text-[#111111] dark:text-white">Tempo médio:</strong> {spot.averageVisitDuration}
+                        </span>
+                      </div>
+                    )}
+                    {spot.parkingInfo && (
+                      <div className="flex items-start gap-2">
+                        <Car className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#52525B] dark:text-[#A1A1AA]" />
+                        <span>
+                          <strong className="text-[#111111] dark:text-white">Estacionamento:</strong> {spot.parkingInfo}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 )}
 
                 {spot.address && (
-                  <div className="flex items-center gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-[#52525B] dark:text-[#A1A1AA]" />
-                    <span>{spot.address}</span>
+                  <div className="flex items-start gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#52525B] dark:text-[#A1A1AA]" />
+                    <span>
+                      {spot.address}
+                      {spot.neighborhood && !spot.address.toLowerCase().includes(spot.neighborhood.toLowerCase())
+                        ? ` — ${spot.neighborhood}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+
+                {(spot.infoSource || formattedLastVerified || activePhotoAttribution) && (
+                  <div className="pt-2 border-t border-black/[0.06] dark:border-white/10 space-y-1 text-[11px] text-[#71717A] dark:text-[#A1A1AA]">
+                    {(spot.infoSource || formattedLastVerified) && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        {spot.infoSource && (
+                          <span className="inline-flex items-center gap-1">
+                            <Info className="w-3 h-3 shrink-0" />
+                            Fonte: {spot.infoSource}
+                          </span>
+                        )}
+                        {formattedLastVerified && (
+                          <span>Verificado em {formattedLastVerified}</span>
+                        )}
+                      </div>
+                    )}
+                    {activePhotoAttribution && (
+                      <p className="text-[10.5px] text-[#8E8E93] dark:text-zinc-500">
+                        Foto: {activePhotoAttribution}
+                      </p>
+                    )}
                   </div>
                 )}
               </motion.div>
@@ -1694,34 +2203,98 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                 transition={{ duration: 0.48, ease: [0.16, 1, 0.3, 1] }}
                 className="space-y-3.5"
               >
-                <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10 space-y-2.5">
-                  <h3 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
-                    O que esperar
-                  </h3>
-                  <ul className="space-y-2 text-[13px] text-[#52525B] dark:text-zinc-300">
-                    <li className="flex items-start gap-2">
-                      <span className="text-[#111111] dark:text-white font-bold">✓</span>
-                      <span>Mirante panorâmico com vista de tirar o fôlego para vales e montanhas</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="text-[#111111] dark:text-white font-bold">✓</span>
-                      <span>Excelente ponto para fotografia e contemplação do pôr do sol</span>
-                    </li>
-                    <li className="flex items-start gap-2">
-                      <span className="text-[#111111] dark:text-white font-bold">✓</span>
-                      <span>Estacionamento e cafés típicos nas imediações</span>
-                    </li>
-                  </ul>
-                </div>
+                {spot.touristTip && (
+                  <div className="p-4 bg-[#FAF7F2] dark:bg-[#171512] rounded-[20px] border border-[#E6DEC8] dark:border-amber-500/20">
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <Compass className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                      <h4 className="font-extrabold text-amber-800 dark:text-amber-300 text-xs uppercase tracking-wider">
+                        DICA DO GUIA
+                      </h4>
+                    </div>
+                    <p className="text-[13px] text-[#27272A] dark:text-zinc-200 leading-relaxed">
+                      {spot.touristTip}
+                    </p>
+                  </div>
+                )}
 
-                <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[22px] border border-black/[0.04] dark:border-white/10">
-                  <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider mb-1.5">
-                    Dica de quem foi
-                  </h4>
-                  <p className="text-[13px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
-                    {spot.touristTip || 'Leve um casaco quentinho, especialmente no final da tarde, pois a altitude faz a temperatura cair rapidamente!'}
-                  </p>
-                </div>
+                {spot.visitorRecommendations && (
+                  <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.04] dark:border-white/10 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                      <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                        Recomendações para visitantes
+                      </h4>
+                    </div>
+                    <p className="text-[13px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                      {spot.visitorRecommendations}
+                    </p>
+                  </div>
+                )}
+
+                {spot.importantNotes && (
+                  <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.04] dark:border-white/10 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                        Observações importantes
+                      </h4>
+                    </div>
+                    <p className="text-[13px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                      {spot.importantNotes}
+                    </p>
+                  </div>
+                )}
+
+                {spot.accessibilityInfo && (
+                  <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.04] dark:border-white/10 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Accessibility className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                      <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                        Acessibilidade
+                      </h4>
+                    </div>
+                    <p className="text-[13px] text-[#52525B] dark:text-zinc-300 leading-relaxed">
+                      {spot.accessibilityInfo}
+                    </p>
+                  </div>
+                )}
+
+                {(openingDaysDisplay || spot.visitationStatus || spot.parkingInfo || spot.averageVisitDuration) && (
+                  <div className="p-4 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.04] dark:border-white/10 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#111111] dark:text-white shrink-0" />
+                      <h4 className="font-bold text-[#111111] dark:text-white text-xs uppercase tracking-wider">
+                        Visitação e Infraestrutura
+                      </h4>
+                    </div>
+                    <p className="text-[13px] text-[#52525B] dark:text-zinc-300">
+                      Status: <strong className="text-[#111111] dark:text-white">{visitationLabel}</strong>
+                    </p>
+                    {openingDaysDisplay && (
+                      <p className="text-[13px] text-[#52525B] dark:text-zinc-300">
+                        Dias de funcionamento: <strong className="text-[#111111] dark:text-white">{openingDaysDisplay}</strong>
+                      </p>
+                    )}
+                    {spot.averageVisitDuration && (
+                      <p className="text-[13px] text-[#52525B] dark:text-zinc-300">
+                        Tempo médio: <strong className="text-[#111111] dark:text-white">{spot.averageVisitDuration}</strong>
+                      </p>
+                    )}
+                    {spot.parkingInfo && (
+                      <p className="text-[13px] text-[#52525B] dark:text-zinc-300">
+                        Estacionamento: <strong className="text-[#111111] dark:text-white">{spot.parkingInfo}</strong>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {!spot.touristTip && !spot.accessibilityInfo && !openingDaysDisplay && !spot.visitationStatus && !spot.visitorRecommendations && !spot.importantNotes && (
+                  <div className="p-5 bg-[#F6F6F8] dark:bg-[#1C1C1E] rounded-[20px] border border-black/[0.04] dark:border-white/10 text-center">
+                    <p className="text-[13px] text-[#52525B] dark:text-zinc-400">
+                      Informações complementares de visitação ainda não foram registradas para este ponto turístico.
+                    </p>
+                  </div>
+                )}
               </motion.div>
             )}
 
@@ -1737,7 +2310,7 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                 <div className="flex items-center justify-between px-5 py-5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[24px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]">
                   <div className="w-[43%] flex flex-col items-center justify-center pr-2">
                     <span className="text-[42px] leading-none font-extrabold text-[#0B0B0C] dark:text-[#FFFFFF] tracking-[-0.03em] tabular-nums">
-                      {Number(liveRating).toFixed(1)}
+                      {liveRating !== null ? liveRating.toFixed(1) : '—'}
                     </span>
                     <span className="text-[13.5px] font-normal text-[#6E6E73] dark:text-[#858585] mt-2 tracking-[-0.01em]">
                       {tr('de 5.0 estrelas')}
@@ -1747,75 +2320,73 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                   <div className="w-[1px] h-[54px] bg-[#DCDCE1] dark:bg-white/10 shrink-0" />
 
                   <div className="w-[56%] flex flex-col items-center justify-center pl-2">
-                    <SummaryRatingStars rating={Number(liveRating)} idPrefix="desktop-summary" />
+                    <SummaryRatingStars rating={Number(liveRating ?? 0)} idPrefix="desktop-summary" />
                     <span className="text-[14px] font-normal text-[#6E6E73] dark:text-[#858585] mt-2 tracking-[-0.01em] tabular-nums">
-                      {tr(`${liveReviewCount} avaliações`)}
+                      {liveReviewCount === 1
+                        ? tr('1 avaliação')
+                        : tr(`${liveReviewCount} avaliações`)}
                     </span>
                   </div>
                 </div>
 
-                {/* Avaliações dos usuários */}
-                {(reviewsList.length > 0
-                  ? reviewsList.slice(0, 2)
-                  : [
-                      {
-                        id: 'default-1',
-                        user_name: 'Mariana Costa',
-                        rating: 5,
-                        comment:
-                          'Lugar espetacular! Vista incrível de Campos do Jordão e clima super agradável.',
-                        created_at: 'Há 2 dias',
-                      },
-                      {
-                        id: 'default-2',
-                        user_name: 'Lucas Ferreira',
-                        rating: 5,
-                        comment:
-                          'Pôr do sol inesquecível. Recomendo chegar pelo menos 40 minutos antes.',
-                        created_at: 'Há 1 semana',
-                      },
-                    ]
-                ).map((rev, idx) => (
-                  <div
-                    key={rev.id || idx}
-                    className="p-4.5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[24px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={getReviewUserAvatar(rev, idx)}
-                          alt={rev.user_name || 'Visitante'}
-                          className="w-[44px] h-[44px] rounded-full object-cover shrink-0 bg-[#E5E5EA] dark:bg-[#262626]"
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = REVIEW_AVATAR_FALLBACKS[idx % REVIEW_AVATAR_FALLBACKS.length];
-                          }}
-                        />
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[15.5px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.2] tracking-[-0.015em] truncate">
-                            {rev.user_name || 'Visitante'}
-                          </span>
-                          <span className="text-[13px] font-normal text-[#8E8E93] dark:text-[#858585] leading-[1.2] mt-0.5">
-                            {formatReviewDateLabel(rev.created_at)}
-                          </span>
+                {/* Avaliações reais dos usuários */}
+                {reviewsList.length > 0 ? (
+                  reviewsList.slice(0, 2).map((rev, idx) => (
+                    <div
+                      key={rev.id || idx}
+                      className="p-4.5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[24px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={getReviewUserAvatar(rev, idx)}
+                            alt={rev.user_name || 'Visitante'}
+                            className="w-[44px] h-[44px] rounded-full object-cover shrink-0 bg-[#E5E5EA] dark:bg-[#262626]"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = REVIEW_AVATAR_FALLBACKS[idx % REVIEW_AVATAR_FALLBACKS.length];
+                            }}
+                          />
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[15.5px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.2] tracking-[-0.015em] truncate">
+                              {rev.user_name || 'Visitante'}
+                            </span>
+                            <span className="text-[13px] font-normal text-[#8E8E93] dark:text-[#858585] leading-[1.2] mt-0.5">
+                              {formatReviewDateLabel(rev.created_at)}
+                            </span>
+                          </div>
                         </div>
+                        <UserReviewStars rating={Number(rev.rating ?? 5)} />
                       </div>
-                      <UserReviewStars rating={Number(rev.rating ?? 5)} />
+                      <p className="mt-3 text-[14.5px] font-normal text-[#1C1C1E] dark:text-zinc-200 leading-[1.42] tracking-[-0.01em]">
+                        {rev.comment}
+                      </p>
                     </div>
-                    <p className="mt-3 text-[14.5px] font-normal text-[#1C1C1E] dark:text-zinc-200 leading-[1.42] tracking-[-0.01em]">
-                      {rev.comment}
+                  ))
+                ) : (
+                  <div className="p-5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[24px] border border-[#EBEBEF] dark:border-white/10 text-center">
+                    <p className="text-[14px] font-semibold text-[#0B0B0C] dark:text-white">
+                      Ainda não há avaliações para este local
+                    </p>
+                    <p className="text-[12.5px] text-[#6E6E73] dark:text-[#858585] mt-1">
+                      Seja o primeiro visitante a compartilhar sua experiência real.
                     </p>
                   </div>
-                ))}
+                )}
 
-                {/* Botão inferior — Ver todas as avaliações */}
+                {/* Botão inferior — Ver todas ou avaliar */}
                 <button
                   type="button"
-                  onClick={() => setIsAllReviewsOpen(true)}
+                  onClick={() => {
+                    setIsAllReviewsOpen(true);
+                    if (reviewsList.length === 0) setShowWriteReviewForm(true);
+                  }}
                   className="w-full h-[52px] rounded-full bg-[#FFFFFF] dark:bg-[#171717] border border-[#E5E5EA] dark:border-white/10 shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-none flex items-center justify-center gap-1.5 text-[15.5px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] tracking-[-0.01em] hover:bg-[#FAFAFC] dark:hover:bg-[#222222] active:scale-[0.98] transition-all cursor-pointer"
                 >
-                  <span>{tr('Ver todas as avaliações')}</span>
+                  <span>
+                    {reviewsList.length > 0 ? tr('Ver todas as avaliações') : tr('Avaliar este local')}
+                  </span>
                   <ChevronRight className="w-[18px] h-[18px] text-[#0B0B0C] dark:text-[#FFFFFF] shrink-0" strokeWidth={2.4} />
                 </button>
               </motion.div>
@@ -1879,7 +2450,7 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
               <div className="flex items-center justify-between px-5 py-6 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]">
                 <div className="w-[43%] flex flex-col items-center justify-center pr-2">
                   <span className="text-[48px] leading-none font-extrabold text-[#0B0B0C] dark:text-[#FFFFFF] tracking-[-0.03em] tabular-nums">
-                    {Number(liveRating).toFixed(1)}
+                    {liveRating !== null ? liveRating.toFixed(1) : '—'}
                   </span>
                   <span className="text-[14.5px] font-normal text-[#6E6E73] dark:text-[#858585] mt-2 tracking-[-0.01em]">
                     {tr('de 5.0 estrelas')}
@@ -1889,9 +2460,11 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                 <div className="w-[1px] h-[58px] bg-[#DCDCE1] dark:bg-white/10 shrink-0" />
 
                 <div className="w-[56%] flex flex-col items-center justify-center pl-2">
-                  <SummaryRatingStars rating={Number(liveRating)} idPrefix="modal-summary" />
+                  <SummaryRatingStars rating={Number(liveRating ?? 0)} idPrefix="modal-summary" />
                   <span className="text-[15px] font-normal text-[#6E6E73] dark:text-[#858585] mt-2.5 tracking-[-0.01em] tabular-nums">
-                    {tr(`${liveReviewCount} avaliações`)}
+                    {liveReviewCount === 1
+                      ? tr('1 avaliação')
+                      : tr(`${liveReviewCount} avaliações`)}
                   </span>
                 </div>
               </div>
@@ -1961,60 +2534,51 @@ export const SpotDetailSheet: React.FC<SpotDetailSheetProps> = React.memo(({
                 )}
               </AnimatePresence>
 
-              {/* Lista completa de avaliações */}
-              {(reviewsList.length > 0
-                ? reviewsList
-                : [
-                    {
-                      id: 'default-1',
-                      user_name: 'Mariana Costa',
-                      rating: 5,
-                      comment:
-                        'Lugar espetacular! Vista incrível de Campos do Jordão e clima super agradável.',
-                      created_at: 'Há 2 dias',
-                    },
-                    {
-                      id: 'default-2',
-                      user_name: 'Lucas Ferreira',
-                      rating: 5,
-                      comment:
-                        'Pôr do sol inesquecível. Recomendo chegar pelo menos 40 minutos antes.',
-                      created_at: 'Há 1 semana',
-                    },
-                  ]
-              ).map((rev, idx) => (
-                <div
-                  key={rev.id || idx}
-                  className="p-5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <img
-                        src={getReviewUserAvatar(rev, idx)}
-                        alt={rev.user_name || 'Visitante'}
-                        className="w-[48px] h-[48px] rounded-full object-cover shrink-0 bg-[#E5E5EA] dark:bg-[#262626]"
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          (e.target as HTMLImageElement).src = REVIEW_AVATAR_FALLBACKS[idx % REVIEW_AVATAR_FALLBACKS.length];
-                        }}
-                      />
-                      <div className="flex flex-col min-w-0">
-                        <span className="text-[17px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.2] tracking-[-0.015em] truncate">
-                          {rev.user_name || 'Visitante'}
-                        </span>
-                        <span className="text-[14px] font-normal text-[#8E8E93] dark:text-[#858585] leading-[1.2] mt-1">
-                          {formatReviewDateLabel(rev.created_at)}
-                        </span>
+              {/* Lista completa de avaliações reais */}
+              {reviewsList.length > 0 ? (
+                reviewsList.map((rev, idx) => (
+                  <div
+                    key={rev.id || idx}
+                    className="p-5 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 shadow-[0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_4px_20px_rgba(0,0,0,0.35)]"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <img
+                          src={getReviewUserAvatar(rev, idx)}
+                          alt={rev.user_name || 'Visitante'}
+                          className="w-[48px] h-[48px] rounded-full object-cover shrink-0 bg-[#E5E5EA] dark:bg-[#262626]"
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = REVIEW_AVATAR_FALLBACKS[idx % REVIEW_AVATAR_FALLBACKS.length];
+                          }}
+                        />
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-[17px] font-bold text-[#0B0B0C] dark:text-[#FFFFFF] leading-[1.2] tracking-[-0.015em] truncate">
+                            {rev.user_name || 'Visitante'}
+                          </span>
+                          <span className="text-[14px] font-normal text-[#8E8E93] dark:text-[#858585] leading-[1.2] mt-1">
+                            {formatReviewDateLabel(rev.created_at)}
+                          </span>
+                        </div>
                       </div>
+                      <UserReviewStars rating={Number(rev.rating ?? 5)} />
                     </div>
-                    <UserReviewStars rating={Number(rev.rating ?? 5)} />
+                    <p className="mt-3.5 text-[16px] font-normal text-[#1C1C1E] dark:text-zinc-200 leading-[1.42] tracking-[-0.01em]">
+                      {rev.comment}
+                    </p>
                   </div>
-                  <p className="mt-3.5 text-[16px] font-normal text-[#1C1C1E] dark:text-zinc-200 leading-[1.42] tracking-[-0.01em]">
-                    {rev.comment}
+                ))
+              ) : (
+                <div className="p-6 bg-[#FFFFFF] dark:bg-[#171717] rounded-[26px] border border-[#EBEBEF] dark:border-white/10 text-center">
+                  <p className="text-[15px] font-semibold text-[#0B0B0C] dark:text-white">
+                    Nenhuma avaliação registrada ainda
+                  </p>
+                  <p className="text-[13px] text-[#6E6E73] dark:text-[#858585] mt-1">
+                    Use o botão &ldquo;Avaliar&rdquo; acima para registrar sua opinião sobre este ponto turístico.
                   </p>
                 </div>
-              ))}
+              )}
             </div>
           </motion.div>
         )}

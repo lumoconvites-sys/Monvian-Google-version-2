@@ -184,48 +184,8 @@ export function setupItineraryDatabase(db: any) {
     );
   `);
 
-  // Seed spots table with CAMPOS_SPOTS if empty
-  try {
-    const spotsCount = (db.prepare('SELECT count(*) as count FROM spots').get() as any)?.count || 0;
-    if (spotsCount === 0) {
-      const insertSpot = db.prepare(`
-        INSERT OR IGNORE INTO spots (
-          id, name, short_name, tag_label, category, category_label,
-          lat, lng, image, gallery, description, tourist_tip,
-          rating, review_count, hours, address, price_range,
-          available_for_itinerary, duration_minutes, tags, price, maps_url, is_active
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
-      `);
-      for (const s of CAMPOS_SPOTS) {
-        insertSpot.run(
-          s.id,
-          s.name,
-          s.shortName || s.name,
-          s.tagLabel || s.name,
-          s.category,
-          s.categoryLabel || s.category,
-          s.lat,
-          s.lng,
-          s.image || '',
-          JSON.stringify(s.gallery || []),
-          s.description || '',
-          s.touristTip || '',
-          s.rating || 4.8,
-          s.reviewCount || 0,
-          s.hours || '',
-          s.address || '',
-          s.priceRange || '',
-          s.availableForItinerary !== false ? 1 : 0,
-          s.durationMinutes || 90,
-          Array.isArray(s.tags) ? s.tags.join(', ') : '',
-          s.price || '',
-          s.mapsUrl || ''
-        );
-      }
-    }
-  } catch (e) {
-    console.warn('Spots table init notice:', e);
-  }
+  // Clean catalog policy: never auto-seed fictitious/demo spots when spots table is empty.
+  // Real Campos do Jordão tourist attractions are curated via the Admin Panel.
 
   // Migrations for spots and drafts table
   try { db.exec(`ALTER TABLE spots ADD COLUMN popular_times TEXT;`); } catch (e) {}

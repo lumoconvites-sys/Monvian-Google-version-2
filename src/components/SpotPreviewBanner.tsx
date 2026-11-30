@@ -3,7 +3,8 @@ import { motion, AnimatePresence, PanInfo, useReducedMotion } from 'motion/react
 import { Star, Clock, Ticket } from 'lucide-react';
 import { Spot } from '../types';
 import { VerifiedBadge } from './ui/VerifiedBadge';
-import { getSpotPinThumbnail, getSpotFallbackImage } from '../utils/spotImages';
+import { SpotPhotoPlaceholder } from './ui/SpotPhotoPlaceholder';
+import { getSpotPinThumbnail } from '../utils/spotImages';
 import { parseSpotHoursCard, parseSpotPriceCard } from '../utils/spotInfoCards';
 
 interface SpotPreviewBannerProps {
@@ -62,25 +63,25 @@ export const SpotPreviewBanner: React.FC<SpotPreviewBannerProps> = ({
 
   const spotImage = useMemo(() => {
     if (imgError) {
-      return getSpotFallbackImage(spot.name || '', spot.category || 'attractions');
+      return '';
     }
     return getSpotPinThumbnail(spot);
   }, [imgError, spot]);
 
-  const cityState = useMemo(() => resolveCityState(spot.address), [spot.address]);
+  const cityState = useMemo(() => resolveCityState(spot.address || undefined), [spot.address]);
   const ratingValue =
-    typeof spot.rating === 'number' && spot.rating > 0 ? spot.rating : 4.5;
+    typeof spot.rating === 'number' && spot.rating > 0 ? spot.rating : null;
   const isVerified =
     spot.isVerified !== false &&
     spot.is_verified !== 0 &&
     spot.is_verified !== false;
 
-  const hoursCard = useMemo(() => parseSpotHoursCard(spot.hours), [spot.hours]);
+  const hoursCard = useMemo(() => parseSpotHoursCard(spot.hours || undefined), [spot.hours]);
   const priceCard = useMemo(
     () =>
       parseSpotPriceCard(
-        spot.price,
-        spot.priceRange || (spot as Spot & { price_range?: string }).price_range
+        spot.entryFee || spot.price || undefined,
+        spot.priceRange || (spot as Spot & { price_range?: string }).price_range || undefined
       ),
     [spot]
   );
@@ -306,14 +307,22 @@ export const SpotPreviewBanner: React.FC<SpotPreviewBannerProps> = ({
               : 'border-white/50 bg-zinc-100/70'
           }`}
         >
-          <img
-            src={spotImage}
-            alt={spot.name}
-            decoding="async"
-            referrerPolicy="no-referrer"
-            onError={() => setImgError(true)}
-            className="w-full h-full object-cover"
-          />
+          {spotImage ? (
+            <img
+              src={spotImage}
+              alt={spot.name}
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <SpotPhotoPlaceholder
+              variant="compact"
+              dark={useWhiteText}
+              className="w-full h-full"
+            />
+          )}
         </div>
 
         {/* 2. Establishment Name, Verified Badge, Star Rating & Location (Center) */}
@@ -332,25 +341,29 @@ export const SpotPreviewBanner: React.FC<SpotPreviewBannerProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 mt-1 text-[13px] sm:text-[13.5px] leading-tight min-w-0">
-            <div className="flex items-center gap-1 shrink-0 font-semibold">
-              <Star className="w-[14px] h-[14px] fill-[#FFCC00] text-[#FFCC00]" />
-              <span
-                className={`font-bold ${
-                  useWhiteText ? 'text-[#FFD60A]' : 'text-[#C78500]'
-                }`}
-              >
-                {ratingValue.toFixed(1)}
-              </span>
-            </div>
-            <span className={useWhiteText ? 'text-white/70' : 'text-black/45'}>
-              •
-            </span>
+            {ratingValue !== null && (
+              <>
+                <div className="flex items-center gap-1 shrink-0 font-semibold">
+                  <Star className="w-[14px] h-[14px] fill-[#FFCC00] text-[#FFCC00]" />
+                  <span
+                    className={`font-bold ${
+                      useWhiteText ? 'text-[#FFD60A]' : 'text-[#C78500]'
+                    }`}
+                  >
+                    {ratingValue.toFixed(1)}
+                  </span>
+                </div>
+                <span className={useWhiteText ? 'text-white/70' : 'text-black/45'}>
+                  •
+                </span>
+              </>
+            )}
             <span
               className={`truncate font-medium ${
                 useWhiteText ? 'text-white/95' : 'text-black/75'
               }`}
             >
-              {cityState}
+              {[spot.categoryLabel, spot.neighborhood || cityState].filter(Boolean).join(' · ')}
             </span>
           </div>
         </div>

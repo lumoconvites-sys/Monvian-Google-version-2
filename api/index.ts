@@ -346,19 +346,25 @@ function mapSpotToDbRowServerless(s: any): Record<string, any> {
     name: String(s.name || ''),
     short_name: String(s.shortName || s.short_name || s.name || ''),
     tag_label: String(s.tagLabel || s.tag_label || s.shortName || s.short_name || s.name || ''),
-    category: String(s.category || 'culture'),
-    category_label: String(s.categoryLabel || s.category_label || s.category || ''),
-    description: String(s.description || ''),
-    address: String(s.address || 'Campos do Jordão, SP'),
-    hours: String(s.hours || '09:00 às 18:00'),
-    price_range: String(s.priceRange || s.price_range || '$$'),
-    price: String(s.price ?? ''),
-    rating: Number(s.rating ?? 4.8),
-    review_count: Number(s.review_count ?? s.reviewCount ?? 100),
-    image: String(s.image || (galleryArr[0] ?? '')),
+    category: String(s.category || 'attractions'),
+    category_label: String(s.categoryLabel || s.category_label || s.category || 'Atrações'),
+    description: s.description ? String(s.description) : null,
+    short_summary: s.short_summary || s.shortSummary ? String(s.short_summary || s.shortSummary) : null,
+    address: s.address ? String(s.address) : null,
+    hours: s.hours ? String(s.hours) : null,
+    opening_days: s.opening_days || s.openingDays ? String(s.opening_days || s.openingDays) : null,
+    entry_fee: s.entry_fee || s.entryFee || s.price ? String(s.entry_fee || s.entryFee || s.price) : null,
+    price_range: s.priceRange || s.price_range ? String(s.priceRange || s.price_range) : null,
+    price: s.entry_fee || s.entryFee || s.price ? String(s.entry_fee || s.entryFee || s.price) : null,
+    rating: s.rating !== null && s.rating !== undefined && s.rating !== '' ? Number(s.rating) : null,
+    review_count: Number(s.review_count ?? s.reviewCount ?? 0),
+    image: s.image || (galleryArr[0] ?? null),
     gallery: JSON.stringify(galleryArr),
-    lat: Number(s.lat ?? -22.7192),
-    lng: Number(s.lng ?? -45.5669),
+    gallery_metadata: typeof s.gallery_metadata === 'string' ? s.gallery_metadata : JSON.stringify(s.gallery_metadata || s.galleryMetadata || []),
+    image_source: s.image_source || s.imageSource || null,
+    image_rights: s.image_rights || s.imageRights || null,
+    lat: Number(s.lat ?? 0),
+    lng: Number(s.lng ?? 0),
     highlighted: s.highlighted || s.is_star ? 1 : 0,
     is_star: s.highlighted || s.is_star || s.isStar ? 1 : 0,
     badge: String(s.badge || ''),
@@ -367,11 +373,25 @@ function mapSpotToDbRowServerless(s: any): Record<string, any> {
     available_for_itinerary: s.available_for_itinerary !== undefined ? Number(s.available_for_itinerary) : 1,
     duration_minutes: Number(s.duration_minutes ?? s.durationMinutes ?? 90),
     tags: Array.isArray(s.tags) ? s.tags.join(', ') : String(s.tags || ''),
-    tourist_tip: String(s.touristTip || s.tourist_tip || ''),
-    phone: String(s.phone || s.whatsapp || ''),
-    instagram: String(s.instagram || ''),
-    website: String(s.website || ''),
-    maps_url: String(s.maps_url || s.mapsUrl || ''),
+    tourist_tip: s.touristTip || s.tourist_tip ? String(s.touristTip || s.tourist_tip) : null,
+    phone: s.phone || s.whatsapp ? String(s.phone || s.whatsapp) : null,
+    instagram: s.instagram ? String(s.instagram) : null,
+    website: s.website ? String(s.website) : null,
+    popular_name: s.popular_name || s.popularName ? String(s.popular_name || s.popularName) : null,
+    history_context: s.history_context || s.historyContext ? String(s.history_context || s.historyContext) : null,
+    neighborhood: s.neighborhood ? String(s.neighborhood) : null,
+    free_entry_info: s.free_entry_info || s.freeEntryInfo ? String(s.free_entry_info || s.freeEntryInfo) : null,
+    parking_info: s.parking_info || s.parkingInfo ? String(s.parking_info || s.parkingInfo) : null,
+    average_visit_duration: s.average_visit_duration || s.averageVisitDuration ? String(s.average_visit_duration || s.averageVisitDuration) : null,
+    visitor_recommendations: s.visitor_recommendations || s.visitorRecommendations ? String(s.visitor_recommendations || s.visitorRecommendations) : null,
+    important_notes: s.important_notes || s.importantNotes ? String(s.important_notes || s.importantNotes) : null,
+    accessibility_info: s.accessibility_info || s.accessibilityInfo ? String(s.accessibility_info || s.accessibilityInfo) : null,
+    visitation_status: s.visitation_status || s.visitationStatus ? String(s.visitation_status || s.visitationStatus) : null,
+    info_source: s.info_source || s.infoSource ? String(s.info_source || s.infoSource) : null,
+    last_verified_at: s.last_verified_at || s.lastVerifiedAt ? String(s.last_verified_at || s.lastVerifiedAt) : null,
+    publish_status: s.publish_status || s.publishStatus || 'draft',
+    catalog_version: Number(s.catalog_version ?? s.catalogVersion ?? 2),
+    maps_url: s.maps_url || s.mapsUrl ? String(s.maps_url || s.mapsUrl) : null,
     created_at: s.created_at || undefined,
     updated_at: s.updated_at || undefined,
   };
@@ -379,14 +399,10 @@ function mapSpotToDbRowServerless(s: any): Record<string, any> {
 
 async function buildFallbackSpotsServerless(includeInactive = false): Promise<any[]> {
   const byId = new Map<string, any>();
-  for (const s of CAMPOS_SPOTS) {
-    const row = mapSpotToDbRowServerless(s);
-    byId.set(row.id, row);
-  }
   try {
-    const fsSpots = await listFirestoreCollectionServerless('spots', 250);
+    const fsSpots = await listFirestoreCollectionServerless('spots', 500);
     for (const fsSpot of fsSpots) {
-      if (!fsSpot?.id) continue;
+      if (!fsSpot?.id || Number(fsSpot.catalog_version ?? fsSpot.catalogVersion ?? 0) < 2) continue;
       if (fsSpot.is_deleted === 1 || fsSpot.isDeleted === true) {
         byId.delete(String(fsSpot.id));
         continue;
@@ -396,7 +412,9 @@ async function buildFallbackSpotsServerless(includeInactive = false): Promise<an
     }
   } catch {}
   const list = Array.from(byId.values());
-  const filtered = includeInactive ? list : list.filter((r) => Number(r.is_active ?? 1) !== 0);
+  const filtered = includeInactive
+    ? list
+    : list.filter((r) => Number(r.is_active ?? 1) !== 0 && String(r.publish_status || 'draft') === 'published');
   return filtered.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
 }
 
@@ -3588,7 +3606,7 @@ async function handlerInner(req: any, res: any) {
       return res.status(200).json({
         success: true,
         stats: {
-          totalSpots: fsSpots.filter((s) => Number(s.is_deleted || 0) !== 1).length || CAMPOS_SPOTS.length,
+          totalSpots: fsSpots.filter((s) => Number(s.catalog_version || 0) >= 2 && Number(s.is_deleted || 0) !== 1).length,
           totalUsers: fsUsers.length,
           totalEvents: fsEvents.length,
           totalItineraries: fsItins.filter((i) => Number(i.is_deleted || 0) !== 1).length || DEFAULT_CURATED_ITINERARIES.length,
@@ -4596,42 +4614,26 @@ async function handlerInner(req: any, res: any) {
         const userMsgId = `msg_${crypto.randomUUID()}`;
         sendEvent('meta', { conversationId: storedConvId, userMessageId: userMsgId });
 
-        // Build live Monvian RAG knowledge base from Cloud Firestore (with CAMPOS_SPOTS fallback)
-        let activeSpots = CAMPOS_SPOTS.map((s) => ({
-          id: String(s.id),
-          name: s.name,
-          category: s.category,
-          categoryLabel: s.categoryLabel,
-          address: s.address,
-          priceRange: s.priceRange || '$$',
-          price: s.price,
-          rating: s.rating,
-          hours: s.hours,
-          description: s.description,
-          touristTip: s.touristTip,
-          lat: s.lat,
-          lng: s.lng,
-          image: s.image,
-          highlighted: Boolean(s.highlighted),
-        }));
+        // Build live Monvian RAG knowledge base exclusively from published v2 attractions
+        let activeSpots: any[] = [];
 
         try {
           const dbSpots = await buildFallbackSpotsServerless(false);
           if (Array.isArray(dbSpots) && dbSpots.length > 0) {
-            activeSpots = dbSpots.slice(0, 60).map((r: any) => ({
+            activeSpots = dbSpots.slice(0, 80).map((r: any) => ({
               id: String(r.id),
               name: String(r.name || ''),
-              category: String(r.category || 'culture') as typeof activeSpots[number]['category'],
+              category: String(r.category || 'attractions'),
               categoryLabel: String(r.category_label || r.categoryLabel || r.category || ''),
-              address: String(r.address || 'Campos do Jordão, SP'),
-              priceRange: String(r.price_range || r.priceRange || '$$') as typeof activeSpots[number]['priceRange'],
-              price: String(r.price || ''),
-              rating: Number(r.rating) || 4.8,
+              address: r.address ? String(r.address) : '',
+              priceRange: String(r.entry_fee || r.price_range || r.priceRange || ''),
+              price: String(r.entry_fee || r.price || ''),
+              rating: r.rating !== null && r.rating !== undefined ? Number(r.rating) : undefined,
               hours: String(r.hours || ''),
-              description: String(r.description || ''),
+              description: String(r.description || r.short_summary || ''),
               touristTip: String(r.tourist_tip || r.touristTip || ''),
-              lat: Number(r.lat) || -22.7192,
-              lng: Number(r.lng) || -45.5669,
+              lat: Number(r.lat),
+              lng: Number(r.lng),
               image: String(r.image || ''),
               highlighted: Boolean(r.highlighted || r.is_star),
             }));

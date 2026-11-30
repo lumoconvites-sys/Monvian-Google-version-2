@@ -20,13 +20,14 @@ import {
   fetchSpotsFromSupabase,
   toggleSpotActiveInSupabase,
   deleteSpotFromSupabase,
-  subscribeToSpotsChanges
+  subscribeToSpotsChanges,
+  SPOTS_CACHE_STORAGE_KEY
 } from '../../services/supabaseSpots';
 
 export const AdminServices: React.FC = () => {
   const [services, setServices] = useState<any[]>(() => {
     try {
-      const cached = localStorage.getItem('monvian_cached_spots');
+      const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;

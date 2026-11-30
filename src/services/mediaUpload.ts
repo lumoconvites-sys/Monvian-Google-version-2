@@ -209,3 +209,31 @@ export async function uploadMediaToCloudinary(
 
   return null;
 }
+
+/**
+ * Deletes an uploaded local persistent media file (/api/media/media_...) or Cloudinary asset
+ * through the authenticated admin delete endpoint.
+ */
+export async function deleteUploadedMedia(url: string): Promise<boolean> {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  const isLocalMedia = /^\/api\/media\/media_[a-zA-Z0-9_-]+\.(webp|jpg|jpeg|png|gif|avif)$/.test(trimmed);
+  if (!isLocalMedia) return false;
+
+  try {
+    const { getFreshAdminAuthHeaders } = await import('../utils/adminAuthHeaders');
+    const authHeaders = await getFreshAdminAuthHeaders();
+    const res = await fetch('/api/admin/upload/delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders,
+      },
+      body: JSON.stringify({ url: trimmed }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+

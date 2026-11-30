@@ -15,7 +15,21 @@ import { registerPlatanosRoutes, setupPlatanosDatabase } from './src/server/plat
 import { registerXpRoutes } from './src/server/xpRoutes.ts';
 import { registerAssistantRoutes, setupAssistantDatabase } from './src/server/assistantRoutes.ts';
 import { registerPushRoutes, dispatchPushAlert } from './src/server/pushRoutes.ts';
-import { CAMPOS_SPOTS } from './src/data/spots.ts';
+import {
+  CURRENT_CATALOG_VERSION,
+  getCategoryLabel,
+  isCurrentCatalogSpot,
+  isSpotVisibleToPublic,
+  normalizeGalleryList,
+  normalizeGalleryMetadata,
+  normalizeInstagram,
+  normalizeNullableText,
+  normalizePublishStatus,
+  normalizeVisitationStatus,
+  sanitizeExternalUrl,
+  sanitizeImageReference,
+  validateCoordinates,
+} from './src/utils/spotSchema.ts';
 import { doc, getDoc, setDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
 import {
   firestore,
@@ -342,6 +356,27 @@ try { db.exec(`ALTER TABLE spots ADD COLUMN tags TEXT;`); } catch {}
 try { db.exec(`ALTER TABLE spots ADD COLUMN maps_url TEXT;`); } catch {}
 try { db.exec(`ALTER TABLE spots ADD COLUMN is_active INTEGER DEFAULT 1;`); } catch {}
 try { db.exec(`ALTER TABLE spots ADD COLUMN is_star INTEGER DEFAULT 0;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN short_summary TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN opening_days TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN entry_fee TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN instagram TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN accessibility_info TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN visitation_status TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN info_source TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN last_verified_at TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN publish_status TEXT DEFAULT 'draft';`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN image_source TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN image_rights TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN gallery_metadata TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN catalog_version INTEGER DEFAULT 2;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN popular_name TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN history_context TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN neighborhood TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN free_entry_info TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN parking_info TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN average_visit_duration TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN visitor_recommendations TEXT;`); } catch {}
+try { db.exec(`ALTER TABLE spots ADD COLUMN important_notes TEXT;`); } catch {}
 
 try { setupItineraryDatabase(db); } catch {}
 try { setupSocialDatabase(db); } catch {}
@@ -350,52 +385,8 @@ try { setupStripeDatabase(db); } catch {}
 try { setupPlatanosDatabase(db); } catch {}
 try { setupAssistantDatabase(db); } catch {}
 
-// Seed initial spots into SQLite if empty so CRUD operations work on real DB rows
+// Ensure spot_reviews table exists for real user reviews (no fictitious auto-seeding of demo spots)
 try {
-  const spotCount = (db.prepare('SELECT COUNT(*) as c FROM spots').get() as { c: number })?.c || 0;
-  if (spotCount === 0 && CAMPOS_SPOTS.length > 0) {
-    const insertSpot = db.prepare(`
-      INSERT OR IGNORE INTO spots (
-        id, name, short_name, tag_label, category, category_label,
-        lat, lng, image, gallery, description, tourist_tip,
-        rating, review_count, hours, address, price_range, price,
-        available_for_itinerary, duration_minutes, tags, maps_url, is_active, is_star
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const seedSpotsTx = db.transaction(() => {
-      for (const s of CAMPOS_SPOTS) {
-        insertSpot.run(
-          s.id,
-          s.name,
-          s.shortName || s.name,
-          s.tagLabel || s.shortName || s.name,
-          s.category || 'attractions',
-          s.categoryLabel || s.category || 'Atrações',
-          Number(s.lat),
-          Number(s.lng),
-          s.image || '',
-          JSON.stringify(s.gallery || (s.image ? [s.image] : [])),
-          s.description || '',
-          s.touristTip || '',
-          Number(s.rating || 4.8),
-          Number(s.reviewCount || 120),
-          s.hours || '09:00 - 18:00',
-          s.address || 'Campos do Jordão, SP',
-          s.priceRange || '$$',
-          s.price || 'Entrada Franca',
-          1,
-          Number(s.durationMinutes || 90),
-          Array.isArray(s.tags) ? s.tags.join(', ') : '',
-          s.mapsUrl || '',
-          s.isActive === false ? 0 : 1,
-          s.isStar || s.is_star ? 1 : 0
-        );
-      }
-    });
-    seedSpotsTx();
-  }
-
-  // Create spot_reviews table for real-time user ratings & reviews
   db.exec(`
     CREATE TABLE IF NOT EXISTS spot_reviews (
       id TEXT PRIMARY KEY,
@@ -407,26 +398,8 @@ try {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
-
-  // One-time seed of default famous Yellow Star spots if not yet seeded
-  const starSeedDone = db.prepare("SELECT value FROM system_settings WHERE key = 'star_spots_seeded_v1'").get() as { value?: string } | undefined;
-  if (!starSeedDone) {
-    const famousStarIds = [
-      'amantikir',
-      'itapeva',
-      'baden-baden',
-      'morro-elefante',
-      'toriba-hotel',
-      'chocolate-araucaria',
-    ];
-    const markStarStmt = db.prepare(`UPDATE spots SET is_star = 1 WHERE id = ?`);
-    for (const fid of famousStarIds) {
-      markStarStmt.run(fid);
-    }
-    db.prepare("INSERT OR REPLACE INTO system_settings (key, value, updated_at) VALUES ('star_spots_seeded_v1', '1', CURRENT_TIMESTAMP)").run();
-  }
 } catch (err) {
-  console.warn('[DB Seed] Notice:', err);
+  console.warn('[DB Init] spot_reviews notice:', err);
 }
 
 // Seed initial emergency services if empty
@@ -450,20 +423,19 @@ try {
 } catch {}
 
 function formatSpotRow(row: any): any {
-  let parsedGallery: string[] = [];
-  if (Array.isArray(row.gallery)) {
-    parsedGallery = row.gallery;
-  } else if (typeof row.gallery === 'string' && row.gallery.trim()) {
-    try {
-      const parsed = JSON.parse(row.gallery);
-      if (Array.isArray(parsed)) parsedGallery = parsed;
-    } catch {
-      parsedGallery = row.gallery.split(',').map((s: string) => s.trim()).filter(Boolean);
-    }
-  }
-  if (parsedGallery.length === 0 && row.image) {
-    parsedGallery = [row.image];
-  }
+  const category = String(row.category || 'attractions').trim() || 'attractions';
+  const mainImage = sanitizeImageReference(row.image);
+  const parsedGallery = normalizeGalleryList(row.gallery, mainImage);
+  const resolvedImage = mainImage ?? parsedGallery[0] ?? null;
+  const imageSource = normalizeNullableText(row.image_source ?? row.imageSource);
+  const imageRights = normalizeNullableText(row.image_rights ?? row.imageRights);
+  const galleryMetadata = normalizeGalleryMetadata(
+    parsedGallery,
+    row.gallery_metadata ?? row.galleryMetadata,
+    resolvedImage,
+    imageSource,
+    imageRights
+  );
 
   const isActiveBool = row.is_active !== undefined ? Number(row.is_active) !== 0 : row.isActive !== false;
   const isStarBool =
@@ -473,34 +445,110 @@ function formatSpotRow(row: any): any {
         ? Boolean(row.isStar)
         : row.badge === 'Estrela';
 
+  const publishStatus = normalizePublishStatus(row.publish_status ?? row.publishStatus, 'draft');
+  const visitationStatus = normalizeVisitationStatus(row.visitation_status ?? row.visitationStatus);
+  const entryFee = normalizeNullableText(row.entry_fee ?? row.entryFee ?? row.price ?? row.price_range ?? row.priceRange);
+  const ratingVal =
+    row.rating !== null && row.rating !== undefined && row.rating !== '' && Number.isFinite(Number(row.rating))
+      ? Number(row.rating)
+      : null;
+  const reviewCountVal = Number(row.review_count ?? row.reviewCount ?? 0) || 0;
+  const categoryLabel = normalizeNullableText(row.category_label ?? row.categoryLabel) || getCategoryLabel(category);
+  const shortSummary = normalizeNullableText(row.short_summary ?? row.shortSummary);
+  const description = normalizeNullableText(row.description);
+  const address = normalizeNullableText(row.address);
+  const hours = normalizeNullableText(row.hours);
+  const openingDays = normalizeNullableText(row.opening_days ?? row.openingDays);
+  const website = sanitizeExternalUrl(row.website);
+  const phone = normalizeNullableText(row.phone);
+  const instagram = normalizeInstagram(row.instagram);
+  const touristTip = normalizeNullableText(row.tourist_tip ?? row.touristTip);
+  const accessibilityInfo = normalizeNullableText(row.accessibility_info ?? row.accessibilityInfo);
+  const infoSource = normalizeNullableText(row.info_source ?? row.infoSource);
+  const lastVerifiedAt = normalizeNullableText(row.last_verified_at ?? row.lastVerifiedAt);
+  const mapsUrl = sanitizeExternalUrl(row.maps_url ?? row.mapsUrl);
+  const popularName = normalizeNullableText(row.popular_name ?? row.popularName);
+  const historyContext = normalizeNullableText(row.history_context ?? row.historyContext);
+  const neighborhood = normalizeNullableText(row.neighborhood);
+  const freeEntryInfo = normalizeNullableText(row.free_entry_info ?? row.freeEntryInfo);
+  const parkingInfo = normalizeNullableText(row.parking_info ?? row.parkingInfo);
+  const averageVisitDuration = normalizeNullableText(row.average_visit_duration ?? row.averageVisitDuration);
+  const visitorRecommendations = normalizeNullableText(row.visitor_recommendations ?? row.visitorRecommendations);
+  const importantNotes = normalizeNullableText(row.important_notes ?? row.importantNotes);
+  const catalogVersion = Number(row.catalog_version ?? row.catalogVersion ?? CURRENT_CATALOG_VERSION);
+  const lat = Number(row.lat ?? 0);
+  const lng = Number(row.lng ?? 0);
+
   return {
     id: String(row.id),
-    name: row.name || '',
-    shortName: row.short_name || row.shortName || row.name || '',
-    short_name: row.short_name || row.shortName || row.name || '',
-    tagLabel: row.tag_label || row.tagLabel || row.short_name || row.name || '',
-    tag_label: row.tag_label || row.tagLabel || row.short_name || row.name || '',
-    category: row.category || 'attractions',
-    categoryLabel: row.category_label || row.categoryLabel || row.category || 'Atrações',
-    category_label: row.category_label || row.categoryLabel || row.category || 'Atrações',
-    lat: Number(row.lat ?? -22.7394),
-    lng: Number(row.lng ?? -45.5913),
-    image: row.image || '',
+    name: String(row.name || '').trim(),
+    popularName,
+    popular_name: popularName,
+    shortName: normalizeNullableText(row.short_name ?? row.shortName) || String(row.name || '').trim(),
+    short_name: normalizeNullableText(row.short_name ?? row.shortName) || String(row.name || '').trim(),
+    tagLabel: normalizeNullableText(row.tag_label ?? row.tagLabel) || normalizeNullableText(row.short_name ?? row.shortName) || String(row.name || '').trim(),
+    tag_label: normalizeNullableText(row.tag_label ?? row.tagLabel) || normalizeNullableText(row.short_name ?? row.shortName) || String(row.name || '').trim(),
+    category,
+    categoryLabel,
+    category_label: categoryLabel,
+    lat: Number.isFinite(lat) ? lat : 0,
+    lng: Number.isFinite(lng) ? lng : 0,
+    image: resolvedImage,
     gallery: parsedGallery,
-    description: row.description || '',
-    touristTip: row.tourist_tip || row.touristTip || '',
-    tourist_tip: row.tourist_tip || row.touristTip || '',
-    rating: Number(row.rating ?? 4.8),
-    reviewCount: Number(row.review_count ?? row.reviewCount ?? 0),
-    review_count: Number(row.review_count ?? row.reviewCount ?? 0),
-    hours: row.hours || '',
-    address: row.address || 'Campos do Jordão, SP',
-    priceRange: row.price_range || row.priceRange || '$$',
-    price_range: row.price_range || row.priceRange || '$$',
-    price: row.price || '',
-    badge: row.badge || (isStarBool ? 'Estrela' : ''),
-    mapsUrl: row.maps_url || row.mapsUrl || '',
-    maps_url: row.maps_url || row.mapsUrl || '',
+    galleryMetadata,
+    gallery_metadata: galleryMetadata,
+    imageSource: galleryMetadata[0]?.source ?? imageSource,
+    image_source: galleryMetadata[0]?.source ?? imageSource,
+    imageRights: galleryMetadata[0]?.rights ?? imageRights,
+    image_rights: galleryMetadata[0]?.rights ?? imageRights,
+    description,
+    shortSummary,
+    short_summary: shortSummary,
+    historyContext,
+    history_context: historyContext,
+    touristTip,
+    tourist_tip: touristTip,
+    rating: ratingVal,
+    reviewCount: reviewCountVal,
+    review_count: reviewCountVal,
+    hours,
+    openingDays,
+    opening_days: openingDays,
+    address,
+    neighborhood,
+    entryFee,
+    entry_fee: entryFee,
+    freeEntryInfo,
+    free_entry_info: freeEntryInfo,
+    parkingInfo,
+    parking_info: parkingInfo,
+    averageVisitDuration,
+    average_visit_duration: averageVisitDuration,
+    priceRange: normalizeNullableText(row.price_range ?? row.priceRange) || entryFee,
+    price_range: normalizeNullableText(row.price_range ?? row.priceRange) || entryFee,
+    price: entryFee,
+    website,
+    phone,
+    instagram,
+    accessibilityInfo,
+    accessibility_info: accessibilityInfo,
+    visitorRecommendations,
+    visitor_recommendations: visitorRecommendations,
+    importantNotes,
+    important_notes: importantNotes,
+    visitationStatus,
+    visitation_status: visitationStatus,
+    infoSource,
+    info_source: infoSource,
+    lastVerifiedAt,
+    last_verified_at: lastVerifiedAt,
+    publishStatus,
+    publish_status: publishStatus,
+    catalogVersion,
+    catalog_version: catalogVersion,
+    badge: normalizeNullableText(row.badge) || (isStarBool ? 'Estrela' : ''),
+    mapsUrl,
+    maps_url: mapsUrl,
     isActive: isActiveBool,
     is_active: isActiveBool ? 1 : 0,
     isVerified: row.is_verified !== undefined ? Number(row.is_verified) !== 0 : true,
@@ -516,6 +564,10 @@ function formatSpotRow(row: any): any {
       : Array.isArray(row.tags)
         ? row.tags
         : [],
+    createdAt: normalizeNullableText(row.created_at ?? row.createdAt),
+    created_at: normalizeNullableText(row.created_at ?? row.createdAt),
+    updatedAt: normalizeNullableText(row.updated_at ?? row.updatedAt),
+    updated_at: normalizeNullableText(row.updated_at ?? row.updatedAt),
   };
 }
 
@@ -2913,50 +2965,112 @@ async function startServer() {
 
   const loadSpotsLocalSnapshot = (): any[] => {
     const localRows = db
-      .prepare('SELECT * FROM spots WHERE is_active = 1 ORDER BY is_star DESC, rating DESC, name ASC')
-      .all() as any[];
-    return localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
+      .prepare(
+        `SELECT * FROM spots
+         WHERE COALESCE(is_active, 1) != 0
+           AND COALESCE(publish_status, 'draft') = 'published'
+           AND COALESCE(catalog_version, 0) >= ?
+         ORDER BY is_star DESC, name ASC`
+      )
+      .all(CURRENT_CATALOG_VERSION) as any[];
+    return localRows.map(formatSpotRow);
+  };
+
+  const buildSpotFirestorePayload = (formatted: any) => ({
+    id: formatted.id,
+    name: formatted.name,
+    short_name: formatted.shortName || formatted.name,
+    tag_label: formatted.tagLabel || formatted.name,
+    category: formatted.category,
+    category_label: formatted.categoryLabel,
+    lat: formatted.lat,
+    lng: formatted.lng,
+    image: formatted.image,
+    gallery: JSON.stringify(formatted.gallery || []),
+    gallery_metadata: JSON.stringify(formatted.galleryMetadata || []),
+    image_source: formatted.imageSource,
+    image_rights: formatted.imageRights,
+    description: formatted.description,
+    short_summary: formatted.shortSummary,
+    tourist_tip: formatted.touristTip,
+    rating: formatted.rating,
+    review_count: formatted.reviewCount,
+    hours: formatted.hours,
+    opening_days: formatted.openingDays,
+    address: formatted.address,
+    entry_fee: formatted.entryFee,
+    price_range: formatted.priceRange,
+    price: formatted.price,
+    website: formatted.website,
+    phone: formatted.phone,
+    instagram: formatted.instagram,
+    accessibility_info: formatted.accessibilityInfo,
+    visitation_status: formatted.visitationStatus,
+    info_source: formatted.infoSource,
+    last_verified_at: formatted.lastVerifiedAt,
+    publish_status: formatted.publishStatus,
+    catalog_version: CURRENT_CATALOG_VERSION,
+    maps_url: formatted.mapsUrl,
+    badge: formatted.badge || '',
+    highlighted: formatted.highlighted ? 1 : 0,
+    is_active: formatted.isActive ? 1 : 0,
+    is_star: formatted.isStar ? 1 : 0,
+    is_verified: formatted.isVerified ? 1 : 0,
+    available_for_itinerary: formatted.available_for_itinerary ?? 1,
+    duration_minutes: formatted.durationMinutes ?? 90,
+    tags: Array.isArray(formatted.tags) ? formatted.tags.join(', ') : '',
+    updated_at: formatted.updatedAt || new Date().toISOString(),
+  });
+
+  const syncSpotToFirestoreAuthorized = async (req: Request, formatted: any) => {
+    const token = extractRequestToken(req);
+    if (token && token.split('.').length === 3) {
+      const restRes = await firestoreRestUpsertDoc('spots', formatted.id, buildSpotFirestorePayload(formatted), token);
+      if (restRes.ok) return;
+    }
+    await persistSpotToFirestore(formatted).catch(() => {});
+  };
+
+  const deleteSpotFromFirestoreAuthorized = async (req: Request, spotId: string) => {
+    const token = extractRequestToken(req);
+    if (token && token.split('.').length === 3) {
+      const restRes = await firestoreRestDeleteDoc('spots', spotId, token);
+      if (restRes.ok) return;
+    }
+    await deleteSpotFromFirestore(spotId).catch(() => {});
   };
 
   const refreshSpotsFromSources = (): Promise<any[]> => {
     if (spotsRefreshPromise) return spotsRefreshPromise;
     spotsRefreshPromise = (async () => {
       try {
-        const localRows = db
-          .prepare('SELECT * FROM spots WHERE is_active = 1 ORDER BY is_star DESC, rating DESC, name ASC')
-          .all() as any[];
-        // Merge local SQLite with Cloud Firestore spots (authoritative cloud store)
-        let mergedFallback: any[] = localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
+        let mergedList: any[] = loadSpotsLocalSnapshot();
         try {
-          const fsSpots = await fetchCloudSpots();
+          const fsSpots = await firestoreRestListCollection('spots', null, 500);
           if (Array.isArray(fsSpots) && fsSpots.length > 0) {
             const byId = new Map<string, any>();
-            for (const s of mergedFallback) {
+            for (const s of mergedList) {
               if (s?.id) byId.set(String(s.id), s);
             }
             for (const fsSpot of fsSpots) {
-              if (!fsSpot?.id) continue;
+              if (!fsSpot?.id || !isCurrentCatalogSpot(fsSpot)) continue;
               const sid = String(fsSpot.id);
-              if (fsSpot.is_deleted === 1 || fsSpot.isDeleted === true) {
-                byId.delete(sid);
-                continue;
-              }
-              if (Number(fsSpot.is_active ?? 1) === 0 || fsSpot.isActive === false) {
+              if (!isSpotVisibleToPublic(fsSpot)) {
                 byId.delete(sid);
                 continue;
               }
               const existing = byId.get(sid);
               byId.set(sid, formatSpotRow({ ...(existing || {}), ...fsSpot }));
             }
-            mergedFallback = Array.from(byId.values()).sort((a, b) =>
+            mergedList = Array.from(byId.values()).sort((a, b) =>
               String(a.name || '').localeCompare(String(b.name || ''))
             );
           }
         } catch {}
 
-        spotsCacheData = mergedFallback;
+        spotsCacheData = mergedList;
         spotsCacheUpdatedAt = Date.now();
-        return mergedFallback;
+        return mergedList;
       } catch {
         return spotsCacheData || loadSpotsLocalSnapshot();
       } finally {
@@ -2977,19 +3091,16 @@ async function startServer() {
   ): any[] => {
     const localRows = db
       .prepare(
-        'SELECT * FROM spots WHERE is_active = 1 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? ORDER BY is_star DESC, rating DESC, name ASC'
+        `SELECT * FROM spots
+         WHERE COALESCE(is_active, 1) != 0
+           AND COALESCE(publish_status, 'draft') = 'published'
+           AND COALESCE(catalog_version, 0) >= ?
+           AND lat BETWEEN ? AND ?
+           AND lng BETWEEN ? AND ?
+         ORDER BY is_star DESC, name ASC`
       )
-      .all(minLat, maxLat, minLng, maxLng) as any[];
-    if (localRows.length > 0) {
-      return localRows.map(formatSpotRow);
-    }
-    const totalLocal = (db.prepare('SELECT COUNT(*) as c FROM spots WHERE is_active = 1').get() as any)?.c || 0;
-    if (totalLocal > 0) {
-      return [];
-    }
-    return CAMPOS_SPOTS.filter(
-      (s) => s.lat >= minLat && s.lat <= maxLat && s.lng >= minLng && s.lng <= maxLng
-    );
+      .all(CURRENT_CATALOG_VERSION, minLat, maxLat, minLng, maxLng) as any[];
+    return localRows.map(formatSpotRow);
   };
 
   const filterSpotsByGeoBounds = (
@@ -3060,7 +3171,6 @@ async function startServer() {
             });
           }
 
-          // Cold cache: answer immediately from indexed SQLite spatial query while hydrating full SWR cache
           const localBounded = loadSpotsLocalInBounds(minLat, maxLat, minLng, maxLng);
           void refreshSpotsFromSources();
           return res.json({
@@ -3074,27 +3184,18 @@ async function startServer() {
 
       if (spotsCacheData) {
         if (now - spotsCacheUpdatedAt > SPOTS_CACHE_TTL_MS) {
-          // Stale-while-revalidate: serve immediately (<5ms) and refresh Cloud Firestore in background
           void refreshSpotsFromSources();
         }
         return res.json({ success: true, spots: spotsCacheData });
       }
-      // First cold hit: serve SQLite snapshot immediately if available while hydrating Cloud Firestore in background
-      const localImmediate = loadSpotsLocalSnapshot();
-      if (localImmediate.length > 0) {
-        spotsCacheData = localImmediate;
-        spotsCacheUpdatedAt = 0; // trigger background Firestore merge immediately
-        void refreshSpotsFromSources();
-        return res.json({ success: true, spots: localImmediate });
-      }
       const hydrated = await refreshSpotsFromSources();
       return res.json({ success: true, spots: hydrated });
     } catch {
-      return res.json({ success: true, spots: CAMPOS_SPOTS });
+      return res.json({ success: true, spots: [] });
     }
   });
 
-  // Get reviews and live rating for a tourist spot
+  // Get legitimate reviews and live rating for a tourist spot (never injects fake seed reviews)
   app.get('/api/spots/:id/reviews', (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -3103,37 +3204,23 @@ async function startServer() {
         .prepare('SELECT * FROM spot_reviews WHERE spot_id = ? ORDER BY created_at DESC LIMIT 50')
         .all(id) as any[];
 
-      const defaultSeedReviews = [
-        {
-          id: `seed-${id}-1`,
-          spot_id: id,
-          user_name: 'Mariana Costa',
-          rating: 5,
-          comment: 'Lugar espetacular! Vista incrível de Campos do Jordão e clima super agradável. Vale muito a pena a visita.',
-          created_at: 'Há 2 dias',
-        },
-        {
-          id: `seed-${id}-2`,
-          spot_id: id,
-          user_name: 'Lucas Ferreira',
-          rating: Number(spotRow?.rating ?? 5) >= 5.0 ? 5 : 4,
-          comment: 'Pôr do sol inesquecível. Recomendo chegar pelo menos 40 minutos antes do sol se pôr para pegar um bom lugar.',
-          created_at: 'Há 1 semana',
-        },
-      ];
+      const ratingVal =
+        spotRow?.rating !== null && spotRow?.rating !== undefined && spotRow?.rating !== ''
+          ? Number(spotRow.rating)
+          : null;
 
       return res.json({
         success: true,
-        rating: Number(spotRow?.rating ?? 4.8),
-        reviewCount: Number(spotRow?.review_count ?? 120),
-        reviews: [...reviews, ...defaultSeedReviews],
+        rating: ratingVal,
+        reviewCount: Number(spotRow?.review_count ?? reviews.length ?? 0),
+        reviews,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // Submit or update a review for a tourist spot and dynamically recalculate its rating
+  // Submit or update a legitimate review for a tourist spot and dynamically recalculate its rating
   app.post('/api/spots/:id/reviews', async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
@@ -3154,15 +3241,12 @@ async function startServer() {
         resolvedUserName = 'Visitante Monvian';
       }
 
-      const existingSpot =
-        (db.prepare('SELECT * FROM spots WHERE id = ?').get(id) as any) ||
-        CAMPOS_SPOTS.find((s) => s.id === id);
+      const existingSpot = db.prepare('SELECT * FROM spots WHERE id = ?').get(id) as any;
 
       if (!existingSpot) {
         return res.status(404).json({ success: false, error: 'Ponto turístico não encontrado.' });
       }
 
-      // Check if this user already reviewed this spot so they can update their rating seamlessly
       let existingUserReview: any = null;
       if (resolvedUserId) {
         existingUserReview = db
@@ -3188,19 +3272,9 @@ async function startServer() {
         .prepare('SELECT * FROM spot_reviews WHERE spot_id = ? ORDER BY created_at DESC')
         .all(id) as any[];
 
-      // Calculate new real rating:
-      // - If all user reviews for this spot are 5.0, the spot achieves 5.0 (enabling the 5.0 Star Marker).
-      // - If any review is below 5.0, calculate the average rounded to 1 decimal place (guaranteed < 5.0, max 4.9).
-      const allFive = allSpotReviews.length > 0 && allSpotReviews.every((r) => Number(r.rating) >= 5);
-      let nextRating = 5.0;
-      if (!allFive && allSpotReviews.length > 0) {
-        const sum = allSpotReviews.reduce((acc, r) => acc + Number(r.rating || 0), 0);
-        const rawAvg = (sum + 5.0) / (allSpotReviews.length + 1);
-        nextRating = Math.min(4.9, Number(rawAvg.toFixed(1)));
-      }
-
-      const prevCount = Number(existingSpot.review_count ?? existingSpot.reviewCount ?? 120);
-      const nextCount = existingUserReview ? prevCount : prevCount + 1;
+      const sum = allSpotReviews.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+      const nextRating = allSpotReviews.length > 0 ? Number((sum / allSpotReviews.length).toFixed(1)) : null;
+      const nextCount = allSpotReviews.length;
 
       db.prepare(`
         UPDATE spots
@@ -3212,54 +3286,46 @@ async function startServer() {
       const formattedSpot = formatSpotRow(updatedRow || { ...existingSpot, rating: nextRating, review_count: nextCount });
 
       invalidateSpotsCache();
-      await persistSpotToFirestore(formattedSpot).catch(() => {});
-
-      const defaultSeedReviews = [
-        {
-          id: `seed-${id}-1`,
-          spot_id: id,
-          user_name: 'Mariana Costa',
-          rating: 5,
-          comment: 'Lugar espetacular! Vista incrível de Campos do Jordão e clima super agradável. Vale muito a pena a visita.',
-          created_at: 'Há 2 dias',
-        },
-        {
-          id: `seed-${id}-2`,
-          spot_id: id,
-          user_name: 'Lucas Ferreira',
-          rating: nextRating >= 5.0 ? 5 : 4,
-          comment: 'Pôr do sol inesquecível. Recomendo chegar pelo menos 40 minutos antes do sol se pôr para pegar um bom lugar.',
-          created_at: 'Há 1 semana',
-        },
-      ];
+      await syncSpotToFirestoreAuthorized(req, formattedSpot).catch(() => {});
 
       return res.json({
         success: true,
         spot: formattedSpot,
         rating: nextRating,
         reviewCount: nextCount,
-        reviews: [...allSpotReviews, ...defaultSeedReviews],
+        reviews: allSpotReviews,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  app.get('/api/admin/spots', async (_req: Request, res: Response) => {
+  app.get('/api/admin/spots', async (req: Request, res: Response) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
-      const localRows = db.prepare('SELECT * FROM spots ORDER BY is_star DESC, name ASC').all() as any[];
+      const localRows = db
+        .prepare(
+          `SELECT * FROM spots
+           WHERE COALESCE(catalog_version, 0) >= ?
+           ORDER BY updated_at DESC, name ASC`
+        )
+        .all(CURRENT_CATALOG_VERSION) as any[];
 
-      // Merge local SQLite + Cloud Firestore spots (authoritative Firebase store)
       const byId = new Map<string, any>();
-      const baseList = localRows.length > 0 ? localRows.map(formatSpotRow) : CAMPOS_SPOTS;
-      for (const s of baseList) {
-        if (s?.id) byId.set(String(s.id), s);
+      for (const row of localRows) {
+        const formatted = formatSpotRow(row);
+        if (formatted?.id) byId.set(String(formatted.id), formatted);
       }
+
       try {
-        const fsSpots = await fetchCloudSpots();
+        const token = extractRequestToken(req);
+        const fsSpots = await firestoreRestListCollection(
+          'spots',
+          token && token.split('.').length === 3 ? token : null,
+          500
+        );
         for (const fsSpot of fsSpots) {
-          if (!fsSpot?.id) continue;
+          if (!fsSpot?.id || !isCurrentCatalogSpot(fsSpot)) continue;
           const sid = String(fsSpot.id);
           if (fsSpot.is_deleted === 1 || fsSpot.isDeleted === true) {
             byId.delete(sid);
@@ -3275,9 +3341,323 @@ async function startServer() {
       );
       return res.json({ success: true, spots });
     } catch {
-      return res.json({ success: true, spots: CAMPOS_SPOTS });
+      return res.json({ success: true, spots: [] });
     }
   });
+
+  const upsertSpotRecord = (spotId: string, body: any, existing?: any) => {
+    const name = normalizeNullableText(body.name ?? existing?.name);
+    if (!name) {
+      return { error: 'O nome oficial da atração é obrigatório.', status: 400 as const };
+    }
+
+    const coordCheck = validateCoordinates(
+      body.lat !== undefined ? body.lat : existing?.lat,
+      body.lng !== undefined ? body.lng : existing?.lng
+    );
+    if (!coordCheck.valid || coordCheck.lat === null || coordCheck.lng === null) {
+      return { error: coordCheck.error || 'Coordenadas geográficas inválidas.', status: 400 as const };
+    }
+
+    const category = String(body.category || existing?.category || 'attractions').trim() || 'attractions';
+    const categoryLabel =
+      normalizeNullableText(body.category_label ?? body.categoryLabel) ||
+      getCategoryLabel(category);
+
+    const rawImage = body.image !== undefined ? sanitizeImageReference(body.image) : sanitizeImageReference(existing?.image);
+    const gallery = normalizeGalleryList(
+      body.gallery !== undefined ? body.gallery : existing?.gallery,
+      rawImage
+    );
+    const resolvedImage = rawImage ?? gallery[0] ?? null;
+
+    const imageSource =
+      body.image_source !== undefined || body.imageSource !== undefined
+        ? normalizeNullableText(body.image_source ?? body.imageSource)
+        : normalizeNullableText(existing?.image_source);
+    const imageRights =
+      body.image_rights !== undefined || body.imageRights !== undefined
+        ? normalizeNullableText(body.image_rights ?? body.imageRights)
+        : normalizeNullableText(existing?.image_rights);
+
+    const galleryMetadata = normalizeGalleryMetadata(
+      gallery,
+      body.gallery_metadata !== undefined
+        ? body.gallery_metadata
+        : body.galleryMetadata !== undefined
+          ? body.galleryMetadata
+          : existing?.gallery_metadata,
+      resolvedImage,
+      imageSource,
+      imageRights
+    );
+
+    const description =
+      body.description !== undefined
+        ? normalizeNullableText(body.description)
+        : normalizeNullableText(existing?.description);
+    const shortSummary =
+      body.short_summary !== undefined || body.shortSummary !== undefined
+        ? normalizeNullableText(body.short_summary ?? body.shortSummary)
+        : normalizeNullableText(existing?.short_summary);
+    const address =
+      body.address !== undefined
+        ? normalizeNullableText(body.address)
+        : normalizeNullableText(existing?.address);
+    const hours =
+      body.hours !== undefined
+        ? normalizeNullableText(body.hours)
+        : normalizeNullableText(existing?.hours);
+    const openingDays =
+      body.opening_days !== undefined || body.openingDays !== undefined
+        ? normalizeNullableText(body.opening_days ?? body.openingDays)
+        : normalizeNullableText(existing?.opening_days);
+    const entryFee =
+      body.entry_fee !== undefined || body.entryFee !== undefined || body.price !== undefined
+        ? normalizeNullableText(body.entry_fee ?? body.entryFee ?? body.price)
+        : normalizeNullableText(existing?.entry_fee ?? existing?.price);
+    const website =
+      body.website !== undefined
+        ? sanitizeExternalUrl(body.website)
+        : sanitizeExternalUrl(existing?.website);
+    const phone =
+      body.phone !== undefined
+        ? normalizeNullableText(body.phone)
+        : normalizeNullableText(existing?.phone);
+    const instagram =
+      body.instagram !== undefined
+        ? normalizeInstagram(body.instagram)
+        : normalizeInstagram(existing?.instagram);
+    const touristTip =
+      body.tourist_tip !== undefined || body.touristTip !== undefined
+        ? normalizeNullableText(body.tourist_tip ?? body.touristTip)
+        : normalizeNullableText(existing?.tourist_tip);
+    const accessibilityInfo =
+      body.accessibility_info !== undefined || body.accessibilityInfo !== undefined
+        ? normalizeNullableText(body.accessibility_info ?? body.accessibilityInfo)
+        : normalizeNullableText(existing?.accessibility_info);
+    const visitationStatus =
+      body.visitation_status !== undefined || body.visitationStatus !== undefined
+        ? normalizeVisitationStatus(body.visitation_status ?? body.visitationStatus)
+        : normalizeVisitationStatus(existing?.visitation_status);
+    const infoSource =
+      body.info_source !== undefined || body.infoSource !== undefined
+        ? normalizeNullableText(body.info_source ?? body.infoSource)
+        : normalizeNullableText(existing?.info_source);
+    const lastVerifiedAt =
+      body.last_verified_at !== undefined || body.lastVerifiedAt !== undefined
+        ? normalizeNullableText(body.last_verified_at ?? body.lastVerifiedAt)
+        : normalizeNullableText(existing?.last_verified_at);
+    const publishStatus = normalizePublishStatus(
+      body.publish_status ?? body.publishStatus ?? existing?.publish_status,
+      'draft'
+    );
+    const popularName =
+      body.popular_name !== undefined || body.popularName !== undefined
+        ? normalizeNullableText(body.popular_name ?? body.popularName)
+        : normalizeNullableText(existing?.popular_name);
+    const historyContext =
+      body.history_context !== undefined || body.historyContext !== undefined
+        ? normalizeNullableText(body.history_context ?? body.historyContext)
+        : normalizeNullableText(existing?.history_context);
+    const neighborhood =
+      body.neighborhood !== undefined
+        ? normalizeNullableText(body.neighborhood)
+        : normalizeNullableText(existing?.neighborhood);
+    const freeEntryInfo =
+      body.free_entry_info !== undefined || body.freeEntryInfo !== undefined
+        ? normalizeNullableText(body.free_entry_info ?? body.freeEntryInfo)
+        : normalizeNullableText(existing?.free_entry_info);
+    const parkingInfo =
+      body.parking_info !== undefined || body.parkingInfo !== undefined
+        ? normalizeNullableText(body.parking_info ?? body.parkingInfo)
+        : normalizeNullableText(existing?.parking_info);
+    const averageVisitDuration =
+      body.average_visit_duration !== undefined || body.averageVisitDuration !== undefined
+        ? normalizeNullableText(body.average_visit_duration ?? body.averageVisitDuration)
+        : normalizeNullableText(existing?.average_visit_duration);
+    const visitorRecommendations =
+      body.visitor_recommendations !== undefined || body.visitorRecommendations !== undefined
+        ? normalizeNullableText(body.visitor_recommendations ?? body.visitorRecommendations)
+        : normalizeNullableText(existing?.visitor_recommendations);
+    const importantNotes =
+      body.important_notes !== undefined || body.importantNotes !== undefined
+        ? normalizeNullableText(body.important_notes ?? body.importantNotes)
+        : normalizeNullableText(existing?.important_notes);
+    const mapsUrl =
+      body.maps_url !== undefined || body.mapsUrl !== undefined
+        ? sanitizeExternalUrl(body.maps_url ?? body.mapsUrl)
+        : sanitizeExternalUrl(existing?.maps_url);
+
+    const isActiveInt =
+      body.is_active !== undefined
+        ? (body.is_active ? 1 : 0)
+        : body.isActive !== undefined
+          ? (body.isActive ? 1 : 0)
+          : (existing?.is_active ?? 1);
+
+    const isStarInt =
+      body.is_star !== undefined
+        ? (body.is_star ? 1 : 0)
+        : body.isStar !== undefined
+          ? (body.isStar ? 1 : 0)
+          : body.badge !== undefined
+            ? (body.badge === 'Estrela' ? 1 : 0)
+            : (existing?.is_star ?? 0);
+
+    const resolvedBadge =
+      isStarInt === 1
+        ? 'Estrela'
+        : body.badge === 'Estrela' || existing?.badge === 'Estrela'
+          ? ''
+          : (normalizeNullableText(body.badge) ?? normalizeNullableText(existing?.badge) ?? '');
+
+    const ratingVal =
+      body.rating !== undefined && body.rating !== null && body.rating !== '' && Number.isFinite(Number(body.rating))
+        ? Number(body.rating)
+        : existing?.rating ?? null;
+    const reviewCountVal =
+      body.review_count !== undefined || body.reviewCount !== undefined
+        ? Number(body.review_count ?? body.reviewCount ?? 0) || 0
+        : Number(existing?.review_count ?? 0) || 0;
+
+    const nowIso = new Date().toISOString();
+    const shortName = normalizeNullableText(body.short_name ?? body.shortName) || normalizeNullableText(existing?.short_name) || name;
+    const tagLabel = normalizeNullableText(body.tag_label ?? body.tagLabel) || normalizeNullableText(existing?.tag_label) || shortName;
+    const tagsStr = Array.isArray(body.tags)
+      ? body.tags.map((t: any) => String(t).trim()).filter(Boolean).join(', ')
+      : body.tags !== undefined
+        ? String(body.tags || '').trim()
+        : String(existing?.tags || '');
+
+    db.prepare(`
+      INSERT INTO spots (
+        id, name, popular_name, short_name, tag_label, category, category_label,
+        lat, lng, image, gallery, gallery_metadata, image_source, image_rights,
+        description, short_summary, history_context, tourist_tip, rating, review_count,
+        hours, opening_days, address, neighborhood, entry_fee, free_entry_info,
+        parking_info, average_visit_duration, price_range, price,
+        website, phone, instagram, accessibility_info, visitor_recommendations, important_notes,
+        visitation_status, info_source, last_verified_at, publish_status, catalog_version,
+        available_for_itinerary, duration_minutes, tags, maps_url,
+        is_active, is_star, badge, highlighted, updated_at
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?,
+        ?, ?, ?, ?,
+        ?, ?, ?, ?, ?
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        popular_name = excluded.popular_name,
+        short_name = excluded.short_name,
+        tag_label = excluded.tag_label,
+        category = excluded.category,
+        category_label = excluded.category_label,
+        lat = excluded.lat,
+        lng = excluded.lng,
+        image = excluded.image,
+        gallery = excluded.gallery,
+        gallery_metadata = excluded.gallery_metadata,
+        image_source = excluded.image_source,
+        image_rights = excluded.image_rights,
+        description = excluded.description,
+        short_summary = excluded.short_summary,
+        history_context = excluded.history_context,
+        tourist_tip = excluded.tourist_tip,
+        rating = excluded.rating,
+        review_count = excluded.review_count,
+        hours = excluded.hours,
+        opening_days = excluded.opening_days,
+        address = excluded.address,
+        neighborhood = excluded.neighborhood,
+        entry_fee = excluded.entry_fee,
+        free_entry_info = excluded.free_entry_info,
+        parking_info = excluded.parking_info,
+        average_visit_duration = excluded.average_visit_duration,
+        price_range = excluded.price_range,
+        price = excluded.price,
+        website = excluded.website,
+        phone = excluded.phone,
+        instagram = excluded.instagram,
+        accessibility_info = excluded.accessibility_info,
+        visitor_recommendations = excluded.visitor_recommendations,
+        important_notes = excluded.important_notes,
+        visitation_status = excluded.visitation_status,
+        info_source = excluded.info_source,
+        last_verified_at = excluded.last_verified_at,
+        publish_status = excluded.publish_status,
+        catalog_version = excluded.catalog_version,
+        available_for_itinerary = excluded.available_for_itinerary,
+        duration_minutes = excluded.duration_minutes,
+        tags = excluded.tags,
+        maps_url = excluded.maps_url,
+        is_active = excluded.is_active,
+        is_star = excluded.is_star,
+        badge = excluded.badge,
+        highlighted = excluded.highlighted,
+        updated_at = excluded.updated_at
+    `).run(
+      spotId,
+      name,
+      popularName,
+      shortName,
+      tagLabel,
+      category,
+      categoryLabel,
+      coordCheck.lat,
+      coordCheck.lng,
+      resolvedImage,
+      JSON.stringify(gallery),
+      JSON.stringify(galleryMetadata),
+      galleryMetadata[0]?.source ?? imageSource,
+      galleryMetadata[0]?.rights ?? imageRights,
+      description,
+      shortSummary,
+      historyContext,
+      touristTip,
+      ratingVal,
+      reviewCountVal,
+      hours,
+      openingDays,
+      address,
+      neighborhood,
+      entryFee,
+      freeEntryInfo,
+      parkingInfo,
+      averageVisitDuration,
+      normalizeNullableText(body.price_range ?? body.priceRange) || entryFee,
+      entryFee,
+      website,
+      phone,
+      instagram,
+      accessibilityInfo,
+      visitorRecommendations,
+      importantNotes,
+      visitationStatus,
+      infoSource,
+      lastVerifiedAt,
+      publishStatus,
+      CURRENT_CATALOG_VERSION,
+      body.available_for_itinerary !== undefined ? Number(body.available_for_itinerary) : (existing?.available_for_itinerary ?? 1),
+      Number(body.duration_minutes ?? body.durationMinutes ?? existing?.duration_minutes ?? 90),
+      tagsStr,
+      mapsUrl,
+      isActiveInt,
+      isStarInt,
+      resolvedBadge,
+      isStarInt,
+      nowIso
+    );
+
+    const savedRow = db.prepare('SELECT * FROM spots WHERE id = ?').get(spotId);
+    return { formatted: formatSpotRow(savedRow), publishStatus, isActiveInt };
+  };
 
   app.post('/api/admin/spots', async (req: Request, res: Response) => {
     try {
@@ -3286,111 +3666,40 @@ async function startServer() {
       }
 
       const body = req.body || {};
-      if (!body.name) {
-        return res.status(400).json({ success: false, error: 'O nome do local é obrigatório.' });
+      const slugBase = String(body.name || 'atracao')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 48);
+      const spotId =
+        normalizeNullableText(body.id) ||
+        `spot-${slugBase || 'atracao'}-${Date.now().toString(36).slice(-4)}-${crypto.randomBytes(2).toString('hex')}`;
+
+      const result = upsertSpotRecord(spotId, body);
+      if ('error' in result) {
+        return res.status(result.status).json({ success: false, error: result.error });
       }
 
-      const spotId = body.id || `spot-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-      const galleryStr = Array.isArray(body.gallery)
-        ? JSON.stringify(body.gallery)
-        : typeof body.gallery === 'string'
-          ? body.gallery
-          : JSON.stringify(body.image ? [body.image] : []);
-
-      const isActiveInt = body.is_active !== undefined ? (body.is_active ? 1 : 0) : body.isActive === false ? 0 : 1;
-      const isStarInt =
-        body.is_star !== undefined
-          ? (body.is_star ? 1 : 0)
-          : body.isStar !== undefined
-            ? (body.isStar ? 1 : 0)
-            : body.badge === 'Estrela'
-              ? 1
-              : 0;
-      const resolvedBadge = isStarInt === 1 ? 'Estrela' : (body.badge === 'Estrela' ? '' : (body.badge || ''));
-
-      db.prepare(`
-        INSERT INTO spots (
-          id, name, short_name, tag_label, category, category_label,
-          lat, lng, image, gallery, description, tourist_tip,
-          rating, review_count, hours, address, price_range, price,
-          available_for_itinerary, duration_minutes, tags, maps_url, is_active, is_star, badge, highlighted
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          short_name = excluded.short_name,
-          tag_label = excluded.tag_label,
-          category = excluded.category,
-          category_label = excluded.category_label,
-          lat = excluded.lat,
-          lng = excluded.lng,
-          image = excluded.image,
-          gallery = excluded.gallery,
-          description = excluded.description,
-          tourist_tip = excluded.tourist_tip,
-          rating = excluded.rating,
-          review_count = excluded.review_count,
-          hours = excluded.hours,
-          address = excluded.address,
-          price_range = excluded.price_range,
-          price = excluded.price,
-          available_for_itinerary = excluded.available_for_itinerary,
-          duration_minutes = excluded.duration_minutes,
-          tags = excluded.tags,
-          maps_url = excluded.maps_url,
-          is_active = excluded.is_active,
-          is_star = excluded.is_star,
-          badge = excluded.badge,
-          highlighted = excluded.highlighted
-      `).run(
-        spotId,
-        String(body.name).trim(),
-        body.short_name || body.shortName || body.name,
-        body.tag_label || body.tagLabel || body.short_name || body.name,
-        body.category || 'attractions',
-        body.category_label || body.categoryLabel || body.category || 'Atrações',
-        Number(body.lat ?? -22.7192),
-        Number(body.lng ?? -45.5673),
-        body.image || '',
-        galleryStr,
-        body.description || '',
-        body.tourist_tip || body.touristTip || '',
-        Number(body.rating ?? 4.8),
-        Number(body.review_count ?? body.reviewCount ?? 100),
-        body.hours || '09:00 - 18:00',
-        body.address || 'Campos do Jordão, SP',
-        body.price_range || body.priceRange || '$$',
-        body.price || 'Entrada Franca',
-        body.available_for_itinerary !== undefined ? Number(body.available_for_itinerary) : 1,
-        Number(body.duration_minutes ?? body.durationMinutes ?? 90),
-        Array.isArray(body.tags) ? body.tags.join(', ') : (body.tags || ''),
-        body.maps_url || body.mapsUrl || '',
-        isActiveInt,
-        isStarInt,
-        resolvedBadge,
-        isStarInt
-      );
-
-      const createdRow = db.prepare('SELECT * FROM spots WHERE id = ?').get(spotId);
-      const formatted = formatSpotRow(createdRow);
-
       invalidateSpotsCache();
-      await persistSpotToFirestore(formatted).catch(() => {});
+      await syncSpotToFirestoreAuthorized(req, result.formatted).catch(() => {});
 
-      if (isActiveInt === 1 && body.notifyUsers !== false) {
-        const spotDisplayName = String(formatted.name || body.name).trim();
-        const categoryText = String(formatted.categoryLabel || formatted.category || 'Campos do Jordão').trim();
+      if (result.publishStatus === 'published' && result.isActiveInt === 1 && body.notifyUsers !== false) {
+        const spotDisplayName = String(result.formatted.name || body.name).trim();
+        const categoryText = String(result.formatted.categoryLabel || result.formatted.category || 'Campos do Jordão').trim();
         dispatchPushAlert(db, {
           type: 'new_spot',
           title: `Novo local: ${spotDisplayName}`,
           body:
-            String(formatted.description || '').trim() ||
+            String(result.formatted.shortSummary || result.formatted.description || '').trim() ||
             `Explore ${spotDisplayName} (${categoryText}) agora no mapa do Monvian.`,
-          spotId: formatted.id,
-          imageUrl: formatted.image || null,
+          spotId: result.formatted.id,
+          imageUrl: result.formatted.image || null,
         }).catch((err) => console.warn('[PushRoutes] New spot push notice:', err));
       }
 
-      return res.json({ success: true, spot: formatted });
+      return res.json({ success: true, spot: result.formatted });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
     }
@@ -3406,102 +3715,49 @@ async function startServer() {
       const body = req.body || {};
       const existing = db.prepare('SELECT * FROM spots WHERE id = ?').get(id) as any;
 
-      const galleryStr = Array.isArray(body.gallery)
-        ? JSON.stringify(body.gallery)
-        : typeof body.gallery === 'string'
-          ? body.gallery
-          : existing?.gallery || JSON.stringify(body.image ? [body.image] : []);
+      const result = upsertSpotRecord(id, body, existing);
+      if ('error' in result) {
+        return res.status(result.status).json({ success: false, error: result.error });
+      }
 
-      const isActiveInt =
-        body.is_active !== undefined
-          ? (body.is_active ? 1 : 0)
-          : body.isActive !== undefined
-            ? (body.isActive ? 1 : 0)
-            : (existing?.is_active ?? 1);
+      invalidateSpotsCache();
+      await syncSpotToFirestoreAuthorized(req, result.formatted).catch(() => {});
 
-      const isStarInt =
-        body.is_star !== undefined
-          ? (body.is_star ? 1 : 0)
-          : body.isStar !== undefined
-            ? (body.isStar ? 1 : 0)
-            : body.badge !== undefined
-              ? (body.badge === 'Estrela' ? 1 : 0)
-              : (existing?.is_star ?? 0);
+      return res.json({ success: true, spot: result.formatted });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
-      const resolvedBadge =
-        isStarInt === 1
-          ? 'Estrela'
-          : (body.badge === 'Estrela' || existing?.badge === 'Estrela')
-            ? ''
-            : (body.badge ?? existing?.badge ?? '');
+  app.patch('/api/admin/spots/:id/publish', async (req: Request, res: Response) => {
+    try {
+      if (!(await isRequestAdmin(req))) {
+        return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      }
+
+      const { id } = req.params;
+      const existing = db.prepare('SELECT * FROM spots WHERE id = ?').get(id) as any;
+      if (!existing) {
+        return res.status(404).json({ success: false, error: 'Atração não encontrada.' });
+      }
+
+      const nextStatus = normalizePublishStatus(
+        req.body?.publish_status ?? req.body?.publishStatus,
+        existing.publish_status === 'published' ? 'draft' : 'published'
+      );
+      const nowIso = new Date().toISOString();
 
       db.prepare(`
-        INSERT INTO spots (
-          id, name, short_name, tag_label, category, category_label,
-          lat, lng, image, gallery, description, tourist_tip,
-          rating, review_count, hours, address, price_range, price,
-          available_for_itinerary, duration_minutes, tags, maps_url, is_active, is_star, badge, highlighted
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          name = excluded.name,
-          short_name = excluded.short_name,
-          tag_label = excluded.tag_label,
-          category = excluded.category,
-          category_label = excluded.category_label,
-          lat = excluded.lat,
-          lng = excluded.lng,
-          image = excluded.image,
-          gallery = excluded.gallery,
-          description = excluded.description,
-          tourist_tip = excluded.tourist_tip,
-          rating = excluded.rating,
-          review_count = excluded.review_count,
-          hours = excluded.hours,
-          address = excluded.address,
-          price_range = excluded.price_range,
-          price = excluded.price,
-          available_for_itinerary = excluded.available_for_itinerary,
-          duration_minutes = excluded.duration_minutes,
-          tags = excluded.tags,
-          maps_url = excluded.maps_url,
-          is_active = excluded.is_active,
-          is_star = excluded.is_star,
-          badge = excluded.badge,
-          highlighted = excluded.highlighted
-      `).run(
-        id,
-        String(body.name || existing?.name || '').trim(),
-        body.short_name || body.shortName || existing?.short_name || body.name || '',
-        body.tag_label || body.tagLabel || existing?.tag_label || body.name || '',
-        body.category || existing?.category || 'attractions',
-        body.category_label || body.categoryLabel || existing?.category_label || 'Atrações',
-        Number(body.lat ?? existing?.lat ?? -22.7192),
-        Number(body.lng ?? existing?.lng ?? -45.5673),
-        body.image !== undefined ? body.image : (existing?.image || ''),
-        galleryStr,
-        body.description !== undefined ? body.description : (existing?.description || ''),
-        body.tourist_tip !== undefined ? body.tourist_tip : (body.touristTip ?? existing?.tourist_tip ?? ''),
-        Number(body.rating ?? existing?.rating ?? 4.8),
-        Number(body.review_count ?? body.reviewCount ?? existing?.review_count ?? 100),
-        body.hours !== undefined ? body.hours : (existing?.hours || ''),
-        body.address !== undefined ? body.address : (existing?.address || 'Campos do Jordão, SP'),
-        body.price_range || body.priceRange || existing?.price_range || '$$',
-        body.price !== undefined ? body.price : (existing?.price || ''),
-        body.available_for_itinerary !== undefined ? Number(body.available_for_itinerary) : (existing?.available_for_itinerary ?? 1),
-        Number(body.duration_minutes ?? body.durationMinutes ?? existing?.duration_minutes ?? 90),
-        Array.isArray(body.tags) ? body.tags.join(', ') : (body.tags ?? existing?.tags ?? ''),
-        body.maps_url !== undefined ? body.maps_url : (body.mapsUrl ?? existing?.maps_url ?? ''),
-        isActiveInt,
-        isStarInt,
-        resolvedBadge,
-        isStarInt
-      );
+        UPDATE spots
+        SET publish_status = ?, catalog_version = ?, updated_at = ?
+        WHERE id = ?
+      `).run(nextStatus, CURRENT_CATALOG_VERSION, nowIso, id);
 
       const updatedRow = db.prepare('SELECT * FROM spots WHERE id = ?').get(id);
       const formatted = formatSpotRow(updatedRow);
 
       invalidateSpotsCache();
-      await persistSpotToFirestore(formatted).catch(() => {});
+      await syncSpotToFirestoreAuthorized(req, formatted).catch(() => {});
 
       return res.json({ success: true, spot: formatted });
     } catch (err: any) {
@@ -3517,7 +3773,7 @@ async function startServer() {
       const { id } = req.params;
       db.prepare('DELETE FROM spots WHERE id = ?').run(id);
       invalidateSpotsCache();
-      await deleteSpotFromFirestore(id).catch(() => {});
+      await deleteSpotFromFirestoreAuthorized(req, id).catch(() => {});
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });
@@ -3628,14 +3884,6 @@ async function startServer() {
             return res.status(400).json({ success: false, error: 'Formato base64 inválido.' });
           }
           const mimeType = dataUriMatch[1].trim().toLowerCase();
-          const cleanB64 = dataUriMatch[2].replace(/\s+/g, '');
-          const binaryBuf = Buffer.from(cleanB64, 'base64');
-          if (binaryBuf.length === 0 || binaryBuf.length > 700 * 1024) {
-            return res.status(413).json({
-              success: false,
-              error: 'Imagem muito grande. Selecione uma foto menor ou revise as chaves do Cloudinary no ambiente.',
-            });
-          }
           const extMap: Record<string, string> = {
             'image/webp': 'webp',
             'image/jpeg': 'jpg',
@@ -3643,32 +3891,41 @@ async function startServer() {
             'image/png': 'png',
             'image/gif': 'gif',
             'image/avif': 'avif',
-            'image/heic': 'jpg',
-            'image/heif': 'jpg',
           };
-          const ext = extMap[mimeType] || 'webp';
+          const ext = extMap[mimeType];
+          if (!ext) {
+            return res.status(400).json({
+              success: false,
+              error: 'Tipo de imagem não suportado. Utilize JPG, PNG, WebP ou AVIF.',
+            });
+          }
+
+          const cleanB64 = dataUriMatch[2].replace(/\s+/g, '');
+          const binaryBuf = Buffer.from(cleanB64, 'base64');
+          const maxBytes = 4 * 1024 * 1024; // 4 MB persistent disk limit
+          if (binaryBuf.length === 0 || binaryBuf.length > maxBytes) {
+            return res.status(413).json({
+              success: false,
+              error: 'Imagem muito grande (máximo 4 MB após otimização). Selecione uma foto menor.',
+            });
+          }
+
           const assetId = `media_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-          await setDoc(doc(firestore, 'media_assets', assetId), {
-            id: assetId,
-            folder: normalizedFolder,
-            filename: typeof filename === 'string' ? filename : `${assetId}.${ext}`,
-            content_type: mimeType,
-            bytes: binaryBuf.length,
-            data_base64: cleanB64,
-            created_at: new Date().toISOString(),
-          });
-          try {
-            const mediaDir = path.join('/tmp', 'monvian_media');
-            if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
-            fs.writeFileSync(path.join(mediaDir, `${assetId}.${ext}`), binaryBuf);
-          } catch {}
+          const mediaDir = path.resolve(process.cwd(), 'public', 'uploads', 'media');
+          fs.mkdirSync(mediaDir, { recursive: true });
+          const targetPath = path.resolve(mediaDir, `${assetId}.${ext}`);
+          if (!targetPath.startsWith(mediaDir + path.sep)) {
+            return res.status(400).json({ success: false, error: 'Caminho de mídia inválido.' });
+          }
+          fs.writeFileSync(targetPath, binaryBuf);
+
           return res.json({
             success: true,
             url: `/api/media/${assetId}.${ext}`,
             publicId: assetId,
             format: ext,
             bytes: binaryBuf.length,
-            storage: 'firestore-media-cdn',
+            storage: 'local-persistent-media',
             cloudinaryWarning: cloudErr?.message || undefined,
           });
         }
@@ -3683,7 +3940,7 @@ async function startServer() {
         success: false,
         code: err?.code || 'UPLOAD_FAILED',
         missingVars: err?.missingVars,
-        error: err?.message || 'Erro ao enviar mídia para Cloudinary.',
+        error: err?.message || 'Erro ao enviar mídia.',
       });
     }
   };
@@ -3696,7 +3953,7 @@ async function startServer() {
     return handleCloudinaryUpload(req, res, false);
   });
 
-  // Controlled Admin-Only Media Deletion (restricted strictly to monvian/* namespace in Cloudinary)
+  // Controlled Admin-Only Media Deletion (supports both local persistent media and monvian/* Cloudinary assets)
   const handleCloudinaryDelete = async (req: Request, res: Response) => {
     try {
       if (!(await isRequestAdmin(req))) {
@@ -3705,9 +3962,30 @@ async function startServer() {
           error: 'Acesso restrito a administradores autenticados.',
         });
       }
-      const publicId = String(req.body?.publicId || req.query?.publicId || '').trim();
+      const rawUrl = String(req.body?.url || req.query?.url || '').trim();
+      const rawPublicId = String(req.body?.publicId || req.query?.publicId || '').trim();
+
+      // Handle local persistent /api/media/media_... deletion safely with path confinement
+      const localMatch =
+        rawUrl.match(/^\/api\/media\/(media_[a-zA-Z0-9_-]{4,80})\.(webp|jpg|jpeg|png|gif|avif)$/) ||
+        rawPublicId.match(/^(media_[a-zA-Z0-9_-]{4,80})$/);
+
+      if (localMatch) {
+        const assetId = localMatch[1];
+        const mediaDir = path.resolve(process.cwd(), 'public', 'uploads', 'media');
+        let removed = false;
+        for (const ext of ['webp', 'jpg', 'jpeg', 'png', 'gif', 'avif']) {
+          const candidate = path.resolve(mediaDir, `${assetId}.${ext}`);
+          if (candidate.startsWith(mediaDir + path.sep) && fs.existsSync(candidate)) {
+            fs.unlinkSync(candidate);
+            removed = true;
+          }
+        }
+        return res.json({ success: true, deleted: removed, publicId: assetId, storage: 'local-persistent-media' });
+      }
+
       const resourceType = req.body?.resourceType === 'video' ? 'video' : 'image';
-      const deleted = await deleteFromCloudinary({ publicId, resourceType });
+      const deleted = await deleteFromCloudinary({ publicId: rawPublicId, resourceType });
       return res.json({ success: true, ...deleted, storage: 'cloudinary' });
     } catch (err: any) {
       const statusCode =
@@ -3718,7 +3996,7 @@ async function startServer() {
         success: false,
         code: err?.code || 'DELETE_FAILED',
         missingVars: err?.missingVars,
-        error: err?.message || 'Erro ao excluir mídia no Cloudinary.',
+        error: err?.message || 'Erro ao excluir mídia.',
       });
     }
   };

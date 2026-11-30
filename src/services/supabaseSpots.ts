@@ -1,13 +1,28 @@
-import { Spot } from '../types';
-import { CAMPOS_SPOTS } from '../data/spots';
-import { getSpotImage } from '../utils/spotImages';
+import { Spot, SpotPublishStatus } from '../types';
 import { getFreshAdminAuthHeaders } from '../utils/adminAuthHeaders';
+import {
+  CURRENT_CATALOG_VERSION,
+  isCurrentCatalogSpot,
+  isSpotVisibleToPublic,
+  normalizeStandardSpot,
+  validateCoordinates,
+} from '../utils/spotSchema';
 import {
   fetchCloudSpots,
   persistSpotToFirestore,
   deleteSpotFromFirestore,
   subscribeToSpotsInFirestore,
 } from './firestoreSync';
+
+export const SPOTS_CACHE_STORAGE_KEY = 'monvian_cached_spots_v2';
+const LEGACY_SPOTS_CACHE_KEY = 'monvian_cached_spots';
+
+// Immediately evict legacy pre-cleanup cache key in browsers
+if (typeof window !== 'undefined') {
+  try {
+    localStorage.removeItem(LEGACY_SPOTS_CACHE_KEY);
+  } catch {}
+}
 
 export interface GeoBounds {
   minLat: number;
@@ -48,8 +63,10 @@ const registerSpotsInMemory = (spots: Spot[]): Spot[] => {
       existing.rating === spot.rating &&
       existing.isStar === spot.isStar &&
       existing.isActive === spot.isActive &&
+      existing.publishStatus === spot.publishStatus &&
       existing.category === spot.category &&
-      existing.description === spot.description
+      existing.description === spot.description &&
+      existing.updatedAt === spot.updatedAt
     ) {
       return existing;
     }
@@ -79,114 +96,18 @@ export function getCachedSpotsInBounds(bounds: GeoBounds): Spot[] | null {
 }
 
 /**
- * Normalizes a database row from Supabase 'spots' into a frontend Spot model
- * ensuring both snake_case and camelCase properties are safely populated.
+ * Normalizes a database/API row into the standardized Spot model.
+ * Preserves null for unconfirmed fields and never injects stock images or fake defaults.
  */
 export function normalizeSpotRecord(row: any): Spot {
-  let parsedGallery: string[] = [];
-  if (Array.isArray(row.gallery)) {
-    parsedGallery = row.gallery;
-  } else if (typeof row.gallery === 'string' && row.gallery.trim()) {
-    try {
-      const parsed = JSON.parse(row.gallery);
-      if (Array.isArray(parsed)) parsedGallery = parsed;
-    } catch {
-      parsedGallery = row.gallery.split(',').map((s: string) => s.trim()).filter(Boolean);
-    }
-  }
-
-  const rawDbImage = row.image || (parsedGallery.length > 0 ? parsedGallery[0] : '');
-  const primaryImage = getSpotImage({
-    id: String(row.id || ''),
-    name: String(row.name || ''),
-    shortName: String(row.short_name || row.shortName || row.name || ''),
-    category: row.category || 'attractions',
-    image: rawDbImage,
-    gallery: parsedGallery,
-  });
-
-  if (parsedGallery.length === 0 && primaryImage) {
-    parsedGallery = [primaryImage];
-  }
-
-  const latNum = Number(row.lat);
-  const lngNum = Number(row.lng);
-
-  return {
-    ...row,
-    id: String(row.id),
-    name: String(row.name || ''),
-    shortName: row.short_name || row.shortName || row.name || '',
-    short_name: row.short_name || row.shortName || row.name || '',
-    tagLabel: row.tag_label || row.tagLabel || row.short_name || row.name || '',
-    tag_label: row.tag_label || row.tagLabel || row.short_name || row.name || '',
-    category: row.category || 'attractions',
-    categoryLabel: row.category_label || row.categoryLabel || 'Atrações & Parques',
-    category_label: row.category_label || row.categoryLabel || 'Atrações & Parques',
-    lat: isNaN(latNum) ? -22.7192 : latNum,
-    lng: isNaN(lngNum) ? -45.5673 : lngNum,
-    image: primaryImage,
-    gallery: parsedGallery,
-    description: row.description || '',
-    touristTip: row.tourist_tip || row.touristTip || '',
-    tourist_tip: row.tourist_tip || row.touristTip || '',
-    rating: Number(row.rating ?? 4.8),
-    reviewCount: Number(row.review_count ?? row.reviewCount ?? 100),
-    review_count: Number(row.review_count ?? row.reviewCount ?? 100),
-    hours: typeof row.hours === 'string' ? row.hours.trim() : '',
-    address: row.address || 'Campos do Jordão, SP',
-    priceRange: (row.price_range || row.priceRange || '').trim(),
-    price_range: (row.price_range || row.priceRange || '').trim(),
-    price:
-      typeof row.price === 'string' && row.price.trim()
-        ? row.price.trim()
-        : typeof row.price_range === 'string' &&
-            row.price_range.trim() &&
-            !/^\${1,4}$/.test(row.price_range.trim())
-          ? row.price_range.trim()
-          : '',
-    visitorsToday: Number(row.visitors_today ?? row.visitorsToday ?? 120),
-    badge:
-      row.badge ||
-      (row.is_star === 1 || row.is_star === true || row.isStar === true ? 'Estrela' : ''),
-    isStar:
-      row.is_star !== undefined && row.is_star !== null
-        ? Number(row.is_star) === 1 || row.is_star === true
-        : row.isStar !== undefined
-          ? Boolean(row.isStar)
-          : row.badge === 'Estrela',
-    is_star:
-      (row.is_star !== undefined && row.is_star !== null
-        ? Number(row.is_star) === 1 || row.is_star === true
-        : row.isStar !== undefined
-          ? Boolean(row.isStar)
-          : row.badge === 'Estrela')
-        ? 1
-        : 0,
-    highlighted: Boolean(
-      row.highlighted ||
-        row.is_star === 1 ||
-        row.is_star === true ||
-        row.isStar === true ||
-        row.badge === 'Estrela'
-    ),
-    mapsUrl: row.maps_url || row.mapsUrl || '',
-    maps_url: row.maps_url || row.mapsUrl || '',
-    isActive: row.is_active !== undefined ? Number(row.is_active) === 1 : row.isActive !== false,
-    is_active: row.is_active !== undefined ? Number(row.is_active) : row.isActive === false ? 0 : 1,
-    isVerified: row.is_verified !== undefined ? Number(row.is_verified) === 1 : row.isVerified !== false,
-    is_verified: row.is_verified !== undefined ? Number(row.is_verified) : row.isVerified === false ? 0 : 1,
-    availableForItinerary: row.available_for_itinerary !== undefined ? Number(row.available_for_itinerary) === 1 : true,
-    available_for_itinerary: row.available_for_itinerary !== undefined ? Number(row.available_for_itinerary) : 1,
-    durationMinutes: Number(row.duration_minutes ?? row.durationMinutes ?? 90),
-    duration_minutes: Number(row.duration_minutes ?? row.durationMinutes ?? 90),
-    tags: Array.isArray(row.tags) ? row.tags.join(', ') : String(row.tags || ''),
-  };
+  return normalizeStandardSpot(row);
 }
 
 /**
- * Loads spots directly from Supabase PostgreSQL (the primary source of truth).
- * Falls back safely to cached spots or initial spots if offline or unconfigured.
+ * Loads tourist spots from the backend API (and Firestore fallback).
+ * - Public calls (`includeInactive = false`) receive ONLY published + active v2 spots.
+ * - Admin calls (`includeInactive = true`) receive ALL v2 spots (drafts + published).
+ * - An HTTP 200 empty array `[]` is authoritative and updates cache cleanly.
  */
 export async function fetchSpotsFromSupabase(options?: {
   throwOnError?: boolean;
@@ -194,7 +115,7 @@ export async function fetchSpotsFromSupabase(options?: {
 }): Promise<Spot[]> {
   const includeInactive = Boolean(options?.includeInactive);
 
-  // Primary 1: Same-origin backend API (/api/admin/spots for admin panel, /api/spots for map)
+  // Primary 1: Same-origin backend API
   try {
     if (typeof window !== 'undefined') {
       const endpoint = includeInactive
@@ -207,65 +128,65 @@ export async function fetchSpotsFromSupabase(options?: {
       });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.spots) && json.spots.length > 0) {
-          const normalized = json.spots.map(normalizeSpotRecord);
-          try {
-            localStorage.setItem('monvian_cached_spots', JSON.stringify(normalized));
-          } catch {}
+        if (Array.isArray(json?.spots)) {
+          const normalized = json.spots
+            .filter((raw: any) => (includeInactive ? isCurrentCatalogSpot(raw) : isSpotVisibleToPublic(raw)))
+            .map(normalizeSpotRecord);
+          if (!includeInactive) {
+            try {
+              localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(normalized));
+            } catch {}
+          }
           return normalized;
         }
       }
     }
-  } catch {}
+  } catch (err) {
+    if (options?.throwOnError) throw err;
+  }
 
-  // Primary 2: Direct Cloud Firestore read (Firebase-first primary database)
+  // Primary 2: Direct Cloud Firestore read (v2 catalog only)
   try {
-    const cloudSpots = await fetchCloudSpots();
-    if (Array.isArray(cloudSpots) && cloudSpots.length > 0) {
-      const byId = new Map<string, Spot>();
-      for (const base of CAMPOS_SPOTS) {
-        const norm = normalizeSpotRecord(base);
-        byId.set(norm.id, norm);
-      }
-      for (const raw of cloudSpots) {
-        if (!raw?.id) continue;
-        if (raw.is_deleted === 1 || raw.isDeleted === true) {
-          byId.delete(String(raw.id));
-          continue;
-        }
-        const merged = normalizeSpotRecord({ ...(byId.get(String(raw.id)) || {}), ...raw });
-        byId.set(merged.id, merged);
-      }
-      const list = Array.from(byId.values())
-        .filter((s) => includeInactive || s.isActive !== false)
+    const cloudSpots = await fetchCloudSpots({ includeDrafts: includeInactive });
+    if (Array.isArray(cloudSpots)) {
+      const list = cloudSpots
+        .filter((raw: any) => {
+          if (!raw?.id || !isCurrentCatalogSpot(raw)) return false;
+          if (raw.is_deleted === 1 || raw.isDeleted === true) return false;
+          return includeInactive ? true : isSpotVisibleToPublic(raw);
+        })
+        .map(normalizeSpotRecord)
         .sort((a, b) => a.name.localeCompare(b.name));
-      if (list.length > 0) {
+
+      if (!includeInactive) {
         try {
-          localStorage.setItem('monvian_cached_spots', JSON.stringify(list));
+          localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(list));
         } catch {}
-        return list;
       }
+      return list;
     }
   } catch {}
 
-  // Fallback 4: Local cache in browser
-  try {
-    const cached = localStorage.getItem('monvian_cached_spots');
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map(normalizeSpotRecord);
+  // Fallback 3: Local v2 cache (public only, offline fallback)
+  if (!includeInactive && typeof window !== 'undefined') {
+    try {
+      const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((raw: any) => isSpotVisibleToPublic(raw))
+            .map(normalizeSpotRecord);
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
-  // Fallback 5: Bundled CAMPOS_SPOTS
-  return CAMPOS_SPOTS.map(normalizeSpotRecord);
+  return [];
 }
 
 /**
- * Fetches tourist spots strictly within a geographic bounding box (with anticipation padding,
- * spatial region caching to eliminate duplicate queries, and AbortSignal cancellation).
+ * Fetches published tourist spots strictly within a geographic bounding box.
  */
 export async function fetchSpotsInViewport(
   bounds: GeoBounds,
@@ -276,7 +197,6 @@ export async function fetchSpotsInViewport(
     throw new DOMException('Viewport spots request aborted', 'AbortError');
   }
 
-  // 1. Spatial region cache check — return synchronously if an existing fresh region covers this viewport
   if (!options?.forceRefresh) {
     const cachedHit = getCachedSpotsInBounds(bounds);
     if (cachedHit !== null) {
@@ -284,7 +204,6 @@ export async function fetchSpotsInViewport(
     }
   }
 
-  // Expand fetched region by ~20% anticipation margin (min 0.008 deg) so small pans hit cache instantly
   const latSpan = Math.max(0.004, bounds.maxLat - bounds.minLat);
   const lngSpan = Math.max(0.004, bounds.maxLng - bounds.minLng);
   const latPad = Math.max(0.008, latSpan * 0.2);
@@ -310,7 +229,6 @@ export async function fetchSpotsInViewport(
     return stableSpots.filter((s) => isPointInBounds(Number(s.lat), Number(s.lng), bounds));
   };
 
-  // Primary 1: Same-origin backend geographic bounding-box endpoint (/api/spots?minLat=...&maxLat=...&minLng=...&maxLng=...)
   try {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams({
@@ -323,7 +241,9 @@ export async function fetchSpotsInViewport(
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json?.spots)) {
-          const normalized = json.spots.map(normalizeSpotRecord);
+          const normalized = json.spots
+            .filter((raw: any) => isSpotVisibleToPublic(raw))
+            .map(normalizeSpotRecord);
           return storeRegion(normalized);
         }
       }
@@ -338,15 +258,14 @@ export async function fetchSpotsInViewport(
     throw new DOMException('Viewport spots request aborted', 'AbortError');
   }
 
-  // Primary 2: Direct Cloud Firestore bounding-box filter
   try {
-    const cloudSpots = await fetchCloudSpots();
+    const cloudSpots = await fetchCloudSpots({ includeDrafts: false });
     if (signal?.aborted) {
       throw new DOMException('Viewport spots request aborted', 'AbortError');
     }
-    if (Array.isArray(cloudSpots) && cloudSpots.length > 0) {
+    if (Array.isArray(cloudSpots)) {
       const normalized = cloudSpots
-        .filter((s: any) => s.is_deleted !== 1 && s.is_active !== 0)
+        .filter((s: any) => isSpotVisibleToPublic(s))
         .map(normalizeSpotRecord)
         .filter((s: Spot) => isPointInBounds(Number(s.lat), Number(s.lng), queryBounds));
       return storeRegion(normalized);
@@ -357,13 +276,13 @@ export async function fetchSpotsInViewport(
     }
   }
 
-  // Fallback 3: Filter locally cached spots or bundled CAMPOS_SPOTS strictly to queryBounds
   try {
-    const cached = localStorage.getItem('monvian_cached_spots');
+    const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
     if (cached) {
       const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         const normalized = parsed
+          .filter((raw: any) => isSpotVisibleToPublic(raw))
           .map(normalizeSpotRecord)
           .filter((s: Spot) => isPointInBounds(Number(s.lat), Number(s.lng), queryBounds));
         return storeRegion(normalized);
@@ -371,96 +290,102 @@ export async function fetchSpotsInViewport(
     }
   } catch {}
 
-  const bundledInBounds = CAMPOS_SPOTS.map(normalizeSpotRecord).filter((s) =>
-    isPointInBounds(Number(s.lat), Number(s.lng), queryBounds)
-  );
-  return storeRegion(bundledInBounds);
+  return storeRegion([]);
 }
 
 /**
- * Persists a tourist spot to Supabase PostgreSQL + local backend SQLite with real validation and confirmation.
+ * Persists a standardized tourist spot via Admin API + Cloud Firestore.
  */
 export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promise<Spot> {
-  if (!spotData?.name || !String(spotData.name).trim()) {
-    throw new Error('O nome do ponto turístico é obrigatório.');
+  const trimmedName = String(spotData?.name || '').trim();
+  if (!trimmedName) {
+    throw new Error('O nome oficial da atração é obrigatório.');
+  }
+
+  const coordCheck = validateCoordinates(spotData?.lat, spotData?.lng);
+  if (!coordCheck.valid || coordCheck.lat === null || coordCheck.lng === null) {
+    throw new Error(coordCheck.error || 'Informe coordenadas geográficas válidas.');
   }
 
   const spotId =
     spotData.id ||
-    `spot-${spotData.name
+    `spot-${trimmedName
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-z0-9]+/g, '')
-      .replace(/^-|-$/g, '')}-${Date.now().toString().slice(-4)}`;
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 48)}-${Date.now().toString(36).slice(-4)}`;
 
-  const finalGallery = Array.isArray(spotData.gallery)
-    ? spotData.gallery
-    : spotData.image
-      ? [spotData.image]
-      : [];
-
-  const latNum = Number(spotData.lat);
-  const lngNum = Number(spotData.lng);
-
-  const isStarFlag =
-    spotData.is_star !== undefined
-      ? Boolean(spotData.is_star)
-      : spotData.isStar !== undefined
-        ? Boolean(spotData.isStar)
-        : spotData.badge === 'Estrela';
-
-  const resolvedBadge = isStarFlag
-    ? 'Estrela'
-    : spotData.badge === 'Estrela'
-      ? ''
-      : spotData.badge || '';
+  const normalizedInput = normalizeStandardSpot({
+    ...spotData,
+    id: spotId,
+    name: trimmedName,
+    lat: coordCheck.lat,
+    lng: coordCheck.lng,
+    catalog_version: CURRENT_CATALOG_VERSION,
+  });
 
   const payload: any = {
-    id: spotId,
-    name: String(spotData.name).trim(),
-    short_name: String(spotData.short_name || spotData.shortName || spotData.name).trim(),
-    tag_label: String(spotData.tag_label || spotData.tagLabel || spotData.short_name || spotData.name).trim(),
-    category: spotData.category || 'attractions',
-    category_label: spotData.category_label || spotData.categoryLabel || 'Atrações & Parques',
-    lat: isNaN(latNum) ? -22.7192 : latNum,
-    lng: isNaN(lngNum) ? -45.5673 : lngNum,
-    image: spotData.image || (finalGallery.length > 0 ? finalGallery[0] : ''),
-    gallery: JSON.stringify(finalGallery),
-    description: spotData.description || '',
-    tourist_tip: spotData.tourist_tip || spotData.touristTip || '',
-    rating: Number(spotData.rating ?? 4.8),
-    review_count: Number(spotData.review_count ?? spotData.reviewCount ?? 120),
-    hours: typeof spotData.hours === 'string' ? spotData.hours.trim() : '',
-    address: spotData.address || 'Campos do Jordão, SP',
-    price_range: String(
-      spotData.price_range || spotData.priceRange || spotData.price || ''
-    ).trim(),
-    price: typeof spotData.price === 'string' ? spotData.price.trim() : '',
-    maps_url: spotData.maps_url || spotData.mapsUrl || '',
-    is_active: spotData.is_active !== undefined ? Number(spotData.is_active) : spotData.isActive === false ? 0 : 1,
-    is_verified: spotData.is_verified !== undefined ? Number(spotData.is_verified) : spotData.isVerified === false ? 0 : 1,
+    id: normalizedInput.id,
+    name: normalizedInput.name,
+    popular_name: normalizedInput.popularName,
+    short_name: normalizedInput.shortName || normalizedInput.name,
+    tag_label: normalizedInput.tagLabel || normalizedInput.shortName || normalizedInput.name,
+    category: normalizedInput.category,
+    category_label: normalizedInput.categoryLabel,
+    lat: normalizedInput.lat,
+    lng: normalizedInput.lng,
+    image: normalizedInput.image,
+    gallery: normalizedInput.gallery || [],
+    gallery_metadata: normalizedInput.galleryMetadata || [],
+    image_source: normalizedInput.imageSource,
+    image_rights: normalizedInput.imageRights,
+    description: normalizedInput.description,
+    short_summary: normalizedInput.shortSummary,
+    history_context: normalizedInput.historyContext,
+    tourist_tip: normalizedInput.touristTip,
+    visitor_recommendations: normalizedInput.visitorRecommendations,
+    important_notes: normalizedInput.importantNotes,
+    rating: normalizedInput.rating,
+    review_count: normalizedInput.reviewCount || 0,
+    hours: normalizedInput.hours,
+    opening_days: normalizedInput.openingDays,
+    address: normalizedInput.address,
+    neighborhood: normalizedInput.neighborhood,
+    entry_fee: normalizedInput.entryFee,
+    free_entry_info: normalizedInput.freeEntryInfo,
+    parking_info: normalizedInput.parkingInfo,
+    average_visit_duration: normalizedInput.averageVisitDuration,
+    price_range: normalizedInput.priceRange,
+    price: normalizedInput.entryFee,
+    website: normalizedInput.website,
+    phone: normalizedInput.phone,
+    instagram: normalizedInput.instagram,
+    accessibility_info: normalizedInput.accessibilityInfo,
+    visitation_status: normalizedInput.visitationStatus,
+    info_source: normalizedInput.infoSource,
+    last_verified_at: normalizedInput.lastVerifiedAt,
+    publish_status: normalizedInput.publishStatus || 'draft',
+    catalog_version: CURRENT_CATALOG_VERSION,
+    maps_url: normalizedInput.mapsUrl,
+    is_active: normalizedInput.isActive === false ? 0 : 1,
+    is_verified: normalizedInput.isVerified === false ? 0 : 1,
+    is_star: normalizedInput.isStar ? 1 : 0,
+    badge: normalizedInput.isStar ? 'Estrela' : (normalizedInput.badge || ''),
+    highlighted: normalizedInput.isStar ? 1 : 0,
     available_for_itinerary: spotData.available_for_itinerary !== undefined ? Number(spotData.available_for_itinerary) : 1,
     duration_minutes: Number(spotData.duration_minutes ?? spotData.durationMinutes ?? 90),
-    tags: Array.isArray(spotData.tags) ? spotData.tags.join(', ') : String(spotData.tags || ''),
+    tags: Array.isArray(normalizedInput.tags) ? normalizedInput.tags.join(', ') : '',
+    notifyUsers: spotData.notifyUsers ?? false,
     updated_at: new Date().toISOString(),
   };
 
-  const fullPayload = {
-    ...payload,
-    is_star: isStarFlag ? 1 : 0,
-    isStar: isStarFlag,
-    badge: resolvedBadge,
-    highlighted: isStarFlag ? 1 : 0,
-  };
-
-  let savedRecord: any = fullPayload;
+  let savedRecord: any = payload;
   let apiSucceeded = false;
-  let sbSucceeded = false;
   let fsSucceeded = false;
   let apiAuthOrValidationError: string | null = null;
 
-  // 1. Sync with backend API (/api/admin/spots -> SQLite + Supabase + Cloud Firestore)
   try {
     const authHeaders = await getFreshAdminAuthHeaders();
     const endpoint = isEdit ? `/api/admin/spots/${encodeURIComponent(spotId)}` : '/api/admin/spots';
@@ -471,17 +396,17 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
         'Content-Type': 'application/json',
         ...authHeaders,
       },
-      body: JSON.stringify(fullPayload),
+      body: JSON.stringify(payload),
     });
     const apiJson = await apiRes.json().catch(() => null);
     if (apiRes.ok && apiJson?.success) {
       apiSucceeded = true;
       if (apiJson?.spot) {
-        savedRecord = { ...fullPayload, ...apiJson.spot };
+        savedRecord = { ...payload, ...apiJson.spot };
       }
     } else if (apiRes.status === 400 || apiRes.status === 401 || apiRes.status === 403) {
       apiAuthOrValidationError =
-        apiJson?.error || 'Permissão administrativa ou dados inválidos ao salvar o ponto turístico.';
+        apiJson?.error || 'Permissão administrativa ou dados inválidos ao salvar a atração.';
     }
   } catch {}
 
@@ -489,36 +414,39 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
     throw new Error(apiAuthOrValidationError);
   }
 
-  // 2. Direct Cloud Firestore write (Spark / Starter-Tier authenticated client SDK)
   try {
     await persistSpotToFirestore({
       ...savedRecord,
       is_deleted: 0,
+      catalog_version: CURRENT_CATALOG_VERSION,
       gallery: typeof savedRecord.gallery === 'string' ? savedRecord.gallery : JSON.stringify(savedRecord.gallery || []),
+      gallery_metadata:
+        typeof savedRecord.gallery_metadata === 'string'
+          ? savedRecord.gallery_metadata
+          : JSON.stringify(savedRecord.gallery_metadata || savedRecord.galleryMetadata || []),
     });
     fsSucceeded = true;
   } catch {}
 
   if (!apiSucceeded && !fsSucceeded) {
-    throw new Error('Não foi possível salvar o ponto turístico no Firebase. Verifique sua autenticação e tente novamente.');
+    throw new Error('Não foi possível salvar a atração. Verifique sua autenticação e tente novamente.');
   }
 
   const normalized = normalizeSpotRecord(savedRecord);
 
-  // 4. Update localStorage cache
   try {
-    const cached = localStorage.getItem('monvian_cached_spots');
+    const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
     let list: Spot[] = cached ? JSON.parse(cached) : [];
     const idx = list.findIndex((s) => s.id === spotId);
-    if (idx >= 0) {
-      list[idx] = normalized;
-    } else {
-      list = [normalized, ...list];
+    if (isSpotVisibleToPublic(normalized)) {
+      if (idx >= 0) list[idx] = normalized;
+      else list = [normalized, ...list];
+    } else if (idx >= 0) {
+      list.splice(idx, 1);
     }
-    localStorage.setItem('monvian_cached_spots', JSON.stringify(list));
+    localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(list));
   } catch {}
 
-  // 5. Invalidate spatial region cache & notify app components (Map, Admin, Explore) to update immediately
   invalidateViewportSpotsCache();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('monvian:spots_updated', { detail: { spot: normalized, action: 'save' } }));
@@ -528,13 +456,68 @@ export async function saveSpotToSupabase(spotData: any, isEdit: boolean): Promis
 }
 
 /**
- * Deletes a tourist spot from Backend API, Supabase PostgreSQL, and Cloud Firestore.
+ * Updates publish status ('draft' | 'published') for a tourist spot.
+ */
+export async function updateSpotPublishStatus(
+  spotId: string,
+  publishStatus: SpotPublishStatus
+): Promise<Spot | null> {
+  if (!spotId) return null;
+
+  const authHeaders = await getFreshAdminAuthHeaders();
+  const res = await fetch(`/api/admin/spots/${encodeURIComponent(spotId)}/publish`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({ publish_status: publishStatus }),
+  });
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    throw new Error(json?.error || 'Não foi possível atualizar o status de publicação.');
+  }
+
+  const updated = normalizeSpotRecord(json.spot);
+
+  try {
+    await persistSpotToFirestore({
+      id: spotId,
+      publish_status: publishStatus,
+      catalog_version: CURRENT_CATALOG_VERSION,
+      updated_at: new Date().toISOString(),
+    });
+  } catch {}
+
+  try {
+    const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
+    let list: Spot[] = cached ? JSON.parse(cached) : [];
+    const idx = list.findIndex((s) => s.id === spotId);
+    if (isSpotVisibleToPublic(updated)) {
+      if (idx >= 0) list[idx] = updated;
+      else list = [updated, ...list];
+    } else if (idx >= 0) {
+      list.splice(idx, 1);
+    }
+    localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(list));
+  } catch {}
+
+  invalidateViewportSpotsCache();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('monvian:spots_updated', { detail: { spot: updated, action: 'publishStatus' } }));
+  }
+
+  return updated;
+}
+
+/**
+ * Deletes a tourist spot safely (without cascading user reviews, favorites, or itineraries).
  */
 export async function deleteSpotFromSupabase(spotId: string): Promise<boolean> {
   if (!spotId) return false;
 
   let apiDeleted = false;
-  let sbDeleted = false;
 
   try {
     const authHeaders = await getFreshAdminAuthHeaders();
@@ -546,7 +529,7 @@ export async function deleteSpotFromSupabase(spotId: string): Promise<boolean> {
       apiDeleted = true;
     } else if (res.status === 401 || res.status === 403) {
       const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error || 'Acesso administrativo obrigatório para excluir pontos.');
+      throw new Error(errJson?.error || 'Acesso administrativo obrigatório para excluir atrações.');
     }
   } catch (err: any) {
     if (err?.message && err.message.includes('administrativo')) {
@@ -560,17 +543,15 @@ export async function deleteSpotFromSupabase(spotId: string): Promise<boolean> {
     fsDeleted = true;
   } catch {}
 
-  // Update local cache
   try {
-    const cached = localStorage.getItem('monvian_cached_spots');
+    const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
     if (cached) {
       const list: Spot[] = JSON.parse(cached);
       const filtered = list.filter((s) => s.id !== spotId);
-      localStorage.setItem('monvian_cached_spots', JSON.stringify(filtered));
+      localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(filtered));
     }
   } catch {}
 
-  // Invalidate spatial region cache & notify app components
   invalidateViewportSpotsCache();
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('monvian:spots_updated', { detail: { spotId, action: 'delete' } }));
@@ -579,28 +560,19 @@ export async function deleteSpotFromSupabase(spotId: string): Promise<boolean> {
   return apiDeleted || fsDeleted;
 }
 
-/**
- * Toggles spot active status across Backend API and Cloud Firestore
- */
 export async function toggleSpotActiveInSupabase(spotId: string, isActive: boolean): Promise<boolean> {
-  try {
-    const authHeaders = await getFreshAdminAuthHeaders();
-    const res = await fetch(`/api/admin/spots/${encodeURIComponent(spotId)}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders,
-      },
-      body: JSON.stringify({ is_active: isActive ? 1 : 0, isActive }),
-    });
-    if (res.status === 401 || res.status === 403) {
-      const errJson = await res.json().catch(() => null);
-      throw new Error(errJson?.error || 'Acesso administrativo obrigatório.');
-    }
-  } catch (err: any) {
-    if (err?.message && err.message.includes('administrativo')) {
-      throw err;
-    }
+  const authHeaders = await getFreshAdminAuthHeaders();
+  const res = await fetch(`/api/admin/spots/${encodeURIComponent(spotId)}`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders,
+    },
+    body: JSON.stringify({ is_active: isActive ? 1 : 0, isActive }),
+  });
+  if (res.status === 401 || res.status === 403) {
+    const errJson = await res.json().catch(() => null);
+    throw new Error(errJson?.error || 'Acesso administrativo obrigatório.');
   }
 
   try {
@@ -608,6 +580,7 @@ export async function toggleSpotActiveInSupabase(spotId: string, isActive: boole
       id: spotId,
       is_active: isActive ? 1 : 0,
       isActive,
+      catalog_version: CURRENT_CATALOG_VERSION,
       updated_at: new Date().toISOString(),
     });
   } catch {}
@@ -620,9 +593,6 @@ export async function toggleSpotActiveInSupabase(spotId: string, isActive: boole
   return true;
 }
 
-/**
- * Toggles spot Star ("Estrela") famous marker status in Backend API + Cloud Firestore + Map
- */
 export async function toggleSpotStarInSupabase(spot: any, isStar: boolean): Promise<Spot> {
   const updatedPayload = {
     ...spot,
@@ -633,9 +603,6 @@ export async function toggleSpotStarInSupabase(spot: any, isStar: boolean): Prom
   return saveSpotToSupabase(updatedPayload, true);
 }
 
-/**
- * Toggles spot verified status across Backend API and Cloud Firestore
- */
 export async function toggleSpotVerifiedInSupabase(spotId: string, isVerified: boolean): Promise<boolean> {
   try {
     const authHeaders = await getFreshAdminAuthHeaders();
@@ -653,6 +620,7 @@ export async function toggleSpotVerifiedInSupabase(spotId: string, isVerified: b
     await persistSpotToFirestore({
       id: spotId,
       is_verified: isVerified ? 1 : 0,
+      catalog_version: CURRENT_CATALOG_VERSION,
       updated_at: new Date().toISOString(),
     });
   } catch {}
@@ -665,10 +633,7 @@ export async function toggleSpotVerifiedInSupabase(spotId: string, isVerified: b
   return true;
 }
 
-/**
- * Subscribes to spot updates across the app (Cloud Firestore realtime + Local events)
- */
-export function subscribeToSpotsChanges(onUpdate: () => void): () => void {
+export function subscribeToSpotsChanges(onUpdate: () => void, options?: { includeDrafts?: boolean }): () => void {
   const handleLocalEvent = () => {
     invalidateViewportSpotsCache();
     onUpdate();
@@ -680,7 +645,7 @@ export function subscribeToSpotsChanges(onUpdate: () => void): () => void {
   const unsubscribeFirestore = subscribeToSpotsInFirestore(() => {
     invalidateViewportSpotsCache();
     onUpdate();
-  });
+  }, options);
 
   return () => {
     if (typeof window !== 'undefined') {

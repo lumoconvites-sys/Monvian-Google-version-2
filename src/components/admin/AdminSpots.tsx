@@ -5,52 +5,55 @@ import {
   CheckCircle2,
   Trash2,
   Edit,
-  Star,
   MapPin,
   RefreshCw,
   Compass,
-  AlertCircle
+  AlertCircle,
+  Eye,
+  EyeOff,
+  BookOpen,
+  Calendar,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react';
 import { AdminSpotModal } from './AdminSpotModal';
+import { SpotPhotoPlaceholder } from '../ui/SpotPhotoPlaceholder';
+import { getSpotImage } from '../../utils/spotImages';
 import {
   fetchSpotsFromSupabase,
   deleteSpotFromSupabase,
-  toggleSpotActiveInSupabase,
-  subscribeToSpotsChanges
+  updateSpotPublishStatus,
+  subscribeToSpotsChanges,
 } from '../../services/supabaseSpots';
+import { purgeLegacyFirestoreSpots } from '../../services/firestoreSync';
+import { VISITATION_STATUS_LABELS } from '../../utils/spotSchema';
+import type { Spot, SpotPublishStatus } from '../../types';
 
 export const AdminSpots: React.FC = () => {
-  const [spots, setSpots] = useState<any[]>(() => {
-    try {
-      const cached = localStorage.getItem('monvian_cached_spots');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {}
-    return [];
-  });
-  const [loading, setLoading] = useState<boolean>(() => {
-    try {
-      const cached = localStorage.getItem('monvian_cached_spots');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) return false;
-      }
-    } catch {}
-    return true;
-  });
+  const [spots, setSpots] = useState<Spot[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [publishFilter, setPublishFilter] = useState<'all' | SpotPublishStatus>('all');
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [spotToEdit, setSpotToEdit] = useState<any | null>(null);
+  const [spotToEdit, setSpotToEdit] = useState<Spot | null>(null);
+
+  // In-app delete confirmation modal (avoids window.confirm)
+  const [spotPendingDelete, setSpotPendingDelete] = useState<Spot | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Toast
   const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
 
   const fetchSpots = async (isBackground = false) => {
     try {
@@ -62,11 +65,11 @@ export const AdminSpots: React.FC = () => {
       const spotsData = await fetchSpotsFromSupabase({ throwOnError: true, includeInactive: true });
       setSpots(spotsData);
     } catch (err: any) {
-      console.error('[AdminSpots] Erro ao carregar pontos:', err);
+      console.error('[AdminSpots] Erro ao carregar atrações:', err);
       if (spots.length === 0) {
-        setError(err?.message || 'Falha ao conectar com o Firebase Cloud Firestore.');
+        setError(err?.message || 'Falha ao carregar o catálogo de pontos turísticos.');
       } else {
-        showToast('Aviso: Não foi possível atualizar os pontos agora.');
+        showToast('Aviso: Não foi possível atualizar a lista agora.');
       }
     } finally {
       setLoading(false);
@@ -75,92 +78,94 @@ export const AdminSpots: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchSpots(spots.length > 0);
-    // Live subscription to Firestore spot updates
-    const unsubscribe = subscribeToSpotsChanges(() => {
-      fetchSpots(true);
-    });
+    fetchSpots(false);
+    // Silently purge any pre-cleanup legacy Firestore docs using the authenticated admin session
+    void purgeLegacyFirestoreSpots();
+
+    const unsubscribe = subscribeToSpotsChanges(
+      () => {
+        fetchSpots(true);
+      },
+      { includeDrafts: true }
+    );
     return () => unsubscribe();
   }, []);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  const handleToggleActive = async (id: string, e: React.MouseEvent) => {
+  const handleTogglePublish = async (spot: Spot, e: React.MouseEvent) => {
     e.stopPropagation();
-    const spot = spots.find(s => s.id === id);
-    if (!spot) return;
-    const newStatus = !spot.isActive;
+    const nextStatus: SpotPublishStatus = spot.publishStatus === 'published' ? 'draft' : 'published';
+    setBusyId(spot.id);
     try {
-      await toggleSpotActiveInSupabase(id, newStatus);
+      const updated = await updateSpotPublishStatus(spot.id, nextStatus);
       setSpots((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, isActive: newStatus, is_active: newStatus ? 1 : 0 } : s))
+        prev.map((s) =>
+          s.id === spot.id
+            ? { ...(updated || s), publishStatus: nextStatus }
+            : s
+        )
       );
-      showToast(newStatus ? 'Ponto ativado no mapa.' : 'Ponto desativado no mapa.');
+      showToast(
+        nextStatus === 'published'
+          ? `"${spot.name}" publicado no aplicativo.`
+          : `"${spot.name}" movido para rascunho.`
+      );
     } catch (err: any) {
-      console.error(err);
-      showToast('Erro ao atualizar status do ponto.');
+      showToast(err?.message || 'Erro ao alterar status de publicação.');
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const handleDelete = async (spot: any) => {
-    if (!window.confirm(`Tem certeza que deseja excluir "${spot.name}" do banco de dados?`)) return;
+  const confirmDeleteSpot = async () => {
+    if (!spotPendingDelete) return;
+    setDeleting(true);
     try {
-      await deleteSpotFromSupabase(spot.id);
-      setSpots((prev) => prev.filter((s) => s.id !== spot.id));
-      showToast('Ponto turístico excluído com sucesso.');
+      await deleteSpotFromSupabase(spotPendingDelete.id);
+      setSpots((prev) => prev.filter((s) => s.id !== spotPendingDelete.id));
+      showToast(`"${spotPendingDelete.name}" excluído com sucesso.`);
+      setSpotPendingDelete(null);
     } catch (err: any) {
-      console.error(err);
-      fetchSpots();
-      showToast(err?.message || 'Erro ao excluir ponto.');
+      showToast(err?.message || 'Erro ao excluir atração.');
+    } finally {
+      setDeleting(false);
     }
   };
 
   const CATEGORY_TABS = [
-    { id: 'all', label: 'Todos' },
-    { id: 'attractions', label: 'Atrações & Lazer' },
-    { id: 'nature', label: 'Natureza & Mirantes' },
+    { id: 'all', label: 'Todas categorias' },
+    { id: 'parks', label: 'Parques e Jardins' },
+    { id: 'nature', label: 'Natureza' },
+    { id: 'viewpoint', label: 'Mirantes' },
+    { id: 'culture', label: 'Cultura e Museus' },
+    { id: 'attractions', label: 'Atrações' },
     { id: 'gastronomy', label: 'Gastronomia' },
-    { id: 'hotels', label: 'Hotéis & Pousadas' },
-    { id: 'sweets', label: 'Chocolates & Cafés' },
-    { id: 'services', label: 'Comércio & Serviços' },
+    { id: 'sweets', label: 'Chocolates e Doces' },
+    { id: 'hotels', label: 'Hospedagem' },
+    { id: 'services', label: 'Serviços' },
   ];
 
+  const publishedCount = spots.filter((s) => s.publishStatus === 'published').length;
+  const draftCount = spots.length - publishedCount;
+
   const filteredSpots = spots.filter((spot) => {
+    if (publishFilter !== 'all' && (spot.publishStatus || 'draft') !== publishFilter) {
+      return false;
+    }
+
     const query = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !query ||
       (spot.name && spot.name.toLowerCase().includes(query)) ||
+      (spot.popularName && spot.popularName.toLowerCase().includes(query)) ||
+      (spot.neighborhood && spot.neighborhood.toLowerCase().includes(query)) ||
+      (spot.shortSummary && spot.shortSummary.toLowerCase().includes(query)) ||
       (spot.description && spot.description.toLowerCase().includes(query)) ||
       (spot.categoryLabel && spot.categoryLabel.toLowerCase().includes(query)) ||
-      (spot.category && spot.category.toLowerCase().includes(query)) ||
-      (spot.address && spot.address.toLowerCase().includes(query));
+      (spot.address && spot.address.toLowerCase().includes(query)) ||
+      (spot.infoSource && spot.infoSource.toLowerCase().includes(query));
 
     if (!matchesSearch) return false;
-
     if (selectedCategory === 'all') return true;
-
-    if (selectedCategory === 'attractions') {
-      return ['attractions', 'parks', 'culture', 'lazer'].includes(spot.category);
-    }
-    if (selectedCategory === 'nature') {
-      return ['nature', 'viewpoint'].includes(spot.category);
-    }
-    if (selectedCategory === 'gastronomy') {
-      return ['gastronomy', 'restaurant', 'food'].includes(spot.category);
-    }
-    if (selectedCategory === 'sweets') {
-      return ['sweets', 'chocolate', 'cafes', 'cafe', 'bistro'].includes(spot.category);
-    }
-    if (selectedCategory === 'hotels') {
-      return ['hotels', 'hotel', 'pousada', 'lodging'].includes(spot.category);
-    }
-    if (selectedCategory === 'services') {
-      return ['services', 'pharmacies', 'shops', 'shop', 'comercio'].includes(spot.category);
-    }
-
     return spot.category === selectedCategory;
   });
 
@@ -168,7 +173,7 @@ export const AdminSpots: React.FC = () => {
     <div className="space-y-6">
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-zinc-900 text-white text-xs font-black px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 border border-zinc-700 animate-in slide-in-from-bottom-3">
+        <div className="fixed bottom-6 right-6 z-50 bg-zinc-900 text-white text-xs font-black px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2 border border-zinc-700">
           <CheckCircle2 className="w-4 h-4 text-blue-400" />
           <span>{toast}</span>
         </div>
@@ -184,21 +189,23 @@ export const AdminSpots: React.FC = () => {
             </h1>
           </div>
           <p className="text-sm text-[#5B6B85] admin-dark:text-zinc-400 mt-1 sm:pl-[22px]">
-            {spots.length} locais cadastrados no banco de dados do Monvian.
+            {spots.length} {spots.length === 1 ? 'atração cadastrada' : 'atrações cadastradas'} ({publishedCount} publicadas · {draftCount} em rascunho) — Catálogo Oficial de Campos do Jordão, SP.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => fetchSpots(false)}
             disabled={isRefreshing}
             className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-700 admin-dark:bg-[#111114] admin-dark:hover:bg-[#18181D] admin-dark:border-white/[0.10] admin-dark:text-zinc-200 text-xs sm:text-sm font-bold rounded-xl transition-all cursor-pointer"
-            title="Atualizar lista do Firebase"
+            title="Sincronizar atrações"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-500' : ''}`} />
             <span className="hidden sm:inline">Sincronizar</span>
           </button>
           <button
+            type="button"
             onClick={() => {
               setSpotToEdit(null);
               setIsModalOpen(true);
@@ -206,25 +213,50 @@ export const AdminSpots: React.FC = () => {
             className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs sm:text-sm font-black rounded-xl shadow-lg shadow-blue-600/20 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Novo Ponto</span>
+            <span>Nova Atração</span>
           </button>
         </div>
       </div>
 
-      {/* Search and Filters */}
-      <div className="flex flex-col md:flex-row gap-3">
-        <div className="flex-1 relative">
-          <Search className="w-4 h-4 text-zinc-400 admin-dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por nome, atrativo ou descrição..."
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:placeholder-zinc-500 focus:outline-none focus:border-blue-500 shadow-xs"
-          />
+      {/* Status Filter + Search */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row gap-3">
+          <div className="flex-1 relative">
+            <Search className="w-4 h-4 text-zinc-400 admin-dark:text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por nome, endereço, resumo ou fonte de referência..."
+              className="w-full pl-10 pr-4 py-2.5 bg-white border border-zinc-200 rounded-xl text-xs sm:text-sm text-zinc-900 placeholder-zinc-400 admin-dark:bg-[#111114] admin-dark:border-white/[0.10] admin-dark:text-white admin-dark:placeholder-zinc-500 focus:outline-none focus:border-blue-500 shadow-xs"
+            />
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 bg-white admin-dark:bg-[#111114] p-1 rounded-xl border border-zinc-200 admin-dark:border-white/[0.10] self-start">
+            {(
+              [
+                { id: 'all', label: `Todos (${spots.length})` },
+                { id: 'published', label: `Publicados (${publishedCount})` },
+                { id: 'draft', label: `Rascunhos (${draftCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setPublishFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                  publishFilter === tab.id
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-zinc-600 hover:bg-zinc-100 admin-dark:text-zinc-400 admin-dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="category-carousel-container flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 md:pb-0 py-0.5">
+        <div className="category-carousel-container flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 py-0.5">
           {CATEGORY_TABS.map((cat) => {
             const isSelected = selectedCategory === cat.id;
             return (
@@ -233,12 +265,16 @@ export const AdminSpots: React.FC = () => {
                 type="button"
                 onClick={(e) => {
                   setSelectedCategory(cat.id);
-                  (e.currentTarget as HTMLElement)?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                  (e.currentTarget as HTMLElement)?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                    inline: 'center',
+                  });
                 }}
-                className={`h-[36px] px-3.5 rounded-full text-xs whitespace-nowrap transition-all duration-200 ease-out cursor-pointer inline-flex items-center gap-1.5 select-none active:scale-[0.96] ${
+                className={`h-[34px] px-3.5 rounded-full text-xs whitespace-nowrap transition-all duration-200 ease-out cursor-pointer inline-flex items-center gap-1.5 select-none ${
                   isSelected
-                    ? 'bg-[#E5E5EA] text-zinc-900 border border-black/[0.06] shadow-[inset_0_1.5px_2.5px_rgba(0,0,0,0.12)] admin-dark:bg-[#1668FF] admin-dark:text-white admin-dark:border-[#1668FF] admin-dark:shadow-none font-semibold'
-                    : 'bg-white text-zinc-700 border border-zinc-200/90 shadow-[0_2px_5px_-1px_rgba(0,0,0,0.07),_0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_3px_8px_-1px_rgba(0,0,0,0.09)] admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:shadow-none admin-dark:hover:bg-[#18181D]'
+                    ? 'bg-[#E5E5EA] text-zinc-900 border border-black/[0.06] admin-dark:bg-[#1668FF] admin-dark:text-white admin-dark:border-[#1668FF] font-semibold'
+                    : 'bg-white text-zinc-700 border border-zinc-200/90 admin-dark:bg-[#111114] admin-dark:text-zinc-300 admin-dark:border-white/[0.10] admin-dark:hover:bg-[#18181D]'
                 }`}
               >
                 {cat.label}
@@ -252,18 +288,21 @@ export const AdminSpots: React.FC = () => {
       {loading && spots.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 bg-white admin-dark:bg-[#111114] rounded-3xl border border-zinc-200 admin-dark:border-white/[0.09]">
           <RefreshCw className="w-8 h-8 text-blue-600 admin-dark:text-blue-400 animate-spin mb-3" />
-          <p className="text-sm font-black text-zinc-600 admin-dark:text-zinc-300">Carregando catálogo de pontos...</p>
+          <p className="text-sm font-black text-zinc-600 admin-dark:text-zinc-300">
+            Carregando catálogo de atrações...
+          </p>
         </div>
       ) : error && spots.length === 0 ? (
         <div className="text-center py-16 bg-white admin-dark:bg-[#111114] rounded-3xl border border-red-200 admin-dark:border-rose-500/30 p-8">
           <AlertCircle className="w-12 h-12 text-red-500 mx-auto mb-3" />
-          <h3 className="text-base font-black text-zinc-800 admin-dark:text-white">Não foi possível carregar os pontos</h3>
-          <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 max-w-sm mx-auto">
-            {error}
-          </p>
+          <h3 className="text-base font-black text-zinc-800 admin-dark:text-white">
+            Não foi possível carregar as atrações
+          </h3>
+          <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 max-w-sm mx-auto">{error}</p>
           <button
+            type="button"
             onClick={() => fetchSpots()}
-            className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white rounded-xl text-xs font-black shadow-xs cursor-pointer inline-flex items-center gap-1.5 transition-all"
+            className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Tentar novamente</span>
@@ -272,129 +311,230 @@ export const AdminSpots: React.FC = () => {
       ) : filteredSpots.length === 0 ? (
         <div className="text-center py-16 bg-white admin-dark:bg-[#111114] rounded-3xl border border-zinc-200 admin-dark:border-white/[0.09] p-8">
           <Compass className="w-12 h-12 text-zinc-300 admin-dark:text-zinc-600 mx-auto mb-3" />
-          <h3 className="text-base font-black text-zinc-800 admin-dark:text-white">Nenhum ponto turístico encontrado</h3>
-          <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 max-w-sm mx-auto">
-            Tente mudar o termo de busca ou cadastre um novo destino turístico.
+          <h3 className="text-base font-black text-zinc-800 admin-dark:text-white">
+            {spots.length === 0
+              ? 'Catálogo limpo e pronto para receber as 36 atrações reais'
+              : 'Nenhuma atração corresponde aos filtros atuais'}
+          </h3>
+          <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1.5 max-w-md mx-auto leading-relaxed">
+            {spots.length === 0
+              ? 'Os pontos fictícios e de demonstração foram removidos. Cadastre atrações reais de Campos do Jordão como rascunho ou publique diretamente no aplicativo.'
+              : 'Ajuste a busca, a categoria ou o filtro de publicação para visualizar outras atrações.'}
           </p>
           <button
+            type="button"
             onClick={() => {
               setSpotToEdit(null);
               setIsModalOpen(true);
             }}
-            className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-black shadow-xs cursor-pointer inline-flex items-center gap-1.5"
+            className="mt-5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-xs cursor-pointer inline-flex items-center gap-1.5"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Cadastrar Ponto</span>
+            <span>Cadastrar Nova Atração</span>
           </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredSpots.map((spot) => (
-            <div
-              key={spot.id}
-              className="bg-white admin-dark:bg-[#111114] rounded-2xl border border-zinc-200/90 admin-dark:border-white/[0.09] shadow-xs hover:shadow-md admin-dark:shadow-none admin-dark:hover:border-white/[0.16] transition-all overflow-hidden flex flex-col group"
-            >
-              {/* Card Image Banner */}
-              <div className="relative h-44 w-full bg-zinc-100 admin-dark:bg-[#18181D] overflow-hidden">
-                <img
-                  src={spot.image}
-                  alt={spot.name}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
+          {filteredSpots.map((spot) => {
+            const photoUrl = getSpotImage(spot);
+            const isPublished = spot.publishStatus === 'published';
+            const isBusy = busyId === spot.id;
 
-                {/* Status Switch and Verified Badge on Image */}
-                <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-auto">
-                  <div className="flex items-center gap-1.5">
-                    {spot.isVerified ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-600/90 text-white text-[10px] font-black uppercase shadow-sm">
-                        <CheckCircle2 className="w-3 h-3" />
-                        VERIFICADO
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 text-zinc-800 admin-dark:bg-black/75 admin-dark:text-zinc-200 text-[10px] font-black shadow-xs">
-                        PADRÃO
+            return (
+              <div
+                key={spot.id}
+                className="bg-white admin-dark:bg-[#111114] rounded-2xl border border-zinc-200/90 admin-dark:border-white/[0.09] shadow-xs hover:shadow-md admin-dark:shadow-none admin-dark:hover:border-white/[0.16] transition-all overflow-hidden flex flex-col group"
+              >
+                {/* Card Image Banner or Real-Photo Placeholder */}
+                <div className="relative h-44 w-full bg-zinc-100 admin-dark:bg-[#18181D] overflow-hidden">
+                  {photoUrl ? (
+                    <img
+                      src={photoUrl}
+                      alt={spot.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <SpotPhotoPlaceholder
+                      variant="card"
+                      className="w-full h-full"
+                      label="Sem fotografia real"
+                    />
+                  )}
+
+                  {/* Publish Status Badge + Quick Toggle */}
+                  <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-sm ${
+                        isPublished
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-amber-500 text-white'
+                      }`}
+                    >
+                      {isPublished ? 'Publicado' : 'Rascunho'}
+                    </span>
+
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={(e) => handleTogglePublish(spot, e)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 hover:bg-black/90 text-white text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                      title={isPublished ? 'Mover para rascunho' : 'Publicar no aplicativo'}
+                    >
+                      {isPublished ? (
+                        <>
+                          <EyeOff className="w-3 h-3" />
+                          <span>Despublicar</span>
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="w-3 h-3" />
+                          <span>Publicar</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Category & Gallery count */}
+                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-white bg-black/65 px-2.5 py-1 rounded-lg truncate">
+                      {spot.categoryLabel || spot.category}
+                    </span>
+                    {Array.isArray(spot.gallery) && spot.gallery.length > 0 && (
+                      <span className="text-[10px] font-bold text-white bg-black/65 px-2 py-1 rounded-lg shrink-0">
+                        {spot.gallery.length} {spot.gallery.length === 1 ? 'foto' : 'fotos'}
                       </span>
                     )}
                   </div>
+                </div>
 
-                  {/* Active Toggle Switch */}
-                  <div className="flex items-center gap-1.5 bg-black/50 px-2 py-1 rounded-full">
-                    <span className="text-[10px] font-black text-white uppercase">
-                      {spot.isActive ? 'Ativo' : 'Pausado'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={(e) => handleToggleActive(spot.id, e)}
-                      className={`relative inline-flex h-4 w-8 shrink-0 cursor-pointer rounded-full border border-transparent transition-colors duration-200 ease-in-out ${
-                        spot.isActive ? 'bg-blue-600' : 'bg-zinc-500'
-                      }`}
-                    >
-                      <span
-                        className={`pointer-events-none inline-block h-3 w-3 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out mt-0.5 ${
-                          spot.isActive ? 'translate-x-4' : 'translate-x-0.5'
-                        }`}
-                      />
-                    </button>
+                {/* Card Body */}
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <h3 className="text-base font-black text-zinc-900 admin-dark:text-white group-hover:text-blue-600 admin-dark:group-hover:text-blue-400 transition-colors line-clamp-1">
+                      {spot.name}
+                    </h3>
+                    <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 line-clamp-2 leading-relaxed">
+                      {spot.shortSummary || spot.description || 'Descrição ainda não preenchida.'}
+                    </p>
+
+                    {spot.visitationStatus && (
+                      <div className="text-[11px] font-semibold text-blue-600 admin-dark:text-blue-400">
+                        {VISITATION_STATUS_LABELS[spot.visitationStatus]}
+                      </div>
+                    )}
                   </div>
-                </div>
 
-                {/* Category pill on bottom left of image */}
-                <div className="absolute bottom-3 left-3">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-white bg-black/60 px-2.5 py-1 rounded-lg">
-                    {spot.categoryLabel || spot.category}
-                  </span>
-                </div>
+                  {/* Metadata (coords, source, last update) */}
+                  <div className="space-y-1 text-[11px] text-zinc-500 admin-dark:text-zinc-400 pt-2 border-t border-zinc-100 admin-dark:border-white/[0.06]">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <MapPin className="w-3.5 h-3.5 shrink-0 text-blue-500" />
+                      <span className="truncate">
+                        {spot.address || `${Number(spot.lat).toFixed(4)}, ${Number(spot.lng).toFixed(4)}`}
+                      </span>
+                    </div>
+                    {spot.infoSource && (
+                      <div className="flex items-center gap-1.5 truncate">
+                        <BookOpen className="w-3.5 h-3.5 shrink-0 text-zinc-400" />
+                        <span className="truncate">Fonte: {spot.infoSource}</span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-zinc-400 admin-dark:text-zinc-500">
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {spot.updatedAt
+                          ? `Atualizado em ${new Date(spot.updatedAt).toLocaleDateString('pt-BR')}`
+                          : 'Sem data de atualização'}
+                      </span>
+                      {spot.lastVerifiedAt && (
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          Verif. {spot.lastVerifiedAt.slice(0, 10)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-                {/* Rating on bottom right */}
-                <div className="absolute bottom-3 right-3 bg-black/60 px-2 py-1 rounded-lg flex items-center gap-1 text-white text-xs font-black">
-                  <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-                  <span>{spot.rating?.toFixed(1) || '4.8'}</span>
+                  {/* Actions */}
+                  <div className="pt-2 border-t border-zinc-100 admin-dark:border-white/[0.08] flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono text-zinc-400 admin-dark:text-zinc-500">
+                      {Number(spot.lat).toFixed(5)}, {Number(spot.lng).toFixed(5)}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpotToEdit(spot);
+                          setIsModalOpen(true);
+                        }}
+                        aria-label={`Editar ${spot.name}`}
+                        className="p-1.5 rounded-lg text-zinc-600 hover:text-blue-600 hover:bg-blue-50 admin-dark:text-zinc-400 admin-dark:hover:text-blue-400 admin-dark:hover:bg-[#1668FF]/15 transition-colors cursor-pointer"
+                        title="Editar Atração"
+                      >
+                        <Edit className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSpotPendingDelete(spot)}
+                        aria-label={`Excluir ${spot.name}`}
+                        className="p-1.5 rounded-lg text-zinc-600 hover:text-rose-600 hover:bg-rose-50 admin-dark:text-zinc-400 admin-dark:hover:text-rose-400 admin-dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
+                        title="Excluir Atração"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      )}
 
-              {/* Card Body */}
-              <div className="p-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="text-base font-black text-zinc-900 admin-dark:text-white group-hover:text-blue-600 admin-dark:group-hover:text-blue-400 transition-colors line-clamp-1">
-                    {spot.name}
-                  </h3>
-                  <p className="text-xs text-zinc-500 admin-dark:text-zinc-400 mt-1 line-clamp-2 leading-relaxed">
-                    {spot.description || 'Ponto turístico localizado nas montanhas de Campos do Jordão.'}
-                  </p>
-                </div>
-
-                {/* Address & Actions */}
-                <div className="mt-4 pt-3 border-t border-zinc-100 admin-dark:border-white/[0.08] flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 text-[11px] text-zinc-400 admin-dark:text-zinc-400 truncate max-w-[160px]">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-blue-500 admin-dark:text-blue-400" />
-                    <span className="truncate">{spot.address || 'Campos do Jordão'}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSpotToEdit(spot);
-                        setIsModalOpen(true);
-                      }}
-                      className="p-1.5 rounded-lg text-zinc-600 hover:text-blue-600 hover:bg-blue-50 admin-dark:text-zinc-400 admin-dark:hover:text-blue-400 admin-dark:hover:bg-[#1668FF]/15 transition-colors cursor-pointer"
-                      title="Editar Ponto"
-                    >
-                      <Edit className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(spot)}
-                      className="p-1.5 rounded-lg text-zinc-600 hover:text-rose-600 hover:bg-rose-50 admin-dark:text-zinc-400 admin-dark:hover:text-rose-400 admin-dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
-                      title="Excluir Ponto"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
+      {/* In-App Delete Confirmation Modal */}
+      {spotPendingDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-spot-title"
+          className="fixed inset-0 z-[130] flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white admin-dark:bg-[#0D0D10] border border-zinc-200 admin-dark:border-white/[0.12] p-6 shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-100 admin-dark:bg-rose-500/20 text-rose-600 admin-dark:text-rose-400 shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h3
+                  id="delete-spot-title"
+                  className="text-base font-black text-zinc-900 admin-dark:text-white"
+                >
+                  Confirmar exclusão da atração
+                </h3>
+                <p className="text-xs text-zinc-600 admin-dark:text-zinc-400 mt-1 leading-relaxed">
+                  Tem certeza que deseja excluir <strong>{spotPendingDelete.name}</strong>? Usuários, avaliações, favoritos e roteiros serão preservados.
+                </p>
               </div>
             </div>
-          ))}
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setSpotPendingDelete(null)}
+                className="px-4 py-2 rounded-xl border border-zinc-200 admin-dark:border-white/[0.12] text-zinc-700 admin-dark:text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={confirmDeleteSpot}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? 'Excluindo...' : 'Excluir permanentemente'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -414,7 +554,15 @@ export const AdminSpots: React.FC = () => {
               return [savedSpot, ...prev];
             });
           }
-          showToast(spotToEdit ? 'Ponto atualizado com sucesso!' : 'Novo ponto cadastrado no app!');
+          showToast(
+            savedSpot?.publishStatus === 'published'
+              ? spotToEdit
+                ? 'Atração atualizada e publicada!'
+                : 'Nova atração cadastrada e publicada!'
+              : spotToEdit
+                ? 'Rascunho atualizado com sucesso!'
+                : 'Atração salva como rascunho!'
+          );
         }}
         spotToEdit={spotToEdit}
       />

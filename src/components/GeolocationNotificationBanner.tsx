@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { GeolocationArrivalNotificationItem } from '../services/geolocationNotifications';
-import { getSpotFallbackImage, getSpotNotificationImage } from '../utils/spotImages';
+import { getSpotNotificationImage } from '../utils/spotImages';
+import { SpotPhotoPlaceholder } from './ui/SpotPhotoPlaceholder';
 
 interface CompactGeolocationNotificationCardProps {
   notification: GeolocationArrivalNotificationItem;
@@ -90,30 +91,32 @@ export const CompactGeolocationNotificationCard: React.FC<CompactGeolocationNoti
         </p>
       </div>
 
-      {/* Right: Real Spot Photograph (76x76px rounded square) */}
+      {/* Right: Real Spot Photograph or clean placeholder (76x76px rounded square) */}
       <div
         className={`w-[76px] h-[76px] max-[350px]:w-[68px] max-[350px]:h-[68px] rounded-[15px] overflow-hidden shrink-0 border ${
           isDark ? 'bg-zinc-800 border-white/[0.08]' : 'bg-zinc-100 border-black/[0.06]'
         }`}
       >
-        <img
-          src={imgSrc}
-          alt={notification.spotName}
-          loading="eager"
-          decoding="async"
-          fetchPriority="high"
-          referrerPolicy="no-referrer"
-          onError={() => {
-            const fallback = getSpotFallbackImage(
-              notification.spotName,
-              notification.spot?.category || 'attractions'
-            );
-            if (imgSrc !== fallback) {
-              setImgSrc(fallback);
-            }
-          }}
-          className="w-full h-full object-cover select-none"
-        />
+        {imgSrc ? (
+          <img
+            src={imgSrc}
+            alt={notification.spotName}
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
+            referrerPolicy="no-referrer"
+            onError={() => {
+              setImgSrc('');
+            }}
+            className="w-full h-full object-cover select-none"
+          />
+        ) : (
+          <SpotPhotoPlaceholder
+            variant="thumb"
+            dark={isDark}
+            className="w-full h-full"
+          />
+        )}
       </div>
     </motion.div>
   );

@@ -3,7 +3,8 @@ import { motion } from 'motion/react';
 import { Spot } from '../../types';
 import { Star, Search, X, ChevronRight, MapPin, Play } from 'lucide-react';
 import { VerifiedBadge } from '../ui/VerifiedBadge';
-import { getSpotCardThumbnail, getSpotFallbackImage } from '../../utils/spotImages';
+import { SpotPhotoPlaceholder } from '../ui/SpotPhotoPlaceholder';
+import { getSpotCardThumbnail } from '../../utils/spotImages';
 import {
   DesktopExploreClothingBanner,
   RealWeatherSnapshot,
@@ -26,12 +27,13 @@ interface DesktopExplorePanelProps {
 
 const CATEGORIES = [
   { id: 'all', label: 'Todos' },
-  { id: 'hotels', label: 'Hotéis' },
-  { id: 'restaurants', label: 'Restaurantes' },
-  { id: 'cafes', label: 'Cafés' },
-  { id: 'sweets', label: 'Chocolates' },
+  { id: 'parks', label: 'Parques' },
+  { id: 'nature', label: 'Natureza' },
+  { id: 'viewpoint', label: 'Mirantes' },
+  { id: 'culture', label: 'Cultura' },
   { id: 'attractions', label: 'Atrações' },
-  { id: 'pharmacies', label: 'Farmácias' },
+  { id: 'restaurants', label: 'Gastronomia' },
+  { id: 'sweets', label: 'Chocolates' },
 ];
 
 export const DesktopExplorePanel: React.FC<DesktopExplorePanelProps> = ({
@@ -240,16 +242,21 @@ export const DesktopExplorePanel: React.FC<DesktopExplorePanelProps> = ({
                 <div className={`w-20 h-20 rounded-xl overflow-hidden shrink-0 relative border ${
                   isDark ? 'bg-zinc-900 border-[#262626]' : 'bg-zinc-200 border-zinc-200'
                 }`}>
-                  <img
-                    src={imgUrl}
-                    alt={spot.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = getSpotFallbackImage(spot.name, spot.category);
-                    }}
-                    loading="lazy"
-                  />
-                  {spot.rating && (
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt={spot.name}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <SpotPhotoPlaceholder
+                      variant="thumb"
+                      dark={isDark}
+                      className="w-full h-full"
+                    />
+                  )}
+                  {typeof spot.rating === 'number' && spot.rating > 0 && (
                     <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/75 flex items-center gap-0.5 text-[10px] font-bold text-amber-400">
                       <Star className="w-2.5 h-2.5 fill-amber-400 stroke-none" />
                       <span>{spot.rating.toFixed(1)}</span>
@@ -288,8 +295,9 @@ export const DesktopExplorePanel: React.FC<DesktopExplorePanelProps> = ({
                   {/* Bottom details & action row */}
                   <div className="flex items-center justify-between text-[11px] font-medium pt-0.5" style={{ color: isDark ? '#A1A1AA' : '#828282' }}>
                     <span className="truncate max-w-[140px]" style={{ color: isDark ? '#A1A1AA' : '#828282' }}>
-                      {spot.priceRange ? `${spot.priceRange} · ` : ''}
-                      {spot.hours ? spot.hours : 'Aberto hoje'}
+                      {[spot.entryFee || spot.priceRange, spot.hours].filter(Boolean).join(' · ') ||
+                        spot.shortSummary ||
+                        ''}
                     </span>
 
                     {/* View Details Button */}
@@ -322,9 +330,15 @@ export const DesktopExplorePanel: React.FC<DesktopExplorePanelProps> = ({
             }`}>
               <MapPin className="w-5 h-5 stroke-[1.8]" />
             </div>
-            <p className={`text-sm font-bold ${isDark ? 'text-white' : 'text-zinc-800'}`}>Nenhum local encontrado</p>
-            <p className="text-xs text-zinc-500 mt-1 max-w-[240px] mx-auto leading-relaxed">
-              Tente alterar os termos da busca ou selecionar outra categoria.
+            <p className={`text-sm font-bold ${isDark ? 'text-white' : 'text-zinc-800'}`}>
+              {searchQuery.trim() || activeCategory !== 'all'
+                ? 'Nenhum local encontrado'
+                : 'Nenhuma atração publicada ainda'}
+            </p>
+            <p className="text-xs text-zinc-500 mt-1 max-w-[250px] mx-auto leading-relaxed">
+              {searchQuery.trim() || activeCategory !== 'all'
+                ? 'Tente alterar os termos da busca ou selecionar outra categoria.'
+                : 'O catálogo oficial de pontos turísticos de Campos do Jordão está sendo preparado.'}
             </p>
           </div>
         )}

@@ -24,44 +24,85 @@ export interface MapsGroundingPlace {
   reviewSnippet?: string;
 }
 
+export type SpotPublishStatus = 'draft' | 'published';
+
+export type SpotVisitationStatus =
+  | 'open'
+  | 'temporarily_closed'
+  | 'seasonal'
+  | 'by_appointment'
+  | 'restricted';
+
+export interface SpotGalleryItem {
+  url: string;
+  source?: string | null;
+  rights?: string | null;
+  caption?: string | null;
+}
+
 export interface Spot {
   id: string;
   name: string;
+  popularName?: string | null;
   shortName?: string;
   tagLabel?: string;
-  category: SpotCategory;
+  category: SpotCategory | string;
   categoryLabel?: string;
   lat: number;
   lng: number;
-  image: string;
+  coordinates?: [number, number];
+  image: string | null;
   gallery?: string[];
-  description: string;
-  touristTip?: string;
-  rating?: number;
+  galleryMetadata?: SpotGalleryItem[];
+  imageSource?: string | null;
+  imageRights?: string | null;
+  description: string | null;
+  shortSummary?: string | null;
+  historyContext?: string | null;
+  touristTip?: string | null;
+  visitorRecommendations?: string | null;
+  importantNotes?: string | null;
+  rating?: number | null;
   reviewCount?: number;
-  hours?: string;
-  address?: string;
-  priceRange?: 'Grátis' | '$' | '$$' | '$$$' | '$$$$';
-  popularTimes?: string;
+  hours?: string | null;
+  openingDays?: string | null;
+  address?: string | null;
+  neighborhood?: string | null;
+  entryFee?: string | null;
+  freeEntryInfo?: string | null;
+  parkingInfo?: string | null;
+  averageVisitDuration?: string | null;
+  priceRange?: string | null;
+  popularTimes?: string | null;
   visitorsToday?: number;
   badge?: string;
   highlighted?: boolean;
   availableForItinerary?: boolean;
   durationMinutes?: number;
   tags?: string[];
-  price?: string;
-  mapsUrl?: string;
+  price?: string | null;
+  mapsUrl?: string | null;
   googleRating?: number;
   googleReviewSnippet?: string;
   lastSyncedMaps?: string;
-  website?: string;
-  phone?: string;
+  website?: string | null;
+  phone?: string | null;
+  instagram?: string | null;
+  accessibilityInfo?: string | null;
+  visitationStatus?: SpotVisitationStatus | null;
+  infoSource?: string | null;
+  lastVerifiedAt?: string | null;
+  publishStatus?: SpotPublishStatus;
+  catalogVersion?: number;
+  isFeatured?: boolean;
   isActive?: boolean;
   is_active?: number | boolean;
   isStar?: boolean;
   is_star?: number | boolean;
   isVerified?: boolean;
   is_verified?: number | boolean;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export interface WeatherInfo {

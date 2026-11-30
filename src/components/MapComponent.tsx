@@ -10,7 +10,7 @@ import {
   updateStopIconMarkerAppearance,
   preloadStopIconSymbols,
 } from '../utils/mapVisualIcons';
-import { getSpotPinThumbnail, getSpotFallbackImage } from '../utils/spotImages';
+import { getSpotPinThumbnail } from '../utils/spotImages';
 import { gpsNavigationManager, calculateHaversineDistance } from '../services/gpsNavigation';
 import { monvianXpManager } from '../services/xpService';
 import { deviceHeadingManager } from '../utils/deviceHeading';
@@ -2593,6 +2593,7 @@ export const MapComponent = memo(
       pulseEl: HTMLDivElement;
       orderBadgeEl: HTMLDivElement;
       imgEl: HTMLImageElement;
+      placeholderEl: HTMLDivElement;
       lat: number;
       lng: number;
       imgUrl: string;
@@ -3513,7 +3514,15 @@ export const MapComponent = memo(
                 existing.lat = lat;
               }
               if (existing.imgUrl !== imgUrl) {
-                existing.imgEl.src = imgUrl;
+                if (imgUrl) {
+                  existing.imgEl.src = imgUrl;
+                  existing.imgEl.style.display = 'block';
+                  existing.placeholderEl.style.display = 'none';
+                } else {
+                  existing.imgEl.removeAttribute('src');
+                  existing.imgEl.style.display = 'none';
+                  existing.placeholderEl.style.display = 'flex';
+                }
                 existing.imgUrl = imgUrl;
               }
             }
@@ -3589,8 +3598,22 @@ export const MapComponent = memo(
         badgeEl.style.alignItems = 'center';
         badgeEl.style.justifyContent = 'center';
 
+        const placeholderEl = document.createElement('div');
+        placeholderEl.style.position = 'absolute';
+        placeholderEl.style.inset = '0';
+        placeholderEl.style.display = imgUrl ? 'none' : 'flex';
+        placeholderEl.style.alignItems = 'center';
+        placeholderEl.style.justifyContent = 'center';
+        placeholderEl.style.background = '#1E293B';
+        placeholderEl.style.color = '#E2E8F0';
+        placeholderEl.style.pointerEvents = 'none';
+        placeholderEl.innerHTML =
+          '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>';
+
         const imgEl = document.createElement('img');
-        imgEl.src = imgUrl;
+        if (imgUrl) {
+          imgEl.src = imgUrl;
+        }
         imgEl.alt = spot.name || 'Ponto Turístico';
         imgEl.loading = 'lazy';
         imgEl.decoding = 'async';
@@ -3598,11 +3621,12 @@ export const MapComponent = memo(
         imgEl.style.height = '100%';
         imgEl.style.objectFit = 'cover';
         imgEl.style.objectPosition = 'center';
-        imgEl.style.display = 'block';
+        imgEl.style.display = imgUrl ? 'block' : 'none';
         imgEl.style.pointerEvents = 'none';
         imgEl.referrerPolicy = 'no-referrer';
         imgEl.onerror = () => {
-          imgEl.src = getSpotFallbackImage(spot.name, spot.category);
+          imgEl.style.display = 'none';
+          placeholderEl.style.display = 'flex';
         };
 
         let pinBgSvg: SVGSVGElement | undefined;
@@ -3627,6 +3651,7 @@ export const MapComponent = memo(
           photoMaskEl.style.backgroundColor = '#18181B';
           photoMaskEl.style.clipPath = starClipPolygon;
           (photoMaskEl.style as any).webkitClipPath = starClipPolygon;
+          photoMaskEl.appendChild(placeholderEl);
           photoMaskEl.appendChild(imgEl);
 
           badgeEl.appendChild(starBgSvg);
@@ -3682,7 +3707,9 @@ export const MapComponent = memo(
           photoCircleEl.style.zIndex = '1';
           photoCircleEl.style.transform = 'translateZ(0)';
 
+          placeholderEl.style.borderRadius = '9999px';
           imgEl.style.borderRadius = '9999px';
+          photoCircleEl.appendChild(placeholderEl);
           photoCircleEl.appendChild(imgEl);
 
           badgeEl.appendChild(pinBgSvg);
@@ -3770,6 +3797,7 @@ export const MapComponent = memo(
           pulseEl,
           orderBadgeEl,
           imgEl,
+          placeholderEl,
           lat,
           lng,
           imgUrl,
