@@ -214,7 +214,7 @@ export const FirstSignupWelcomeScreen: React.FC<FirstSignupWelcomeScreenProps> =
       role="dialog"
       aria-modal="true"
       aria-labelledby="first-welcome-title"
-      initial={{ opacity: 0 }}
+      initial={{ opacity: 1 }}
       animate={{ opacity: 1 }}
       exit={
         prefersReducedMotion
@@ -226,8 +226,8 @@ export const FirstSignupWelcomeScreen: React.FC<FirstSignupWelcomeScreenProps> =
               transition: { duration: 0.38, ease: baseEase },
             }
       }
-      transition={{ duration: prefersReducedMotion ? 0.18 : 0.48, ease: baseEase }}
-      className="fixed inset-0 z-[260] w-full select-none overflow-hidden"
+      transition={{ duration: prefersReducedMotion ? 0.16 : 0.38, ease: baseEase }}
+      className="fixed inset-0 z-[280] w-full select-none overflow-hidden"
       style={{
         top: 0,
         bottom: 0,

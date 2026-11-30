@@ -46,7 +46,7 @@ function buildValidatedFirebaseConfig() {
 export const firebaseConfig = buildValidatedFirebaseConfig();
 
 // Share single [DEFAULT] FirebaseApp across Auth and Firestore
-const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 function initAuthInstance(primaryApp: FirebaseApp): Auth {
   try {

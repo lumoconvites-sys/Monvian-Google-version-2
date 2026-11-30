@@ -6,6 +6,7 @@
  */
 
 import { saveUserPermissionsToDatabase } from '../services/firestoreSync';
+import { motionPermissionService } from '../services/motionPermissionService';
 
 export interface DeviceHeadingListener {
   (heading: number, mapCompensatedHeading: number): void;
@@ -18,10 +19,9 @@ class DeviceHeadingManager {
   private isListening: boolean = false;
   private hasReceivedSensorData: boolean = false;
   private sessionPermissionGranted: boolean = false;
+  private hasPersistedDbGrant: boolean = false;
   private animFrameId: number | null = null;
   private listeners: Set<DeviceHeadingListener> = new Set();
-  private gestureArmed: boolean = false;
-  private requestPromise: Promise<boolean> | null = null;
   private lastAbsoluteTimestamp: number = 0;
   private lastWebkitCompass: number = -1;
   private lastWebkitCompassMoveTime: number = 0;
@@ -32,13 +32,32 @@ class DeviceHeadingManager {
   constructor() {
     this.handleOrientation = this.handleOrientation.bind(this);
     this.handleAbsoluteOrientation = this.handleAbsoluteOrientation.bind(this);
-    this.handleGestureActivation = this.handleGestureActivation.bind(this);
     this.animationLoop = this.animationLoop.bind(this);
     this.requestPermission = this.requestPermission.bind(this);
     this.silentWakeup = this.silentWakeup.bind(this);
 
     if (!this.isPermissionRequired()) {
       this.sessionPermissionGranted = true;
+    }
+
+    if (typeof window !== 'undefined') {
+      motionPermissionService.onGrantRecovered(() => {
+        this.sessionPermissionGranted = true;
+        if (this.listeners.size > 0 || this.isListening) {
+          this.isListening = true;
+          this.reattachListeners();
+        }
+      });
+
+      motionPermissionService.onRevoked(() => {
+        this.sessionPermissionGranted = false;
+        this.isListening = false;
+        this.detachListeners();
+        if (this.animFrameId) {
+          cancelAnimationFrame(this.animFrameId);
+          this.animFrameId = null;
+        }
+      });
     }
   }
 
@@ -59,38 +78,40 @@ class DeviceHeadingManager {
   }
 
   public isPermissionRequired(): boolean {
-    if (typeof window === 'undefined') return false;
-    return (
-      typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof (DeviceOrientationEvent as any).requestPermission === 'function'
-    );
+    return motionPermissionService.getSnapshot().requiresExplicitGestureApi;
   }
 
   /**
-   * Returns true ONLY if sensor permission is active in the current page runtime session
-   * or if the device does not require iOS explicit permission.
+   * Returns true if motion/compass permission is already resolved (granted or denied)
+   * or does not require an explicit iOS gesture prompt.
    */
   public isPermissionHandled(): boolean {
     if (typeof window === 'undefined') return true;
-    if (!this.isPermissionRequired()) return true;
-    return this.hasReceivedSensorData || this.sessionPermissionGranted;
+    const snap = motionPermissionService.getSnapshot();
+    if (!snap.requiresExplicitGestureApi) return true;
+    return (
+      this.hasReceivedSensorData ||
+      this.sessionPermissionGranted ||
+      snap.status === 'granted' ||
+      snap.status === 'denied' ||
+      snap.hasPromptedInSession
+    );
   }
 
   public markPermissionHandled() {
     this.sessionPermissionGranted = true;
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem('monvian_compass_permission_handled', 'true');
-        localStorage.setItem('monvian_motion_permission_granted', 'true');
-        document.cookie = 'monvian_motion_granted=true; max-age=315360000; path=/; SameSite=Lax';
-      } catch {}
+    motionPermissionService.recordVerifiedGrant();
+    if (typeof window !== 'undefined' && !this.hasPersistedDbGrant) {
+      this.hasPersistedDbGrant = true;
       saveUserPermissionsToDatabase({ motionGranted: true }).catch(() => {});
     }
   }
 
+  /**
+   * Passive subscription for map/UI consumers — NEVER triggers permission prompts on mount.
+   */
   public subscribe(listener: DeviceHeadingListener): () => void {
     this.listeners.add(listener);
-    this.start();
     listener(this.currentHeading, this.getCompensatedHeading());
 
     return () => {
@@ -101,42 +122,101 @@ class DeviceHeadingManager {
     };
   }
 
-  public start() {
+  /**
+   * Starts orientation listeners ONLY if permission is already granted / implicit.
+   * Never prompts or attaches global click listeners.
+   */
+  public startIfPermittedSilently(): void {
     if (typeof window === 'undefined') return;
+    const action = motionPermissionService.evaluateRequestSync({
+      isMotionNeededNow: true,
+      isExplicitUserAction: false,
+      isPassiveInit: true,
+    });
+    if (action !== 'start_silent') return;
 
+    this.sessionPermissionGranted = true;
     if (!this.isListening) {
       this.isListening = true;
       this.attachListeners();
     }
+  }
 
-    if (this.isPermissionRequired() && !this.hasReceivedSensorData) {
-      this.armGestureActivationListeners();
+  /**
+   * Centralized entry point whenever a screen or user gesture needs motion/compass sensors.
+   * - Granted/implicit: activates silently (Rule 3 & 10)
+   * - Prompt + user gesture: prompts ONCE (Rule 2 & 6)
+   * - Denied: never spams; optionally shows friendly guidance (Rule 5)
+   */
+  public ensureMotionWhenNeeded(options?: {
+    isExplicitUserAction?: boolean;
+    suppressGuidance?: boolean;
+  }): Promise<boolean> {
+    if (typeof window === 'undefined') return Promise.resolve(false);
+
+    const isExplicit = Boolean(options?.isExplicitUserAction);
+    const suppressGuidance = Boolean(options?.suppressGuidance);
+
+    const snap = motionPermissionService.getSnapshot();
+    if (this.hasReceivedSensorData && this.sessionPermissionGranted && snap.status !== 'denied') {
+      if (!this.isListening) {
+        this.isListening = true;
+        this.attachListeners();
+      }
+      return Promise.resolve(true);
     }
-  }
 
-  private armGestureActivationListeners() {
-    if (typeof window === 'undefined' || this.gestureArmed) return;
-    this.gestureArmed = true;
-
-    // On iOS Safari/WebKit, 'click' is the guaranteed transient user-activation event.
-    // Do NOT register 'pointerup' or 'touchend' before 'click', because an early non-activated
-    // touchend during slight finger movement will reject and consume the gesture window.
-    window.addEventListener('click', this.handleGestureActivation, { capture: true });
-  }
-
-  private removeGestureActivationListeners() {
-    if (typeof window === 'undefined' || !this.gestureArmed) return;
-    this.gestureArmed = false;
-
-    window.removeEventListener('click', this.handleGestureActivation, true);
-  }
-
-  private handleGestureActivation() {
-    if (this.hasReceivedSensorData && this.sessionPermissionGranted) {
-      this.removeGestureActivationListeners();
-      return;
+    if (isExplicit) {
+      return motionPermissionService
+        .requestPermissionFromGesture({
+          isExplicitUserAction: true,
+          suppressGuidance,
+        })
+        .then((granted) => {
+          if (granted) {
+            this.sessionPermissionGranted = true;
+            this.isListening = true;
+            this.reattachListeners();
+            if (!this.hasPersistedDbGrant) {
+              this.hasPersistedDbGrant = true;
+              saveUserPermissionsToDatabase({ motionGranted: true }).catch(() => {});
+            }
+          } else {
+            const updatedSnap = motionPermissionService.getSnapshot();
+            if (updatedSnap.status === 'denied' || updatedSnap.status === 'unsupported') {
+              this.sessionPermissionGranted = false;
+              this.isListening = false;
+              this.detachListeners();
+            }
+          }
+          return granted;
+        });
     }
-    this.requestPermission().catch(() => {});
+
+    const action = motionPermissionService.evaluateRequestSync({
+      isMotionNeededNow: true,
+      isExplicitUserAction: false,
+      suppressGuidance,
+    });
+
+    if (action === 'start_silent') {
+      this.sessionPermissionGranted = true;
+      this.isListening = true;
+      this.reattachListeners();
+      return Promise.resolve(true);
+    }
+
+    if (action === 'show_denied_guidance' || action === 'unsupported') {
+      this.sessionPermissionGranted = false;
+      this.isListening = false;
+      this.detachListeners();
+    }
+
+    return Promise.resolve(false);
+  }
+
+  public start() {
+    this.startIfPermittedSilently();
   }
 
   private attachListeners() {
@@ -175,59 +255,20 @@ class DeviceHeadingManager {
   }
 
   public async silentWakeup(): Promise<void> {
-    this.start();
+    this.startIfPermittedSilently();
   }
 
-  public requestPermission(): Promise<boolean> {
-    if (typeof window === 'undefined') return Promise.resolve(false);
-
-    this.isListening = true;
-
-    if (this.hasReceivedSensorData && this.sessionPermissionGranted) {
-      this.removeGestureActivationListeners();
-      return Promise.resolve(true);
-    }
-
-    if (!this.isPermissionRequired()) {
-      this.sessionPermissionGranted = true;
-      this.reattachListeners();
-      return Promise.resolve(true);
-    }
-
-    if (this.requestPromise) {
-      return this.requestPromise;
-    }
-
-    // Call DeviceOrientationEvent.requestPermission() synchronously at the top of the click handler
-    this.requestPromise = (async () => {
-      try {
-        const res = await (DeviceOrientationEvent as any).requestPermission();
-        if (!this.isListening) {
-          return false;
-        }
-        if (res === 'granted') {
-          this.sessionPermissionGranted = true;
-          this.markPermissionHandled();
-          this.removeGestureActivationListeners();
-          this.reattachListeners();
-          return true;
-        }
-      } catch (err) {
-        console.warn('DeviceOrientation permission request deferred:', err);
-      } finally {
-        this.requestPromise = null;
-      }
-      return false;
-    })();
-
-    return this.requestPromise;
+  public requestPermission(options?: { suppressGuidance?: boolean }): Promise<boolean> {
+    return this.ensureMotionWhenNeeded({
+      isExplicitUserAction: true,
+      suppressGuidance: options?.suppressGuidance,
+    });
   }
 
   public stop() {
     if (typeof window === 'undefined') return;
     this.isListening = false;
     this.detachListeners();
-    this.removeGestureActivationListeners();
 
     if (this.animFrameId) {
       cancelAnimationFrame(this.animFrameId);
@@ -383,7 +424,6 @@ class DeviceHeadingManager {
       this.currentHeading = normalizedHeading;
       this.targetHeading = normalizedHeading;
       this.markPermissionHandled();
-      this.removeGestureActivationListeners();
       this.emitToListeners();
       return;
     }

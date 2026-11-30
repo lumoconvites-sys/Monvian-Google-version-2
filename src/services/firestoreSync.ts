@@ -1,6 +1,8 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { type FirebaseApp } from 'firebase/app';
 import { 
   getFirestore, 
+  initializeFirestore,
+  type Firestore,
   doc, 
   setDoc, 
   getDoc, 
@@ -13,12 +15,26 @@ import {
   onSnapshot
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
-import { auth } from '../lib/firebase.ts';
+import { app as firebaseApp, auth } from '../lib/firebase.ts';
 
-// Initialize Firebase singleton for server sync
-const firebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+// Initialize Firestore with automatic long-polling fallback so proxies, iOS Safari PWAs,
+// mobile NATs, and preview iframes never stall for 10s on blocked WebChannel streams.
 const dbId = (firebaseConfig as any).firestoreDatabaseId;
-export const firestore = dbId ? getFirestore(firebaseApp, dbId) : getFirestore(firebaseApp);
+
+function createResilientFirestore(appInstance: FirebaseApp, databaseId?: string): Firestore {
+  const settings = {
+    experimentalAutoDetectLongPolling: true,
+  };
+  try {
+    return databaseId
+      ? initializeFirestore(appInstance, settings, databaseId)
+      : initializeFirestore(appInstance, settings);
+  } catch {
+    return databaseId ? getFirestore(appInstance, databaseId) : getFirestore(appInstance);
+  }
+}
+
+export const firestore = createResilientFirestore(firebaseApp, dbId);
 
 export enum OperationType {
   CREATE = 'create',
@@ -73,13 +89,36 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
+async function testConnection(isRetry = false): Promise<void> {
   if (typeof window === 'undefined') return;
+
+  // Do not run server-only check while the device is offline; wait for connectivity to return
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    window.addEventListener(
+      'online',
+      () => {
+        void testConnection(false);
+      },
+      { once: true, passive: true }
+    );
+    return;
+  }
+
   try {
-    await getDocFromServer(doc(firestore, 'test', 'connection'));
+    await getDocFromServer(doc(firestore, 'system_settings', '_health'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('the client is offline')) {
+      // Retry once after transport auto-detection settles before reporting a configuration error
+      if (!isRetry && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        window.setTimeout(() => {
+          void testConnection(true);
+        }, 2500);
+        return;
+      }
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        console.warn('Firestore backend temporarily unreachable; operating with fallback until reconnected.');
+      }
     }
   }
 }
@@ -858,19 +897,10 @@ export async function syncPermissionsFromDatabase(email?: string): Promise<{
         }
       }
 
-      // Never fabricate local browser geolocation grant from cloud DB (Rule 9 & 10):
-      // browser Permissions API / real device fix is the sole source of truth for this installation.
-      if (motionGranted) {
-        localStorage.setItem('monvian_motion_permission_granted', 'true');
-        localStorage.setItem('monvian_compass_permission_handled', 'true');
-        document.cookie = 'monvian_motion_granted=true; max-age=315360000; path=/; SameSite=Lax';
-        savedUser.motion_permission_granted = 1;
-      }
+      // Never fabricate local browser geolocation or motion grants from cloud DB (Rule 9 & 10):
+      // browser Permissions API / real device sensor response is the sole source of truth for this installation.
       if (coords) {
         localStorage.setItem('monvian_last_coords', JSON.stringify(coords));
-      }
-      if (savedUserRaw && localStorage.getItem('monvian_token') && (locationGranted || motionGranted)) {
-        localStorage.setItem('monvian_user', JSON.stringify(savedUser));
       }
     } catch {}
 

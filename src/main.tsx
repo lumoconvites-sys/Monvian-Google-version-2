@@ -8,6 +8,7 @@ import { startPreloadResources } from './utils/preloadItineraries';
 import { gpsNavigationManager } from './services/gpsNavigation';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { LocationProvider } from './contexts/LocationContext';
+import { MotionProvider } from './contexts/MotionContext';
 import { tryAutoRecoverFromChunkError } from './utils/lazyWithRetry';
 import { getFreshFirebaseIdToken } from './lib/firebase';
 
@@ -93,7 +94,9 @@ function RootGate() {
     <ErrorBoundary>
       <LanguageProvider>
         <LocationProvider>
-          <App />
+          <MotionProvider>
+            <App />
+          </MotionProvider>
         </LocationProvider>
       </LanguageProvider>
     </ErrorBoundary>

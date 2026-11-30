@@ -35,7 +35,7 @@ import {
   getLanguageOptionByCode,
 } from './ui/CircularLanguageFlag';
 import { useLanguage } from '../contexts/LanguageContext';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ProfileXpProgressBar } from './ProfileXpProgressBar';
 import { IOSSwitch } from './IOSSwitch';
 import { NotificationsModal, type SocialNotification } from './NotificationsModal';
@@ -96,6 +96,7 @@ interface ProfileModalProps {
   onTogglePushItineraryUpdates?: (enabled: boolean) => void;
   onMarkPushAlertsRead?: (ids?: string[]) => void;
   onSelectItineraryById?: (itineraryId: string) => void;
+  shouldAnimateEntrance?: boolean;
 }
 
 type SubView =
@@ -144,7 +145,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
   onTogglePushItineraryUpdates,
   onMarkPushAlertsRead,
   onSelectItineraryById,
+  shouldAnimateEntrance = true,
 }) => {
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const animateEntrance = Boolean(shouldAnimateEntrance && !prefersReducedMotion);
+  const hasCompletedMainEntranceRef = useRef<boolean>(false);
   const isViewActive = Boolean(isOpen && isActive);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const { wallet } = usePlatanos();
@@ -193,6 +198,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
   };
 
   useEffect(() => {
+    if (isViewActive && activeSubView === 'main' && !hasCompletedMainEntranceRef.current) {
+      hasCompletedMainEntranceRef.current = true;
+    }
     if (isViewActive && scrollContainerRef.current && activeSubView === 'main') {
       scrollContainerRef.current.scrollTop = 0;
     }
@@ -741,15 +749,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
     }, 600);
   };
 
+  const animateMainCards = animateEntrance && !hasCompletedMainEntranceRef.current;
+
   return (
-    <AnimatePresence initial={false}>
+    <AnimatePresence initial={animateEntrance}>
       {isOpen && (
       <motion.div
         id="profile-fullscreen-overlay"
-        initial={false}
+        initial={animateEntrance ? { opacity: 0 } : false}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0 }}
+        transition={
+          animateEntrance
+            ? { duration: 0.22, ease: [0.22, 1, 0.36, 1] }
+            : { duration: 0 }
+        }
         onClick={onClose}
         className="fixed inset-0 z-45 flex flex-col justify-end md:justify-center md:items-center md:p-6 select-none overflow-hidden transition-colors duration-200 md:bg-black/50"
         style={{
@@ -759,10 +773,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
       >
         <motion.div
           id="profile-modal-panel"
-          initial={false}
+          data-page-entrance={shouldAnimateEntrance ? 'animate' : 'instant'}
+          initial={animateEntrance ? { opacity: 0, y: 10 } : false}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 6 }}
-          transition={{ duration: 0 }}
+          transition={
+            animateEntrance
+              ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           onClick={(e) => e.stopPropagation()}
           className={`relative w-full h-full md:h-[88vh] md:max-w-2xl rounded-none md:rounded-[30px] overflow-hidden flex flex-col justify-between shadow-2xl transition-colors duration-200 md:border ios-pushed-page ${
             isDark
@@ -872,9 +891,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
             <div key="profile-main" className="space-y-4 pt-1 pb-6">
               {/* 1. Main Profile Card */}
               <motion.div
-                initial={false}
+                initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }}
+                transition={
+                  animateMainCards
+                    ? { type: 'spring', stiffness: 380, damping: 22, delay: 0.02 }
+                    : { duration: 0 }
+                }
                 whileTap={{ scale: 0.985 }}
                 onClick={() => {
                   setTempName(userName);
@@ -927,9 +950,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
               {/* 1.5. Barra de Progresso Monvian XP por Exploração */}
               <motion.div
-                initial={false}
+                initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.06 }}
+                transition={
+                  animateMainCards
+                    ? { type: 'spring', stiffness: 380, damping: 22, delay: 0.06 }
+                    : { duration: 0 }
+                }
               >
                 <ProfileXpProgressBar isDark={isDark} />
               </motion.div>
@@ -939,9 +966,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Conexões */}
                 <motion.button
                   type="button"
-                  initial={false}
+                  initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.1 }}
+                  transition={
+                    animateMainCards
+                      ? { type: 'spring', stiffness: 380, damping: 22, delay: 0.1 }
+                      : { duration: 0 }
+                  }
                   whileTap={{ scale: 0.97 }}
                   onClick={() => {
                     window.open('https://chat.whatsapp.com/BS2Fu5Kws5qE8iaWHWrbCY?s=cl&p=i&mlu=4&ilr=4&iam=2', '_blank');
@@ -974,9 +1005,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Plátanos & Carteira */}
                 <motion.button
                   type="button"
-                  initial={false}
+                  initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.14 }}
+                  transition={
+                    animateMainCards
+                      ? { type: 'spring', stiffness: 380, damping: 22, delay: 0.14 }
+                      : { duration: 0 }
+                  }
                   whileTap={{ scale: 0.97 }}
                   onClick={() => {
                     window.dispatchEvent(
@@ -1015,9 +1050,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {isUserAdmin && (
                   <motion.button
                     type="button"
-                    initial={false}
+                    initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
-                    transition={{ type: 'spring', stiffness: 380, damping: 22, delay: 0.17 }}
+                    transition={
+                      animateMainCards
+                        ? { type: 'spring', stiffness: 380, damping: 22, delay: 0.17 }
+                        : { duration: 0 }
+                    }
                     whileTap={{ scale: 0.985 }}
                     onClick={() => {
                       onClose();
@@ -1041,9 +1080,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Configurações da Conta -> opens 'permissoes' */}
                 <motion.button
                   type="button"
-                  initial={false}
+                  initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.2 : 0.17 }}
+                  transition={
+                    animateMainCards
+                      ? { type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.2 : 0.17 }
+                      : { duration: 0 }
+                  }
                   whileTap={{ scale: 0.985 }}
                   onClick={() => handleSetSubView('permissoes')}
                   className={`w-full p-4 rounded-[22px] border transition-colors flex items-center justify-between text-left cursor-pointer ${
@@ -1063,9 +1106,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
 
                 <motion.button
                   type="button"
-                  initial={false}
+                  initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.23 : 0.2 }}
+                  transition={
+                    animateMainCards
+                      ? { type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.23 : 0.2 }
+                      : { duration: 0 }
+                  }
                   whileTap={{ scale: 0.985 }}
                   onClick={() => openHelpLegalPage('hub', 'main')}
                   className={`w-full p-4 rounded-[22px] border transition-colors flex items-center justify-between text-left cursor-pointer ${
@@ -1085,9 +1132,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = React.memo(({
                 {/* Sair da conta */}
                 <motion.button
                   type="button"
-                  initial={false}
+                  initial={animateMainCards ? { opacity: 0, scale: 0.92, y: 14 } : false}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.26 : 0.23 }}
+                  transition={
+                    animateMainCards
+                      ? { type: 'spring', stiffness: 380, damping: 22, delay: isUserAdmin ? 0.26 : 0.23 }
+                      : { duration: 0 }
+                  }
                   whileTap={{ scale: 0.985 }}
                   onClick={() => handleSetSubView('logout-confirm')}
                   className={`w-full p-4 rounded-[22px] border transition-colors flex items-center justify-between text-left cursor-pointer ${

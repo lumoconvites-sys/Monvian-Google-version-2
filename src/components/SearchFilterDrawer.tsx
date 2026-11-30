@@ -16,7 +16,7 @@ import {
   SlidersHorizontal,
   Mic,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { getSpotImage, getSpotFallbackImage } from '../utils/spotImages';
 import { VerifiedBadge } from './ui/VerifiedBadge';
 import { AppleBackButton } from './ui/AppleBackButton';
@@ -34,6 +34,7 @@ interface SearchFilterDrawerProps {
   spots: Spot[];
   onSelectSpot: (spot: Spot) => void;
   theme?: 'dark' | 'light';
+  shouldAnimateEntrance?: boolean;
 }
 
 interface CategoryConfig {
@@ -110,8 +111,10 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
   spots,
   onSelectSpot,
   theme = 'dark',
+  shouldAnimateEntrance: shouldAnimateEntranceProp = true,
 }) => {
-  const shouldAnimateEntrance = false;
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const shouldAnimateEntrance = Boolean(shouldAnimateEntranceProp && !prefersReducedMotion);
   const [searchQuery, setSearchQuery] = useState(() => readUserSearchQuery());
   const [selectedCategory, setSelectedCategory] = useState<CategoryConfig | null>(() => {
     const savedId = readUserSearchCategoryFilter();
@@ -263,12 +266,13 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
         >
           <motion.div
             id="search-filter-panel"
-            initial={shouldAnimateEntrance ? { opacity: 0, y: 8 } : false}
+            data-page-entrance={shouldAnimateEntranceProp ? 'animate' : 'instant'}
+            initial={shouldAnimateEntrance ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
             transition={
               shouldAnimateEntrance
-                ? { duration: 0.18, ease: [0.22, 1, 0.36, 1] }
+                ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
                 : { duration: 0 }
             }
             onClick={(e) => e.stopPropagation()}
@@ -319,9 +323,13 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
           ) : null}
 
           <motion.h1
-            initial={false}
+            initial={shouldAnimateEntrance ? { opacity: 0, y: 10 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0 }}
+            transition={
+              shouldAnimateEntrance
+                ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
             className={`text-2xl sm:text-[28px] font-bold tracking-tight ${
               isDark ? 'text-white' : 'text-zinc-950'
             }`}
@@ -336,9 +344,13 @@ export const SearchFilterDrawer: React.FC<SearchFilterDrawerProps> = React.memo(
         {/* Barra de busca exibida apenas na tela inicial de categorias ou busca por texto */}
         {!selectedCategory && (
           <motion.div
-            initial={false}
+            initial={shouldAnimateEntrance ? { opacity: 0, y: 12, scale: 0.98 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0 }}
+            transition={
+              shouldAnimateEntrance
+                ? { duration: 0.3, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
             className="mt-1 mb-4"
           >
             <div

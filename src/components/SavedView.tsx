@@ -49,6 +49,7 @@ interface SavedViewProps {
   onCreateItinerary?: () => void;
   onEditUserItinerary?: (itinerary: Itinerary) => void;
   onDeleteUserItinerary?: (itineraryId: string) => void;
+  shouldAnimateEntrance?: boolean;
 }
 
 const MAX_SAVED_PHOTO_CACHE = 250;
@@ -153,9 +154,11 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
   onCreateItinerary,
   onEditUserItinerary,
   onDeleteUserItinerary,
+  shouldAnimateEntrance = true,
 }) => {
   const isDark = theme === 'dark';
   const prefersReducedMotion = Boolean(useReducedMotion());
+  const animateEntrance = Boolean(shouldAnimateEntrance && !prefersReducedMotion);
   const { tr } = useLanguage();
   const isViewActive = Boolean(isOpen && isActive);
 
@@ -357,14 +360,25 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
   const cardSurfaceClass = isDark ? DARK_CARD_SURFACE : LIGHT_CARD_SURFACE;
 
   return (
-    <AnimatePresence initial={true}>
+    <AnimatePresence initial={animateEntrance}>
       {isOpen && (
         <motion.div
           id="saved-view-root"
-          initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          data-page-entrance={shouldAnimateEntrance ? 'animate' : 'instant'}
+          initial={
+            !shouldAnimateEntrance
+              ? false
+              : prefersReducedMotion
+                ? { opacity: 0 }
+                : { opacity: 0, y: 10 }
+          }
           animate={{ opacity: 1, y: 0 }}
           exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 4 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          transition={
+            shouldAnimateEntrance
+              ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           className={`fixed inset-0 md:left-[var(--desktop-sidebar-width,72px)] w-full md:w-auto h-full z-45 flex flex-col select-none overflow-hidden transform-gpu ios-pushed-page ${
             isDark ? 'bg-black text-white' : 'bg-[#FFFFFF] text-[#0A0A0A]'
           }`}
@@ -405,9 +419,13 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
               >
                 {/* Header: Title + Subtitle */}
                 <motion.header
-                  initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                  initial={animateEntrance ? { opacity: 0, y: 10 } : false}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  transition={
+                    animateEntrance
+                      ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                      : { duration: 0 }
+                  }
                   className="shrink-0 mb-6 [@media(max-height:700px)]:mb-4"
                 >
                   <h1
@@ -432,9 +450,13 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                   <motion.button
                     id="plan-card-create-itinerary"
                     type="button"
-                    initial={prefersReducedMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+                    initial={animateEntrance ? { opacity: 0, y: 12, scale: 0.98 } : false}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ duration: 0.3, delay: 0.03, ease: [0.22, 1, 0.36, 1] }}
+                    transition={
+                      animateEntrance
+                        ? { duration: 0.3, delay: 0.03, ease: [0.22, 1, 0.36, 1] }
+                        : { duration: 0 }
+                    }
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.975, transition: IOS_SPRING_PRESS }}
                     onClick={handleCreateItineraryClick}
                     className={`group w-full shrink-0 overflow-hidden rounded-[28px] [@media(max-height:700px)]:rounded-[24px] px-4 sm:px-5 py-4 [@media(max-height:700px)]:py-3 flex items-center justify-between gap-3 text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 min-h-[104px] sm:min-h-[114px] [@media(max-height:700px)]:min-h-[88px] ${cardSurfaceClass}`}
@@ -485,9 +507,13 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                     <motion.button
                       id="plan-card-itinerary-store"
                       type="button"
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.97 }}
+                      initial={animateEntrance ? { opacity: 0, y: 14, scale: 0.97 } : false}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                      transition={
+                        animateEntrance
+                          ? { duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }
+                          : { duration: 0 }
+                      }
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenStoreClick}
                       className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
@@ -535,9 +561,13 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                     <motion.button
                       id="plan-card-find-guide"
                       type="button"
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.97 }}
+                      initial={animateEntrance ? { opacity: 0, y: 14, scale: 0.97 } : false}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.32, delay: 0.09, ease: [0.22, 1, 0.36, 1] }}
+                      transition={
+                        animateEntrance
+                          ? { duration: 0.32, delay: 0.09, ease: [0.22, 1, 0.36, 1] }
+                          : { duration: 0 }
+                      }
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenGuideClick}
                       className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
@@ -585,9 +615,13 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                     <motion.button
                       id="plan-card-my-itineraries"
                       type="button"
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.97 }}
+                      initial={animateEntrance ? { opacity: 0, y: 14, scale: 0.97 } : false}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.32, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+                      transition={
+                        animateEntrance
+                          ? { duration: 0.32, delay: 0.12, ease: [0.22, 1, 0.36, 1] }
+                          : { duration: 0 }
+                      }
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenMyItinerariesClick}
                       className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}
@@ -635,9 +669,13 @@ export const SavedView: React.FC<SavedViewProps> = React.memo(({
                     <motion.button
                       id="plan-card-favorite-places"
                       type="button"
-                      initial={prefersReducedMotion ? false : { opacity: 0, y: 14, scale: 0.97 }}
+                      initial={animateEntrance ? { opacity: 0, y: 14, scale: 0.97 } : false}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={{ duration: 0.32, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
+                      transition={
+                        animateEntrance
+                          ? { duration: 0.32, delay: 0.15, ease: [0.22, 1, 0.36, 1] }
+                          : { duration: 0 }
+                      }
                       whileTap={prefersReducedMotion ? undefined : { scale: 0.97, transition: IOS_SPRING_PRESS }}
                       onClick={handleOpenFavoritesClick}
                       className={`group w-full h-full min-h-[168px] [@media(max-height:700px)]:min-h-[144px] overflow-hidden rounded-[26px] [@media(max-height:700px)]:rounded-[22px] px-3.5 sm:px-4 pt-3.5 pb-4 [@media(max-height:700px)]:px-3 [@media(max-height:700px)]:py-3 flex flex-col justify-between text-left transition-colors duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-black/25 dark:focus-visible:ring-white/30 ${cardSurfaceClass}`}

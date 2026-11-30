@@ -226,9 +226,12 @@ export const TRAVEL_COMPANY_OPTIONS = [
 ] as const;
 
 interface OnboardingFlowProps {
-  user: any;
+  user?: any;
   theme?: 'dark' | 'light';
   initialStep?: number;
+  mode?: 'post-auth' | 'pre-register';
+  initialPreferences?: Partial<TravelerOnboardingPreferences> | null;
+  onExitBack?: () => void;
   onComplete: (updatedUser?: any, preferences?: TravelerOnboardingPreferences) => void;
 }
 
@@ -297,8 +300,12 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   user,
   theme = 'light',
   initialStep = 1,
+  mode = 'post-auth',
+  initialPreferences = null,
+  onExitBack,
   onComplete,
 }) => {
+  const isPreRegister = mode === 'pre-register';
   const isDark = theme === 'dark';
   const prefersReducedMotion = Boolean(useReducedMotion());
 
@@ -310,12 +317,15 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   // Step 1: Relação com Campos do Jordão
   const [camposRelationship, setCamposRelationship] = useState<string>(
-    () => user?.campos_relationship || 'Estou visitando a cidade.'
+    () =>
+      initialPreferences?.campos_relationship ||
+      user?.campos_relationship ||
+      'Estou visitando a cidade.'
   );
 
   // Step 2: Data da viagem (Calendário funcional com data de chegada e partida)
   const initialDateRange = useMemo(() => {
-    const raw = String(user?.next_trip_date || '').trim();
+    const raw = String(initialPreferences?.next_trip_date || user?.next_trip_date || '').trim();
     if (raw.includes('..')) {
       const [s, e] = raw.split('..');
       return { start: s || '', end: e || s || '' };
@@ -324,12 +334,14 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       return { start: raw, end: raw };
     }
     return { start: '', end: '' };
-  }, [user?.next_trip_date]);
+  }, [initialPreferences?.next_trip_date, user?.next_trip_date]);
 
   const [arrivalDate, setArrivalDate] = useState<string>(initialDateRange.start);
   const [departureDate, setDepartureDate] = useState<string>(initialDateRange.end);
   const [hasNoDefinedDate, setHasNoDefinedDate] = useState<boolean>(
-    () => user?.next_trip_timing === 'Ainda não tenho uma data.'
+    () =>
+      (initialPreferences?.next_trip_timing || user?.next_trip_timing) ===
+      'Ainda não tenho uma data.'
   );
 
   const [calendarMonth, setCalendarMonth] = useState<{ year: number; monthIndex: number }>(() => {
@@ -341,19 +353,23 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     return { year: now.getFullYear(), monthIndex: now.getMonth() };
   });
 
-  // Step 3: Preferências (8 categorias)
+  // Step 3: Preferências (7 categorias)
   const [interestCategories, setInterestCategories] = useState<string[]>(() =>
-    Array.isArray(user?.interest_categories) ? user.interest_categories : []
+    Array.isArray(initialPreferences?.interest_categories)
+      ? initialPreferences.interest_categories
+      : Array.isArray(user?.interest_categories)
+        ? user.interest_categories
+        : []
   );
 
   // Preserve travel_company if already set or edited in profile
   const [travelCompany, setTravelCompany] = useState<string>(
-    () => user?.travel_company || ''
+    () => initialPreferences?.travel_company || user?.travel_company || ''
   );
 
   // Preserve existing location_preference if already stored on user profile
   const [locationPreference, setLocationPreference] = useState<string>(
-    () => user?.location_preference || ''
+    () => initialPreferences?.location_preference || user?.location_preference || ''
   );
   const [isCompleting, setIsCompleting] = useState<boolean>(false);
 
@@ -361,8 +377,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     .trim()
     .toLowerCase();
 
-  // Load any saved partial onboarding answers on mount
+  // Load any saved partial onboarding answers on mount (post-auth accounts only)
   useEffect(() => {
+    if (isPreRegister) return;
     let isMounted = true;
     const token = localStorage.getItem('monvian_token');
     const headers: Record<string, string> = {};
@@ -418,7 +435,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [cleanEmail]);
+  }, [cleanEmail, isPreRegister]);
 
   const buildTripDateValues = useCallback(() => {
     if (hasNoDefinedDate || !arrivalDate) {
@@ -545,43 +562,56 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       triggerSubtleHaptic();
       setDirection(targetStep >= step ? 1 : -1);
       setStep(targetStep);
-      void persistStepToBackend(targetStep, overrides, false);
+      if (!isPreRegister) {
+        void persistStepToBackend(targetStep, overrides, false);
+      }
     },
-    [step, persistStepToBackend]
+    [step, persistStepToBackend, isPreRegister]
   );
 
   const handleBack = useCallback(() => {
-    if (step <= 1) return;
+    if (step <= 1) {
+      if (onExitBack) {
+        triggerSubtleHaptic();
+        onExitBack();
+      }
+      return;
+    }
     triggerSubtleHaptic();
     const prev = step - 1;
     setDirection(-1);
     setStep(prev);
-  }, [step]);
+  }, [step, onExitBack]);
 
-  // Complete the 3-step onboarding and transition immediately to original Monvian Welcome Screen
+  // Complete the 3-step onboarding (in pre-register mode, hands collected answers to AuthScreen to create the account!)
   const handleCompleteOnboarding = useCallback(async () => {
     if (isCompleting) return;
     triggerSubtleHaptic();
+
+    const tripValues = buildTripDateValues();
+    const preservedLocPref = locationPreference || 'skipped';
+    const preservedLocGranted =
+      preservedLocPref === 'granted' ? 1 : Number(user?.location_permission_granted || 0);
+
+    const finalPreferences: TravelerOnboardingPreferences = {
+      campos_relationship: camposRelationship,
+      next_trip_timing: tripValues.next_trip_timing,
+      next_trip_date: tripValues.next_trip_date,
+      interest_categories: interestCategories,
+      travel_company: travelCompany,
+      location_preference: preservedLocPref,
+      location_permission_granted: preservedLocGranted,
+      onboarding_step: TOTAL_STEPS,
+      onboarding_completed: 1,
+    };
+
+    if (isPreRegister) {
+      onComplete(undefined, finalPreferences);
+      return;
+    }
+
     setIsCompleting(true);
-
     try {
-      const tripValues = buildTripDateValues();
-      const preservedLocPref = locationPreference || 'skipped';
-      const preservedLocGranted =
-        preservedLocPref === 'granted' ? 1 : Number(user?.location_permission_granted || 0);
-
-      const finalPreferences: TravelerOnboardingPreferences = {
-        campos_relationship: camposRelationship,
-        next_trip_timing: tripValues.next_trip_timing,
-        next_trip_date: tripValues.next_trip_date,
-        interest_categories: interestCategories,
-        travel_company: travelCompany,
-        location_preference: preservedLocPref,
-        location_permission_granted: preservedLocGranted,
-        onboarding_step: TOTAL_STEPS,
-        onboarding_completed: 1,
-      };
-
       const result = await persistStepToBackend(TOTAL_STEPS, finalPreferences, true);
       const updatedUser = result?.user || {
         ...(user || {}),
@@ -595,6 +625,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
   }, [
     isCompleting,
+    isPreRegister,
     buildTripDateValues,
     locationPreference,
     camposRelationship,
@@ -731,7 +762,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         }}
       >
         <div className="w-11 h-11 flex items-center justify-start">
-          {step > 1 ? (
+          {step > 1 || Boolean(onExitBack) ? (
             <button
               type="button"
               onClick={handleBack}

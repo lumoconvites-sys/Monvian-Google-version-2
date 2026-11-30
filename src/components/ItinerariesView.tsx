@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, memo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
 import { Itinerary, Spot, SpotCategory } from '../types';
 import { CAMPOS_SPOTS } from '../data/spots';
@@ -23,6 +23,7 @@ interface ItinerariesViewProps {
   onCompleteOnboardingSelection?: (selectedItins: Itinerary[], chosenInvestment: string) => void;
   onOpenItineraryOnMap?: (itinerary: Itinerary) => void;
   onStartManualSelectionOnMap?: () => void;
+  shouldAnimateEntrance?: boolean;
 }
 
 export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
@@ -37,8 +38,11 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
     onCompleteOnboardingSelection,
     onOpenItineraryOnMap,
     onStartManualSelectionOnMap,
+    shouldAnimateEntrance = true,
   }) => {
     const isDark = theme === 'dark';
+    const prefersReducedMotion = Boolean(useReducedMotion());
+    const animateEntrance = Boolean(shouldAnimateEntrance && !prefersReducedMotion);
     const [storeToast, setStoreToast] = useState<string | null>(null);
     const toastTimerRef = useRef<number | null>(null);
 
@@ -180,8 +184,16 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
           contain: 'layout paint size',
         }}
       >
-        <div
+        <motion.div
           id="itinerary-explore-layer"
+          data-page-entrance={shouldAnimateEntrance ? 'animate' : 'instant'}
+          initial={animateEntrance ? { opacity: 0, y: 10 } : false}
+          animate={{ opacity: 1, y: 0 }}
+          transition={
+            animateEntrance
+              ? { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           className={`fixed inset-0 ${
             isOnboardingSelection
               ? 'md:left-0 bg-[#FFFFFF]'
@@ -210,6 +222,7 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
             activeItineraryId={activeItinerary?.id}
             isOnboardingSelection={isOnboardingSelection}
             isOnboardingRevealReady={isOnboardingRevealReady}
+            shouldAnimateEntrance={animateEntrance}
           />
 
           <AnimatePresence>
@@ -227,7 +240,7 @@ export const ItinerariesView: React.FC<ItinerariesViewProps> = memo(
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </motion.div>
       </div>
     );
   }

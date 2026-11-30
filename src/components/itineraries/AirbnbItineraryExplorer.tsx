@@ -10,7 +10,7 @@ import {
   AlertCircle,
   Play,
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Itinerary, ItineraryCategory } from '../../types';
 import { ItineraryStoreDetailModal } from './ItineraryStoreDetailModal';
 import { preloadImage } from '../../utils/preloadItineraries';
@@ -139,6 +139,7 @@ export interface AirbnbItineraryExplorerProps {
   activeItineraryId?: string | null;
   isOnboardingSelection?: boolean;
   isOnboardingRevealReady?: boolean;
+  shouldAnimateEntrance?: boolean;
 }
 
 interface PhotoCategoryItem {
@@ -154,8 +155,9 @@ const CategoryPhotoThumbnail: React.FC<{
   index: number;
   isSelected: boolean;
   isDark: boolean;
+  shouldAnimate?: boolean;
   onClick: (e: React.MouseEvent) => void;
-}> = React.memo(({ cat, index, isSelected, isDark, onClick }) => {
+}> = React.memo(({ cat, index, isSelected, isDark, shouldAnimate = false, onClick }) => {
   const [imgSrc, setImgSrc] = useState(cat.image);
 
   useEffect(() => {
@@ -166,9 +168,18 @@ const CategoryPhotoThumbnail: React.FC<{
     <motion.button
       type="button"
       onClick={onClick}
-      initial={false}
+      initial={shouldAnimate ? { opacity: 0, scale: 0.88, y: 10 } : false}
       animate={{ opacity: 1, scale: 1, y: 0 }}
-      transition={{ duration: 0 }}
+      transition={
+        shouldAnimate
+          ? {
+              type: 'spring',
+              stiffness: 380,
+              damping: 24,
+              delay: Math.min(0.05 + index * 0.035, 0.24),
+            }
+          : { duration: 0 }
+      }
       whileTap={{ scale: 0.94, transition: { type: 'spring', stiffness: 500, damping: 14 } }}
       style={{
         WebkitTapHighlightColor: 'transparent',
@@ -187,9 +198,18 @@ const CategoryPhotoThumbnail: React.FC<{
         <div className="p-[2.5px] rounded-[18px]">
           <div className="w-[64px] h-[64px] sm:w-[68px] sm:h-[68px] rounded-[14px] relative flex items-center justify-center">
             <motion.img
-              initial={false}
+              initial={shouldAnimate ? { opacity: 0, scale: 0.88, y: 6 } : false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0 }}
+              transition={
+                shouldAnimate
+                  ? {
+                      type: 'spring',
+                      stiffness: 380,
+                      damping: 24,
+                      delay: Math.min(0.05 + index * 0.035, 0.24),
+                    }
+                  : { duration: 0 }
+              }
               src={imgSrc}
               alt={cat.name}
               loading="eager"
@@ -452,8 +472,10 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
   activeItineraryId,
   isOnboardingSelection = false,
   isOnboardingRevealReady = true,
+  shouldAnimateEntrance: shouldAnimateEntranceProp = true,
 }) => {
-  const shouldAnimateEntrance = false;
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const shouldAnimateEntrance = Boolean(shouldAnimateEntranceProp && !prefersReducedMotion);
 
   const initialItinerariesData = useMemo(
     () =>
@@ -1005,9 +1027,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
       >
         {/* 1. CABEÇALHO COMPACTO */}
         <motion.div
-          initial={false}
+          initial={shouldAnimateEntrance ? { opacity: 0, y: 10 } : false}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0 }}
+          transition={
+            shouldAnimateEntrance
+              ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           className="px-5 pb-1 flex items-center justify-between"
         >
           <div className="flex items-center gap-2.5">
@@ -1030,9 +1056,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
 
           {/* Right Action: Plátanos Wallet Balance */}
           <motion.div
-            initial={false}
+            initial={shouldAnimateEntrance ? { opacity: 0, scale: 0.9, y: 8 } : false}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0 }}
+            transition={
+              shouldAnimateEntrance
+                ? { type: 'spring', stiffness: 380, damping: 24, delay: 0.04 }
+                : { duration: 0 }
+            }
             className="flex items-center"
           >
             <motion.button
@@ -1059,9 +1089,13 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
 
         {/* 2. BARRA DE PESQUISA */}
         <motion.div
-          initial={false}
+          initial={shouldAnimateEntrance ? { opacity: 0, scale: 0.98, y: 12 } : false}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          transition={{ duration: 0 }}
+          transition={
+            shouldAnimateEntrance
+              ? { duration: 0.3, delay: 0.05, ease: [0.22, 1, 0.36, 1] }
+              : { duration: 0 }
+          }
           className="px-5 pb-1"
           style={{ color: isDark ? '#ffffff' : '#000000', backgroundColor: isDark ? '#000000' : '#ffffff' }}
         >
@@ -1164,6 +1198,7 @@ export const AirbnbItineraryExplorer: React.FC<AirbnbItineraryExplorerProps> = (
                   index={idx}
                   isSelected={isSelected}
                   isDark={isDark}
+                  shouldAnimate={shouldAnimateEntrance}
                   onClick={() => {
                     handleSelectCategory(cat.id);
                   }}

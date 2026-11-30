@@ -1152,7 +1152,7 @@ async function startServer() {
 
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     try {
-      const { name, username, email, whatsapp, password, avatar_url, firebase_uid } = req.body;
+      const { name, username, email, whatsapp, password, avatar_url, firebase_uid, onboarding } = req.body;
       const rawName = (name || '').trim();
       const rawEmail = (email || whatsapp || '').trim().toLowerCase();
 
@@ -1204,10 +1204,47 @@ async function startServer() {
       const role = isPrimaryAdmin(rawEmail) ? 'admin' : 'user';
       const nowIso = new Date().toISOString();
 
+      const hasPreCompletedOnboarding = Boolean(
+        onboarding &&
+          typeof onboarding === 'object' &&
+          (onboarding.onboarding_completed === 1 || onboarding.onboarding_completed === true)
+      );
+      const obCamposRelationship = hasPreCompletedOnboarding
+        ? String(onboarding.campos_relationship || '').trim()
+        : '';
+      const obNextTripTiming = hasPreCompletedOnboarding
+        ? String(onboarding.next_trip_timing || '').trim()
+        : '';
+      const obNextTripDate = hasPreCompletedOnboarding
+        ? String(onboarding.next_trip_date || '').trim()
+        : '';
+      const obInterestCategories: string[] =
+        hasPreCompletedOnboarding && Array.isArray(onboarding.interest_categories)
+          ? onboarding.interest_categories.map((v: any) => String(v || '').trim()).filter(Boolean)
+          : [];
+      const obInterestCategoriesJson = JSON.stringify(obInterestCategories);
+      const obTravelCompany = hasPreCompletedOnboarding
+        ? String(onboarding.travel_company || '').trim()
+        : '';
+      const obLocationPref = hasPreCompletedOnboarding
+        ? String(onboarding.location_preference || 'skipped').trim()
+        : '';
+      const obLocGranted = hasPreCompletedOnboarding && onboarding.location_permission_granted ? 1 : 0;
+      const obStep = hasPreCompletedOnboarding
+        ? Math.min(3, Math.max(1, Number(onboarding.onboarding_step) || 3))
+        : 1;
+      const obCompleted = hasPreCompletedOnboarding ? 1 : 0;
+      const obCompletedAt = hasPreCompletedOnboarding ? nowIso : null;
+
       const insert = db
         .prepare(`
-          INSERT INTO users (name, username, username_normalized, email, whatsapp, password_hash, avatar_url, role, auth_id, onboarding_completed, onboarding_step, map_tutorial_status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, 'pending')
+          INSERT INTO users (
+            name, username, username_normalized, email, whatsapp, password_hash, avatar_url, role, auth_id,
+            campos_relationship, next_trip_timing, next_trip_date, interest_categories, travel_company,
+            location_preference, location_permission_granted,
+            onboarding_completed, onboarding_step, onboarding_completed_at, map_tutorial_status
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
         `)
         .run(
           rawName,
@@ -1218,7 +1255,17 @@ async function startServer() {
           hash,
           avatar_url || null,
           role,
-          authId
+          authId,
+          obCamposRelationship,
+          obNextTripTiming,
+          obNextTripDate,
+          obInterestCategoriesJson,
+          obTravelCompany,
+          obLocationPref,
+          obLocGranted,
+          obCompleted,
+          obStep,
+          obCompletedAt
         );
 
       const userId = Number(insert.lastInsertRowid);
@@ -1226,9 +1273,25 @@ async function startServer() {
       try {
         db.prepare(`
           INSERT OR REPLACE INTO user_onboarding (
-            user_email, user_id, onboarding_step, onboarding_completed, updated_at
-          ) VALUES (?, ?, 1, 0, ?)
-        `).run(rawEmail, String(userId), nowIso);
+            user_email, user_id, campos_relationship, next_trip_timing, next_trip_date,
+            interest_categories, travel_company, location_preference, location_permission_granted,
+            onboarding_step, onboarding_completed, completed_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          rawEmail,
+          String(userId),
+          obCamposRelationship,
+          obNextTripTiming,
+          obNextTripDate,
+          obInterestCategoriesJson,
+          obTravelCompany,
+          obLocationPref,
+          obLocGranted,
+          obStep,
+          obCompleted,
+          obCompletedAt,
+          nowIso
+        );
       } catch {}
 
       // Guarantee brand-new accounts never inherit any orphaned favorites or social activity
@@ -1252,8 +1315,16 @@ async function startServer() {
         password_hash: hash,
         role,
         avatar_url: avatar_url || '/fotoperfil.png',
-        onboarding_completed: 0,
-        onboarding_step: 1,
+        campos_relationship: obCamposRelationship,
+        next_trip_timing: obNextTripTiming,
+        next_trip_date: obNextTripDate,
+        interest_categories: obInterestCategoriesJson,
+        travel_company: obTravelCompany,
+        location_preference: obLocationPref,
+        location_permission_granted: obLocGranted,
+        onboarding_completed: obCompleted,
+        onboarding_step: obStep,
+        onboarding_completed_at: obCompletedAt || undefined,
         map_tutorial_status: 'pending',
         created_at: nowIso,
         last_access: nowIso,
@@ -1268,8 +1339,16 @@ async function startServer() {
         persistUserOnboardingToFirestore({
           user_id: String(userId),
           user_email: rawEmail,
-          onboarding_step: 1,
-          onboarding_completed: 0,
+          campos_relationship: obCamposRelationship,
+          next_trip_timing: obNextTripTiming,
+          next_trip_date: obNextTripDate,
+          interest_categories: obInterestCategories,
+          travel_company: obTravelCompany,
+          location_preference: obLocationPref,
+          location_permission_granted: obLocGranted,
+          onboarding_step: obStep,
+          onboarding_completed: obCompleted,
+          completed_at: obCompletedAt || undefined,
           updated_at: nowIso,
         }),
       ]);

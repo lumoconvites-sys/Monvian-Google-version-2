@@ -862,11 +862,12 @@ export const MapComponent = memo(
     const centerOnUserLocation = useCallback(
       (activateSensors: boolean = true, toggleCompassMode: boolean = false, targetZoom: number = 15.6) => {
         if (activateSensors) {
-          // Request GPS synchronously inside user gesture tick via centralized permission gate
-          // (silent when granted, single prompt when 'prompt', friendly guidance when 'denied')
+          // Request GPS & Motion synchronously inside user gesture tick via centralized permission gates
           gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: true });
-          deviceHeadingManager.requestPermission().catch(() => {});
-          deviceHeadingManager.start();
+          void deviceHeadingManager.ensureMotionWhenNeeded({
+            isExplicitUserAction: true,
+            suppressGuidance: !toggleCompassMode,
+          });
         }
 
         if (toggleCompassMode) {
@@ -1818,7 +1819,7 @@ export const MapComponent = memo(
 
     // Subscribe to Device Compass / 3D Orientation Heading for the Blue Flashlight ("Lanterna Azul") & Compass Icon
     useEffect(() => {
-      deviceHeadingManager.start();
+      // Passive subscription: App.tsx activates motion sensors only when Explorar map is active
       let lastRenderedBeamAngle = -999;
       let lastRenderedCompassAngle = -999;
 

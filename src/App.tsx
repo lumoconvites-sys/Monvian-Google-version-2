@@ -24,7 +24,14 @@ import { favoritesManager } from './services/favoritesManager';
 import { CloudRain, SlidersHorizontal, MapPin, Navigation2, Compass, Mic, Search, X, ShieldCheck, Sun, Moon, Building2, UtensilsCrossed, Coffee, Cake, Mountain, Cross, Check, RotateCcw, Star, ChevronRight, Settings } from 'lucide-react';
 import { motion, AnimatePresence, useMotionValue } from 'motion/react';
 import { IOS_PAGE_TRANSITION, IOS_SPRING_PRESS } from './utils/iosMotion';
+import {
+  createPageEntranceSession,
+  visitPageInSession,
+  shouldPageAnimateEntrance,
+  type PageEntranceSessionState,
+} from './utils/pageEntranceTracker';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { FirstSignupWelcomeScreen } from './components/FirstSignupWelcomeScreen';
 import { Weather3DIcon } from './components/Weather3DIcon';
 import { Map3DIcon } from './components/Map3DIcon';
 import { computeAdaptiveThemeColor, applySystemThemeColor } from './utils/themeColor';
@@ -180,9 +187,6 @@ const OnboardingFlow = lazyWithRetry(() =>
 );
 const SignupIntroSequence = lazyWithRetry(() =>
   import('./components/SignupIntroSequence').then((m) => ({ default: m.SignupIntroSequence }))
-);
-const FirstSignupWelcomeScreen = lazyWithRetry(() =>
-  import('./components/FirstSignupWelcomeScreen').then((m) => ({ default: m.FirstSignupWelcomeScreen }))
 );
 const WelcomeJourneyModal = lazyWithRetry(() =>
   import('./components/WelcomeJourneyModal').then((m) => ({ default: m.WelcomeJourneyModal }))
@@ -545,6 +549,10 @@ export default function App() {
   const isOnboardingRevealReady = signupIntroStage === 'revealing' || signupIntroStage === 'idle';
   const [explorarEntranceTick, setExplorarEntranceTick] = useState<number>(0);
   const [itineraryEntranceTick, setItineraryEntranceTick] = useState<number>(0);
+  const [pageEntranceSession, setPageEntranceSession] = useState<PageEntranceSessionState>(() =>
+    createPageEntranceSession()
+  );
+  const hasAnimatedExplorarControlsRef = useRef<boolean>(false);
   const [zoomToUserTrigger, setZoomToUserTrigger] = useState<number>(0);
   const [spotPreviewMode, setSpotPreviewMode] = useState<'card' | 'bar'>('bar');
 
@@ -824,14 +832,6 @@ export default function App() {
       if (!isMounted || myEpoch !== authEpochRef.current) return;
       const normalized = normalizeAppUser(rawUser);
       if (!normalized) return;
-
-      if (normalized.motion_permission_granted === 1) {
-        try {
-          localStorage.setItem('monvian_motion_permission_granted', 'true');
-          localStorage.setItem('monvian_compass_permission_handled', 'true');
-          document.cookie = 'monvian_motion_granted=true; max-age=315360000; path=/; SameSite=Lax';
-        } catch {}
-      }
 
       purgeLegacyUnscopedActivityKeys();
       try {
@@ -2207,10 +2207,10 @@ export default function App() {
         setZoomToUserTrigger((prev) => prev + 1);
       }
       gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: false });
-      if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
-        deviceHeadingManager.requestPermission().catch(() => {});
-      }
-      deviceHeadingManager.start();
+      void deviceHeadingManager.ensureMotionWhenNeeded({
+        isExplicitUserAction: true,
+        suppressGuidance: true,
+      });
     } else {
       if (mapWorkflowModeRef.current === 'SELECT') {
         setMapWorkflowMode(
@@ -2254,21 +2254,52 @@ export default function App() {
     });
   }, [clearActiveRoute, activeItinerary]);
 
-  // Re-executa a animação de entrada da área Explorar e do Roteiro carregado toda vez que entrar na página
-  const prevEntranceKeyRef = useRef<string>(`${activeTab}:${mapWorkflowMode}`);
+  // Controle por sessão da animação de entrada em todas as páginas:
+  // Cada página anima na primeira visita ao entrar no app; ao voltar para uma página já visitada, abre sem reanimar.
+  const isMainAppVisible = Boolean(
+    isAuthenticated &&
+      !pendingResetOobCode &&
+      !isBlockedByIOSPwaGate &&
+      !showFirstSignupWelcome &&
+      !showOnboardingQuestions
+  );
+
+  const effectivePageEntranceSession = useMemo(() => {
+    if (!isMainAppVisible) return pageEntranceSession;
+    return visitPageInSession(pageEntranceSession, activeTab);
+  }, [pageEntranceSession, isMainAppVisible, activeTab]);
+
+  const shouldAnimateSalvos = shouldPageAnimateEntrance(effectivePageEntranceSession, 'salvos');
+  const shouldAnimateExplorar = shouldPageAnimateEntrance(effectivePageEntranceSession, 'explorar');
+  const shouldAnimateRoteiros = shouldPageAnimateEntrance(effectivePageEntranceSession, 'roteiros');
+  const shouldAnimateBuscar = shouldPageAnimateEntrance(effectivePageEntranceSession, 'buscar');
+  const shouldAnimatePerfil = shouldPageAnimateEntrance(effectivePageEntranceSession, 'perfil');
+
   useEffect(() => {
-    const nextKey = `${activeTab}:${mapWorkflowMode}`;
-    if (prevEntranceKeyRef.current !== nextKey) {
-      prevEntranceKeyRef.current = nextKey;
-      if (activeTab === 'explorar') {
-        if (mapWorkflowMode === 'ITINERARY') {
-          setItineraryEntranceTick((prev) => prev + 1);
-        } else {
-          setExplorarEntranceTick((prev) => prev + 1);
-        }
+    if (!isMainAppVisible) {
+      hasAnimatedExplorarControlsRef.current = false;
+      setPageEntranceSession((prev) =>
+        prev.currentPage === null && prev.completedPages.size === 0
+          ? prev
+          : createPageEntranceSession()
+      );
+      return;
+    }
+    setPageEntranceSession((prev) => visitPageInSession(prev, activeTab));
+  }, [isMainAppVisible, activeTab]);
+
+  // Executa a animação dos controles do mapa/roteiro apenas na primeira entrada em Explorar na sessão atual
+  useEffect(() => {
+    if (!isMainAppVisible || activeTab !== 'explorar') return;
+    if (shouldAnimateExplorar && !hasAnimatedExplorarControlsRef.current) {
+      hasAnimatedExplorarControlsRef.current = true;
+      if (mapWorkflowMode === 'ITINERARY') {
+        setItineraryEntranceTick((prev) => prev + 1);
+      } else {
+        setExplorarEntranceTick((prev) => prev + 1);
       }
     }
-  }, [activeTab, mapWorkflowMode]);
+  }, [isMainAppVisible, activeTab, mapWorkflowMode, shouldAnimateExplorar]);
 
   // Sempre que entrar no aplicativo, carregar Explorar ou voltar de outra aba/segundo plano, dá zoom automático na localização do usuário
   const prevActiveTabForZoomRef = useRef<TabType>(activeTab);
@@ -2503,11 +2534,11 @@ export default function App() {
     try {
       if (activeTab === 'explorar') {
         gpsNavigationManager.ensureLocationWhenNeeded({ isExplicitUserAction: true });
+        void deviceHeadingManager.ensureMotionWhenNeeded({
+          isExplicitUserAction: true,
+          suppressGuidance: true,
+        });
       }
-      if (deviceHeadingManager.isPermissionRequired() && !deviceHeadingManager.isPermissionHandled()) {
-        deviceHeadingManager.requestPermission().catch(() => {});
-      }
-      deviceHeadingManager.start();
     } catch {}
 
     setShowFirstSignupWelcome(false);
@@ -2553,7 +2584,15 @@ export default function App() {
       markWelcomeCardSeen(cleanEmail, token).catch(() => {});
       markGlobeIntroSeen(cleanEmail, token).catch(() => {});
     }
-  }, [user]);
+  }, [user, activeTab]);
+
+  // Silently preload SavedView ("Planeje sua viagem") while the Welcome screen is displayed
+  // so dismissing "Bem-vindo" reveals it immediately with zero prior flash.
+  useEffect(() => {
+    if (isAuthenticated && showFirstSignupWelcome && !isBlockedByIOSPwaGate) {
+      void loadSavedView().catch(() => {});
+    }
+  }, [isAuthenticated, showFirstSignupWelcome, isBlockedByIOSPwaGate]);
 
   const handleGlobeIntroComplete = useCallback(() => {
     setIsGlobeIntroPlaying(false);
@@ -3234,6 +3273,8 @@ export default function App() {
   useEffect(() => {
     setHasVisitedSaved(true);
     setHasVisitedProfile(false);
+    hasAnimatedExplorarControlsRef.current = false;
+    setPageEntranceSession(createPageEntranceSession());
   }, [accountSessionKey]);
 
   // Unified Map Workflow Handlers (Mode 1 EXPLORE -> Mode 2 SELECT -> Mode 3 ITINERARY)
@@ -3805,6 +3846,21 @@ export default function App() {
           />
         </Suspense>
       )}
+      {/* Eagerly-mounted opaque Welcome Screen — prevents any 1-second flash of "Planeje sua viagem" before "Bem-vindo" */}
+      <AnimatePresence>
+        {isAuthenticated &&
+          !pendingResetOobCode &&
+          !isBlockedByIOSPwaGate &&
+          !showOnboardingQuestions &&
+          showFirstSignupWelcome && (
+            <FirstSignupWelcomeScreen
+              key="monvian-first-signup-welcome"
+              theme={theme}
+              userName={user?.name}
+              onComplete={handleDismissFirstSignupWelcome}
+            />
+          )}
+      </AnimatePresence>
       <AnimatePresence>
       {isAuthChecking && !isAuthenticated && !pendingResetOobCode ? (
         <div
@@ -3840,7 +3896,10 @@ export default function App() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={
-            isSignupRevealActive
+            isSignupRevealActive ||
+            showFirstSignupWelcome ||
+            showOnboardingQuestions ||
+            isBlockedByIOSPwaGate
               ? { opacity: 1, transition: { duration: 0 } }
               : { opacity: 0 }
           }
@@ -3923,18 +3982,14 @@ export default function App() {
               favoritesManager.setActiveAccount(normalizedUser);
               window.dispatchEvent(new CustomEvent('monvian:account_switched', { detail: normalizedUser }));
 
-              if (normalizedUser?.motion_permission_granted === 1) {
-                localStorage.setItem('monvian_motion_permission_granted', 'true');
-                localStorage.setItem('monvian_compass_permission_handled', 'true');
-                document.cookie = 'monvian_motion_granted=true; max-age=315360000; path=/; SameSite=Lax';
-              }
               syncPermissionsFromDatabase(normalizedUser?.email || normalizedUser?.whatsapp).catch(() => {});
               const nextDbKey = String(normalizedUser?.id || normalizedUser?.email || normalizedUser?.whatsapp || '').trim().toLowerCase();
               setIsMapTutorialOpen(false);
               setVerifiedTutorialUserKey(nextDbKey || null);
               setUser(normalizedUser);
               setActiveTab('salvos');
-              setExplorarEntranceTick((prev) => prev + 1);
+              hasAnimatedExplorarControlsRef.current = false;
+              setPageEntranceSession(createPageEntranceSession());
               setIsOnboardingItinerarySelection(false);
               setSignupIntroStage('idle');
               setPendingWelcomeJourney(false);
@@ -4301,7 +4356,7 @@ export default function App() {
       >
         <div className="w-full h-full flex flex-row relative overflow-hidden">
           {/* DESKTOP EXPLORE PANEL (Side-by-side Discovery Column on real desktop/tablet md+ when activeTab === 'explorar' && workflow !== 'ITINERARY') */}
-          <AnimatePresence>
+          <AnimatePresence initial={shouldAnimateExplorar}>
             {isDesktopLayout &&
               activeTab === 'explorar' &&
               mapWorkflowMode !== 'ITINERARY' &&
@@ -4311,18 +4366,23 @@ export default function App() {
               !isGlobeIntroPending &&
               !isGlobeIntroPlaying && (
               <motion.div
-                key={`desktop-explore-panel-wrapper-${explorarEntranceTick}`}
+                key="desktop-explore-panel-wrapper"
+                data-page-entrance={shouldAnimateExplorar ? 'animate' : 'instant'}
                 initial={
-                  prefersReducedMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, scale: 0.96, y: 16 }
+                  !shouldAnimateExplorar
+                    ? false
+                    : prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, scale: 0.96, y: 16 }
                 }
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.97, y: 10 }}
                 transition={
-                  prefersReducedMotion
-                    ? { duration: 0.2 }
-                    : { duration: 0.64, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
+                  !shouldAnimateExplorar
+                    ? { duration: 0 }
+                    : prefersReducedMotion
+                      ? { duration: 0.2 }
+                      : { duration: 0.64, delay: 0.08, ease: [0.22, 1, 0.36, 1] }
                 }
                 className="h-full shrink-0"
               >
@@ -4347,6 +4407,7 @@ export default function App() {
           {/* Single Unified Interactive Map Canvas Column (Full-bleed 100% behind Bottom Sheet — Zero bottom rounding, Zero WebGL teardown) */}
           <div
             id="app-map-layer"
+            data-page-entrance={shouldAnimateExplorar ? 'animate' : 'instant'}
             aria-hidden={activeTab !== 'explorar'}
             className={
               activeTab === 'explorar'
@@ -4419,7 +4480,7 @@ export default function App() {
         </div>
 
       {/* 3. Top Floating Header Bar (MOBILE ONLY: md:hidden, mounted only on Explorar EXPLORE mode) */}
-      <AnimatePresence>
+      <AnimatePresence initial={shouldAnimateExplorar}>
       {activeTab === 'explorar' &&
         mapWorkflowMode === 'EXPLORE' &&
         !isMapOrbiting &&
@@ -4429,11 +4490,16 @@ export default function App() {
         !isGlobeIntroPlaying &&
         !isWeatherModalOpen && (
           <motion.header
-            key={`mobile-top-header-${explorarEntranceTick}`}
-            initial={{ opacity: 0 }}
+            key="mobile-top-header"
+            data-page-entrance={shouldAnimateExplorar ? 'animate' : 'instant'}
+            initial={shouldAnimateExplorar ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] } }}
-            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, transition: { duration: 0.18, ease: [0.32, 0.72, 0, 1] } }}
+            transition={
+              shouldAnimateExplorar
+                ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+                : { duration: 0 }
+            }
             aria-label="Informações de Campos do Jordão"
             className="md:hidden absolute top-0 left-0 right-0 z-40 pointer-events-none px-4 sm:px-6"
             style={{
@@ -4454,15 +4520,19 @@ export default function App() {
               {/* Left: Big Weather Temperature & Dynamic Condition */}
               <motion.div
                 initial={
-                  prefersReducedMotion
-                    ? { opacity: 0 }
-                    : { opacity: 0, y: -16, scale: 0.93 }
+                  !shouldAnimateExplorar
+                    ? false
+                    : prefersReducedMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, y: -16, scale: 0.93 }
                 }
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={
-                  prefersReducedMotion
-                    ? { duration: 0.2 }
-                    : { duration: 0.68, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
+                  !shouldAnimateExplorar
+                    ? { duration: 0 }
+                    : prefersReducedMotion
+                      ? { duration: 0.2 }
+                      : { duration: 0.68, delay: 0.04, ease: [0.22, 1, 0.36, 1] }
                 }
                 className="flex items-center pointer-events-auto will-change-[transform,opacity]"
               >
@@ -4553,15 +4623,19 @@ export default function App() {
                 {/* 3D View Toggle Icon */}
                 <motion.div
                   initial={
-                    prefersReducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: -15, scale: 0.86 }
+                    !shouldAnimateExplorar
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, y: -15, scale: 0.86 }
                   }
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   transition={
-                    prefersReducedMotion
-                      ? { duration: 0.2 }
-                      : { duration: 0.64, delay: 0.10, ease: [0.22, 1, 0.36, 1] }
+                    !shouldAnimateExplorar
+                      ? { duration: 0 }
+                      : prefersReducedMotion
+                        ? { duration: 0.2 }
+                        : { duration: 0.64, delay: 0.10, ease: [0.22, 1, 0.36, 1] }
                   }
                   className="shrink-0 will-change-[transform,opacity]"
                 >
@@ -4593,15 +4667,19 @@ export default function App() {
                 {/* Category Filter Button with Dropdown */}
                 <motion.div
                   initial={
-                    prefersReducedMotion
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: -15, scale: 0.86 }
+                    !shouldAnimateExplorar
+                      ? false
+                      : prefersReducedMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, y: -15, scale: 0.86 }
                   }
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   transition={
-                    prefersReducedMotion
-                      ? { duration: 0.2 }
-                      : { duration: 0.64, delay: 0.17, ease: [0.22, 1, 0.36, 1] }
+                    !shouldAnimateExplorar
+                      ? { duration: 0 }
+                      : prefersReducedMotion
+                        ? { duration: 0.2 }
+                        : { duration: 0.64, delay: 0.17, ease: [0.22, 1, 0.36, 1] }
                   }
                   className="relative shrink-0 will-change-[transform,opacity]"
                 >
@@ -4656,7 +4734,7 @@ export default function App() {
         </AnimatePresence>
       </Suspense>
 
-      {/* 7. Search & Discovery Drawer (Instant tab switch — no page transition animation) */}
+      {/* 7. Search & Discovery Drawer (Animates on first visit per session, instant on return visits) */}
       {activeTab === 'buscar' && (
         <div
           key="search-tab-page-transition"
@@ -4681,12 +4759,13 @@ export default function App() {
               spots={spots}
               theme={theme}
               onSelectSpot={handleSelectSpotAndReturnExplore}
+              shouldAnimateEntrance={shouldAnimateBuscar}
             />
           </Suspense>
         </div>
       )}
 
-      {/* 8.5. Itineraries Store & Discovery (Instant tab switch — no page transition animation) */}
+      {/* 8.5. Itineraries Store & Discovery (Animates on first visit per session, instant on return visits) */}
       {activeTab === 'roteiros' && (
         <div
           key="itineraries-view-reveal-wrapper"
@@ -4713,6 +4792,7 @@ export default function App() {
               activeItinerary={activeItinerary}
               isOnboardingSelection={isOnboardingItinerarySelection}
               isOnboardingRevealReady={isOnboardingRevealReady}
+              shouldAnimateEntrance={shouldAnimateRoteiros}
               onOpenItineraryOnMap={handleOpenItineraryOnMap}
               onStartManualSelectionOnMap={handleStartFreshSelectionFromPlay}
               onCompleteOnboardingSelection={(selectedItins, chosenInvestment) => {
@@ -4742,8 +4822,8 @@ export default function App() {
         </div>
       )}
 
-      {/* 9. Saved / Plan Trip (Hybrid Tab Retention — entrance animates only on initial app entry, instant on tab switches) */}
-      {(hasVisitedSaved || isSavedTabActive) && (
+      {/* 9. Saved / Plan Trip (Never mounts before "Bem-vindo" or onboarding finishes; instant on tab switches thereafter) */}
+      {!showFirstSignupWelcome && !showOnboardingQuestions && (hasVisitedSaved || isSavedTabActive) && (
         <div
           aria-hidden={!isSavedTabActive}
           className={
@@ -4768,6 +4848,7 @@ export default function App() {
               key={`saved-view-${accountSessionKey}`}
               isOpen={true}
               isActive={isSavedTabActive}
+              shouldAnimateEntrance={shouldAnimateSalvos}
               theme={theme}
               user={user}
               spots={spots}
@@ -4823,6 +4904,7 @@ export default function App() {
               key={`profile-modal-${accountSessionKey}`}
               isOpen={true}
               isActive={isProfileTabActive}
+              shouldAnimateEntrance={shouldAnimatePerfil}
               onClose={handleCloseToExplore}
               favorites={favorites}
               spots={spots}
@@ -5465,7 +5547,7 @@ export default function App() {
       )}
     </AnimatePresence>
 
-    {/* 4-Step Complementary Registration Flow followed by Original Welcome Screen */}
+    {/* Complementary Registration Flow for legacy/Google accounts that still need post-auth onboarding */}
     <Suspense fallback={null}>
       <AnimatePresence mode="wait">
         {showOnboardingQuestions ? (
@@ -5524,13 +5606,6 @@ export default function App() {
               setShowOnboardingQuestions(false);
               setShowFirstSignupWelcome(true);
             }}
-          />
-        ) : showFirstSignupWelcome ? (
-          <FirstSignupWelcomeScreen
-            key="monvian-first-signup-welcome"
-            theme={theme}
-            userName={user?.name}
-            onComplete={handleDismissFirstSignupWelcome}
           />
         ) : null}
       </AnimatePresence>
