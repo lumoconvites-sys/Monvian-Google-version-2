@@ -1636,14 +1636,14 @@ export default function App() {
       if (isDetailOpen && selectedSpot) {
         url.searchParams.set('spot', selectedSpot.id);
         window.history.replaceState({}, '', url.toString());
-      } else if (!isDetailOpen && !selectedSpot) {
+      } else if (!isDetailOpen && spots.length > 0) {
         if (url.searchParams.has('spot')) {
           url.searchParams.delete('spot');
           window.history.replaceState({}, '', url.toString());
         }
       }
     } catch (e) {}
-  }, [isDetailOpen, selectedSpot]);
+  }, [isDetailOpen, selectedSpot, spots.length]);
 
   const handleMapLoad = useCallback(() => {
     if (
@@ -4816,7 +4816,7 @@ export default function App() {
       {activeTab === 'buscar' && (
         <div
           key="search-tab-page-transition"
-          className="fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
+          className="fixed md:absolute inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden"
           style={{
             top: 0,
             bottom: 0,
@@ -4850,8 +4850,8 @@ export default function App() {
           aria-hidden={!isItinerariesTabActive}
           className={
             isItinerariesTabActive
-              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden pointer-events-auto opacity-100'
-              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
+              ? 'fixed md:absolute inset-0 w-full z-[55] bg-white dark:bg-black overflow-hidden pointer-events-auto opacity-100'
+              : 'fixed md:absolute inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
           style={{
             top: 0,
@@ -4912,8 +4912,8 @@ export default function App() {
           aria-hidden={!isSavedTabActive}
           className={
             isSavedTabActive
-              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
-              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
+              ? 'fixed md:absolute inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
+              : 'fixed md:absolute inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
           style={{
             top: 0,
@@ -4968,8 +4968,8 @@ export default function App() {
           aria-hidden={!isProfileTabActive}
           className={
             isProfileTabActive
-              ? 'fixed inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
-              : 'fixed inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
+              ? 'fixed md:absolute inset-0 w-full z-[55] bg-white dark:bg-black overflow-y-auto overflow-x-hidden pointer-events-auto opacity-100'
+              : 'fixed md:absolute inset-0 w-full -z-20 bg-white dark:bg-black overflow-hidden pointer-events-none select-none opacity-0'
           }
           style={{
             top: 0,

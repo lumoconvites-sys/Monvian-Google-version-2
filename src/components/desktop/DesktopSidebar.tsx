@@ -73,7 +73,7 @@ export const DesktopSidebar: React.FC<DesktopSidebarProps> = ({
 
   return (
     <aside
-      className={`hidden md:flex flex-col justify-between h-full border-r z-40 select-none shrink-0 transition-[width,background-color,border-color] duration-200 ease-in-out ${
+      className={`hidden md:flex flex-col justify-between h-full border-r relative z-[65] select-none shrink-0 transition-[width,background-color,border-color] duration-200 ease-in-out ${
         isDark ? 'bg-[#000000] border-white/10' : 'bg-white border-zinc-200/90'
       } ${
         isCollapsed ? 'w-[72px]' : 'w-[250px]'
