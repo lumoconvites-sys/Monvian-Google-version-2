@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
-import { INITIAL_WEATHER } from './data/spots';
+import { INITIAL_WEATHER, CAMPOS_SPOTS } from './data/spots';
 import { Spot, MapVisualIcon, MapModeType, MapWorkflowMode, Itinerary, ItineraryStep } from './types';
 import type { TabType } from './components/BottomNavigation';
 import type { MapComponentHandle } from './components/MapComponent';
@@ -1139,12 +1139,13 @@ export default function App() {
       const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((s: Spot) => isSpotVisibleToPublic(s));
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const visible = parsed.filter((s: Spot) => isSpotVisibleToPublic(s));
+          if (visible.length > 0) return visible;
         }
       }
     } catch (e) {}
-    return [];
+    return CAMPOS_SPOTS.filter((s: Spot) => isSpotVisibleToPublic(s));
   });
   const hasFullCatalogLoadedRef = useRef(false);
   const [mapVisualIcons, setMapVisualIcons] = useState<MapVisualIcon[]>(() => {
@@ -1499,6 +1500,9 @@ export default function App() {
   }, [isAuthenticated, pendingResetOobCode, fetchSpots, fetchVisualIcons, persistVisualIconsCache]);
 
   const wasAdminOpenRef = useRef(false);
+  useEffect(() => {
+    fetchSpots();
+  }, [fetchSpots]);
   useEffect(() => {
     if (isAdminOpen && !hasFullCatalogLoadedRef.current) {
       fetchSpots();

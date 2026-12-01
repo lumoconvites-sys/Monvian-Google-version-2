@@ -1,4 +1,5 @@
 import { Spot, SpotPublishStatus } from '../types';
+import { CAMPOS_36_BUILT_SPOTS } from '../data/campos36Catalog';
 import { getFreshAdminAuthHeaders } from '../utils/adminAuthHeaders';
 import {
   CURRENT_CATALOG_VERSION,
@@ -21,6 +22,11 @@ const LEGACY_SPOTS_CACHE_KEY = 'monvian_cached_spots';
 if (typeof window !== 'undefined') {
   try {
     localStorage.removeItem(LEGACY_SPOTS_CACHE_KEY);
+    // Also evict any stale empty array "[]" cached from before the 36 spots were seeded
+    const existingV2 = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
+    if (existingV2 === '[]') {
+      localStorage.removeItem(SPOTS_CACHE_STORAGE_KEY);
+    }
   } catch {}
 }
 
@@ -104,10 +110,9 @@ export function normalizeSpotRecord(row: any): Spot {
 }
 
 /**
- * Loads tourist spots from the backend API (and Firestore fallback).
+ * Loads tourist spots from the backend API (and Firestore / verified catalog fallback).
  * - Public calls (`includeInactive = false`) receive ONLY published + active v2 spots.
  * - Admin calls (`includeInactive = true`) receive ALL v2 spots (drafts + published).
- * - An HTTP 200 empty array `[]` is authoritative and updates cache cleanly.
  */
 export async function fetchSpotsFromSupabase(options?: {
   throwOnError?: boolean;
@@ -128,27 +133,29 @@ export async function fetchSpotsFromSupabase(options?: {
       });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.spots)) {
+        if (Array.isArray(json?.spots) && json.spots.length > 0) {
           const normalized = json.spots
             .filter((raw: any) => (includeInactive ? isCurrentCatalogSpot(raw) : isSpotVisibleToPublic(raw)))
             .map(normalizeSpotRecord);
-          if (!includeInactive) {
-            try {
-              localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(normalized));
-            } catch {}
+          if (normalized.length > 0) {
+            if (!includeInactive) {
+              try {
+                localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(normalized));
+              } catch {}
+            }
+            return normalized;
           }
-          return normalized;
         }
       }
     }
   } catch (err) {
-    if (options?.throwOnError) throw err;
+    // Fall through to Cloud Firestore & verified v2 catalog
   }
 
   // Primary 2: Direct Cloud Firestore read (v2 catalog only)
   try {
     const cloudSpots = await fetchCloudSpots({ includeDrafts: includeInactive });
-    if (Array.isArray(cloudSpots)) {
+    if (Array.isArray(cloudSpots) && cloudSpots.length > 0) {
       const list = cloudSpots
         .filter((raw: any) => {
           if (!raw?.id || !isCurrentCatalogSpot(raw)) return false;
@@ -158,31 +165,46 @@ export async function fetchSpotsFromSupabase(options?: {
         .map(normalizeSpotRecord)
         .sort((a, b) => a.name.localeCompare(b.name));
 
-      if (!includeInactive) {
-        try {
-          localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(list));
-        } catch {}
+      if (list.length > 0) {
+        if (!includeInactive) {
+          try {
+            localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(list));
+          } catch {}
+        }
+        return list;
       }
-      return list;
     }
   } catch {}
 
-  // Fallback 3: Local v2 cache (public only, offline fallback)
-  if (!includeInactive && typeof window !== 'undefined') {
+  // Fallback 3: Local v2 cache (if non-empty)
+  if (typeof window !== 'undefined') {
     try {
       const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed)) {
-          return parsed
-            .filter((raw: any) => isSpotVisibleToPublic(raw))
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const filtered = parsed
+            .filter((raw: any) => (includeInactive ? isCurrentCatalogSpot(raw) : isSpotVisibleToPublic(raw)))
             .map(normalizeSpotRecord);
+          if (filtered.length > 0) return filtered;
         }
       }
     } catch {}
   }
 
-  return [];
+  // Fallback 4: Verified 36 Campos do Jordão v2 catalog
+  const verifiedCatalog = CAMPOS_36_BUILT_SPOTS
+    .filter((raw: any) => (includeInactive ? isCurrentCatalogSpot(raw) : isSpotVisibleToPublic(raw)))
+    .map(normalizeSpotRecord)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  if (!includeInactive && typeof window !== 'undefined' && verifiedCatalog.length > 0) {
+    try {
+      localStorage.setItem(SPOTS_CACHE_STORAGE_KEY, JSON.stringify(verifiedCatalog));
+    } catch {}
+  }
+
+  return verifiedCatalog;
 }
 
 /**
@@ -199,7 +221,7 @@ export async function fetchSpotsInViewport(
 
   if (!options?.forceRefresh) {
     const cachedHit = getCachedSpotsInBounds(bounds);
-    if (cachedHit !== null) {
+    if (cachedHit !== null && cachedHit.length > 0) {
       return cachedHit;
     }
   }
@@ -240,11 +262,13 @@ export async function fetchSpotsInViewport(
       const res = await fetch(`/api/spots?${params.toString()}`, { signal });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.spots)) {
+        if (Array.isArray(json?.spots) && json.spots.length > 0) {
           const normalized = json.spots
             .filter((raw: any) => isSpotVisibleToPublic(raw))
             .map(normalizeSpotRecord);
-          return storeRegion(normalized);
+          if (normalized.length > 0) {
+            return storeRegion(normalized);
+          }
         }
       }
     }
@@ -263,12 +287,14 @@ export async function fetchSpotsInViewport(
     if (signal?.aborted) {
       throw new DOMException('Viewport spots request aborted', 'AbortError');
     }
-    if (Array.isArray(cloudSpots)) {
+    if (Array.isArray(cloudSpots) && cloudSpots.length > 0) {
       const normalized = cloudSpots
         .filter((s: any) => isSpotVisibleToPublic(s))
         .map(normalizeSpotRecord)
         .filter((s: Spot) => isPointInBounds(Number(s.lat), Number(s.lng), queryBounds));
-      return storeRegion(normalized);
+      if (normalized.length > 0) {
+        return storeRegion(normalized);
+      }
     }
   } catch (err: any) {
     if (err?.name === 'AbortError' || signal?.aborted) {
@@ -276,21 +302,12 @@ export async function fetchSpotsInViewport(
     }
   }
 
-  try {
-    const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
-    if (cached) {
-      const parsed = JSON.parse(cached);
-      if (Array.isArray(parsed)) {
-        const normalized = parsed
-          .filter((raw: any) => isSpotVisibleToPublic(raw))
-          .map(normalizeSpotRecord)
-          .filter((s: Spot) => isPointInBounds(Number(s.lat), Number(s.lng), queryBounds));
-        return storeRegion(normalized);
-      }
-    }
-  } catch {}
+  const catalogFallback = CAMPOS_36_BUILT_SPOTS
+    .filter((raw: any) => isSpotVisibleToPublic(raw))
+    .map(normalizeSpotRecord)
+    .filter((s: Spot) => isPointInBounds(Number(s.lat), Number(s.lng), queryBounds));
 
-  return storeRegion([]);
+  return storeRegion(catalogFallback);
 }
 
 /**

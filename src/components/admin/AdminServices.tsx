@@ -23,6 +23,7 @@ import {
   subscribeToSpotsChanges,
   SPOTS_CACHE_STORAGE_KEY
 } from '../../services/supabaseSpots';
+import { CAMPOS_36_BUILT_SPOTS } from '../../data/campos36Catalog';
 
 export const AdminServices: React.FC = () => {
   const [services, setServices] = useState<any[]>(() => {
@@ -33,7 +34,7 @@ export const AdminServices: React.FC = () => {
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch {}
-    return [];
+    return CAMPOS_36_BUILT_SPOTS;
   });
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,7 +48,7 @@ export const AdminServices: React.FC = () => {
   const fetchServices = async () => {
     try {
       if (services.length === 0) setLoading(true);
-      const spotsData = await fetchSpotsFromSupabase();
+      const spotsData = await fetchSpotsFromSupabase({ includeInactive: true });
       if (Array.isArray(spotsData)) {
         setServices(spotsData);
       }
@@ -62,7 +63,7 @@ export const AdminServices: React.FC = () => {
     fetchServices();
     const unsubscribe = subscribeToSpotsChanges(() => {
       fetchServices();
-    });
+    }, { includeDrafts: true });
     return () => unsubscribe();
   }, []);
 
@@ -117,9 +118,12 @@ export const AdminServices: React.FC = () => {
     const matchesSearch =
       !query ||
       (item.name && item.name.toLowerCase().includes(query)) ||
+      (item.popularName && item.popularName.toLowerCase().includes(query)) ||
       (item.description && item.description.toLowerCase().includes(query)) ||
+      (item.shortSummary && item.shortSummary.toLowerCase().includes(query)) ||
       (item.categoryLabel && item.categoryLabel.toLowerCase().includes(query)) ||
       (item.category && item.category.toLowerCase().includes(query)) ||
+      (item.neighborhood && item.neighborhood.toLowerCase().includes(query)) ||
       (item.address && item.address.toLowerCase().includes(query));
 
     if (!matchesSearch) return false;

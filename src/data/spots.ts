@@ -1,8 +1,8 @@
 import type { Spot, WeatherInfo } from '../types.js';
+import { CAMPOS_36_BUILT_SPOTS } from './campos36Catalog.js';
 
-// Clean catalog state: all fictitious/demo tourist spots were removed.
-// Real Campos do Jordão attractions are managed exclusively via the admin panel & persistent database.
-export const CAMPOS_SPOTS: Spot[] = [];
+// Verified catalog of 36 real tourist attractions of Campos do Jordão - SP (v2 catalog).
+export const CAMPOS_SPOTS: Spot[] = CAMPOS_36_BUILT_SPOTS;
 
 export const INITIAL_WEATHER: WeatherInfo = {
   temperature: 13,

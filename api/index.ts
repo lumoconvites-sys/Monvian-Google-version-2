@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { CAMPOS_SPOTS } from '../src/data/spots.js';
+import { CAMPOS_36_MEDIA_INDEX } from '../src/data/campos36Catalog.js';
 import { DEFAULT_CURATED_ITINERARIES } from '../src/data/defaultItineraries.js';
 import {
   PRIMARY_GEMINI_MODEL,
@@ -399,6 +400,11 @@ function mapSpotToDbRowServerless(s: any): Record<string, any> {
 
 async function buildFallbackSpotsServerless(includeInactive = false): Promise<any[]> {
   const byId = new Map<string, any>();
+  for (const seedSpot of CAMPOS_SPOTS) {
+    if (!seedSpot?.id) continue;
+    const mapped = mapSpotToDbRowServerless(seedSpot);
+    byId.set(String(mapped.id), mapped);
+  }
   try {
     const fsSpots = await listFirestoreCollectionServerless('spots', 500);
     for (const fsSpot of fsSpots) {
@@ -407,7 +413,14 @@ async function buildFallbackSpotsServerless(includeInactive = false): Promise<an
         byId.delete(String(fsSpot.id));
         continue;
       }
-      const merged = mapSpotToDbRowServerless({ ...(byId.get(String(fsSpot.id)) || {}), ...fsSpot });
+      const existing = byId.get(String(fsSpot.id)) || {};
+      const mergedInput = { ...existing };
+      for (const [k, v] of Object.entries(fsSpot)) {
+        if (v !== null && v !== undefined && v !== '' && v !== '[]') {
+          mergedInput[k] = v;
+        }
+      }
+      const merged = mapSpotToDbRowServerless(mergedInput);
       byId.set(merged.id, merged);
     }
   } catch {}
@@ -2679,6 +2692,48 @@ async function handlerInner(req: any, res: any) {
       }
       return false;
     };
+
+    if (cleanPath.startsWith('/media/') && method === 'GET') {
+      const rawId = decodeURIComponent(cleanPath.replace('/media/', '')).trim().replace(/\.[a-zA-Z0-9]+$/, '');
+      if (!/^[a-zA-Z0-9_-]{4,120}$/.test(rawId)) {
+        return res.status(400).json({ success: false, error: 'Identificador de mídia inválido.' });
+      }
+      const mediaDir = path.join(process.cwd(), 'public', 'uploads', 'media');
+      for (const ext of ['webp', 'jpg', 'jpeg', 'png', 'gif', 'avif']) {
+        const candidate = path.join(mediaDir, `${rawId}.${ext}`);
+        if (fs.existsSync(candidate)) {
+          const stat = fs.statSync(candidate);
+          if (stat.size >= 1000) {
+            const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+            res.setHeader('Content-Type', mime);
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            return res.status(200).send(fs.readFileSync(candidate));
+          }
+        }
+      }
+      const meta = CAMPOS_36_MEDIA_INDEX[rawId];
+      if (meta) {
+        const urlsToTry = Array.from(new Set([meta.thumbUrl, meta.originalUrl].filter(Boolean)));
+        for (const u of urlsToTry) {
+          try {
+            const resp = await fetch(u, {
+              headers: {
+                'User-Agent': 'MonvianCamposGuide/1.0 (https://monvian.app; contact@monvian.app) Node.js/22',
+              },
+            });
+            if (resp.ok) {
+              const buf = Buffer.from(await resp.arrayBuffer());
+              if (buf.length >= 5000) {
+                res.setHeader('Content-Type', meta.mime || 'image/jpeg');
+                res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+                return res.status(200).send(buf);
+              }
+            }
+          } catch {}
+        }
+      }
+      return res.status(404).json({ success: false, error: 'Imagem não encontrada.' });
+    }
 
     if (cleanPath === '/spots' && method === 'GET') {
       const q = req.query || {};

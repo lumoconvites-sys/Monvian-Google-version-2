@@ -24,14 +24,25 @@ import {
   deleteSpotFromSupabase,
   updateSpotPublishStatus,
   subscribeToSpotsChanges,
+  SPOTS_CACHE_STORAGE_KEY,
 } from '../../services/supabaseSpots';
+import { CAMPOS_36_BUILT_SPOTS } from '../../data/campos36Catalog';
 import { purgeLegacyFirestoreSpots } from '../../services/firestoreSync';
 import { VISITATION_STATUS_LABELS } from '../../utils/spotSchema';
 import type { Spot, SpotPublishStatus } from '../../types';
 
 export const AdminSpots: React.FC = () => {
-  const [spots, setSpots] = useState<Spot[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [spots, setSpots] = useState<Spot[]>(() => {
+    try {
+      const cached = localStorage.getItem(SPOTS_CACHE_STORAGE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {}
+    return CAMPOS_36_BUILT_SPOTS;
+  });
+  const [loading, setLoading] = useState<boolean>(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');

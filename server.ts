@@ -30,6 +30,10 @@ import {
   sanitizeImageReference,
   validateCoordinates,
 } from './src/utils/spotSchema.ts';
+import {
+  CAMPOS_36_BUILT_SPOTS,
+  CAMPOS_36_MEDIA_INDEX,
+} from './src/data/campos36Catalog.ts';
 import { doc, getDoc, setDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
 import {
   firestore,
@@ -421,6 +425,125 @@ try {
     }
   }
 } catch {}
+
+// Ensure the 36 real verified Campos do Jordão tourist attractions are always seeded in SQLite on startup
+function ensureCampos36SpotsSeeded(): void {
+  try {
+    try { db.exec(`ALTER TABLE spots ADD COLUMN city TEXT DEFAULT 'Campos do Jordão';`); } catch {}
+    try { db.exec(`ALTER TABLE spots ADD COLUMN state TEXT DEFAULT 'SP';`); } catch {}
+
+    const upsertSeedSpot = db.prepare(`
+      INSERT INTO spots (
+        id, name, popular_name, short_name, tag_label, category, category_label,
+        lat, lng, image, gallery, gallery_metadata, image_source, image_rights,
+        description, short_summary, history_context, tourist_tip, rating, review_count,
+        hours, opening_days, address, neighborhood, entry_fee, free_entry_info,
+        parking_info, average_visit_duration, price_range, price,
+        website, phone, instagram, accessibility_info, visitor_recommendations, important_notes,
+        visitation_status, info_source, last_verified_at, publish_status, catalog_version,
+        available_for_itinerary, duration_minutes, tags, maps_url,
+        is_active, is_verified, is_star, badge, highlighted, updated_at
+      ) VALUES (
+        @id, @name, @popular_name, @short_name, @tag_label, @category, @category_label,
+        @lat, @lng, @image, @gallery, @gallery_metadata, @image_source, @image_rights,
+        @description, @short_summary, @history_context, @tourist_tip, @rating, @review_count,
+        @hours, @opening_days, @address, @neighborhood, @entry_fee, @free_entry_info,
+        @parking_info, @average_visit_duration, @price_range, @price,
+        @website, @phone, @instagram, @accessibility_info, @visitor_recommendations, @important_notes,
+        @visitation_status, @info_source, @last_verified_at, @publish_status, @catalog_version,
+        @available_for_itinerary, @duration_minutes, @tags, @maps_url,
+        @is_active, @is_verified, @is_star, @badge, @highlighted, @updated_at
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        popular_name = COALESCE(spots.popular_name, excluded.popular_name),
+        history_context = COALESCE(spots.history_context, excluded.history_context),
+        neighborhood = COALESCE(spots.neighborhood, excluded.neighborhood),
+        free_entry_info = COALESCE(spots.free_entry_info, excluded.free_entry_info),
+        parking_info = COALESCE(spots.parking_info, excluded.parking_info),
+        average_visit_duration = COALESCE(spots.average_visit_duration, excluded.average_visit_duration),
+        visitor_recommendations = COALESCE(spots.visitor_recommendations, excluded.visitor_recommendations),
+        important_notes = COALESCE(spots.important_notes, excluded.important_notes),
+        short_summary = COALESCE(spots.short_summary, excluded.short_summary),
+        opening_days = COALESCE(spots.opening_days, excluded.opening_days),
+        entry_fee = COALESCE(spots.entry_fee, excluded.entry_fee),
+        image = COALESCE(spots.image, excluded.image),
+        gallery = CASE WHEN spots.gallery IS NULL OR spots.gallery = '' OR spots.gallery = '[]' THEN excluded.gallery ELSE spots.gallery END,
+        gallery_metadata = CASE WHEN spots.gallery_metadata IS NULL OR spots.gallery_metadata = '' OR spots.gallery_metadata = '[]' THEN excluded.gallery_metadata ELSE spots.gallery_metadata END,
+        image_source = COALESCE(spots.image_source, excluded.image_source),
+        image_rights = COALESCE(spots.image_rights, excluded.image_rights),
+        catalog_version = 2
+    `);
+
+    const seedTx = db.transaction(() => {
+      // Remove any legacy pre-v2 demo records
+      db.prepare('DELETE FROM spots WHERE COALESCE(catalog_version, 0) < 2').run();
+
+      for (const spot of CAMPOS_36_BUILT_SPOTS) {
+        upsertSeedSpot.run({
+          id: spot.id,
+          name: spot.name,
+          popular_name: spot.popularName ?? null,
+          short_name: spot.shortName || spot.name,
+          tag_label: spot.tagLabel || spot.shortName || spot.name,
+          category: spot.category,
+          category_label: spot.categoryLabel || spot.category,
+          lat: spot.lat,
+          lng: spot.lng,
+          image: spot.image ?? null,
+          gallery: JSON.stringify(spot.gallery || []),
+          gallery_metadata: JSON.stringify(spot.galleryMetadata || []),
+          image_source: spot.imageSource ?? null,
+          image_rights: spot.imageRights ?? null,
+          description: spot.description ?? null,
+          short_summary: spot.shortSummary ?? null,
+          history_context: spot.historyContext ?? null,
+          tourist_tip: spot.touristTip ?? null,
+          rating: spot.rating ?? 4.8,
+          review_count: spot.reviewCount ?? 0,
+          hours: spot.hours ?? null,
+          opening_days: spot.openingDays ?? null,
+          address: spot.address ?? null,
+          neighborhood: spot.neighborhood ?? null,
+          entry_fee: spot.entryFee ?? null,
+          free_entry_info: spot.freeEntryInfo ?? null,
+          parking_info: spot.parkingInfo ?? null,
+          average_visit_duration: spot.averageVisitDuration ?? null,
+          price_range: spot.entryFee ?? null,
+          price: spot.entryFee ?? null,
+          website: spot.website ?? null,
+          phone: spot.phone ?? null,
+          instagram: spot.instagram ?? null,
+          accessibility_info: spot.accessibilityInfo ?? null,
+          visitor_recommendations: spot.visitorRecommendations ?? null,
+          important_notes: spot.importantNotes ?? null,
+          visitation_status: spot.visitationStatus || 'open',
+          info_source: spot.infoSource ?? null,
+          last_verified_at: spot.lastVerifiedAt ?? '2026-11-30',
+          publish_status: spot.publishStatus || 'published',
+          catalog_version: 2,
+          available_for_itinerary: 1,
+          duration_minutes: spot.durationMinutes ?? 90,
+          tags: Array.isArray(spot.tags) ? spot.tags.join(', ') : '',
+          maps_url: spot.mapsUrl ?? null,
+          is_active: 1,
+          is_verified: 1,
+          is_star: 0,
+          badge: '',
+          highlighted: 0,
+          updated_at: spot.updatedAt || '2026-11-30T00:00:00.000Z',
+        });
+      }
+    });
+
+    seedTx();
+    const seededCount = (db.prepare('SELECT COUNT(*) as c FROM spots WHERE COALESCE(catalog_version, 0) >= 2').get() as { c: number })?.c || 0;
+    console.log(`[SpotsBootSeed] Confirmed ${seededCount} verified Campos do Jordão tourist attractions in SQLite.`);
+  } catch (err) {
+    console.warn('[SpotsBootSeed] Notice during startup spot verification:', err);
+  }
+}
+
+ensureCampos36SpotsSeeded();
 
 function formatSpotRow(row: any): any {
   const category = String(row.category || 'attractions').trim() || 'attractions';
@@ -2979,6 +3102,7 @@ async function startServer() {
   const buildSpotFirestorePayload = (formatted: any) => ({
     id: formatted.id,
     name: formatted.name,
+    popular_name: formatted.popularName ?? formatted.popular_name ?? null,
     short_name: formatted.shortName || formatted.name,
     tag_label: formatted.tagLabel || formatted.name,
     category: formatted.category,
@@ -2992,19 +3116,26 @@ async function startServer() {
     image_rights: formatted.imageRights,
     description: formatted.description,
     short_summary: formatted.shortSummary,
+    history_context: formatted.historyContext ?? formatted.history_context ?? null,
     tourist_tip: formatted.touristTip,
     rating: formatted.rating,
     review_count: formatted.reviewCount,
     hours: formatted.hours,
     opening_days: formatted.openingDays,
     address: formatted.address,
+    neighborhood: formatted.neighborhood ?? null,
     entry_fee: formatted.entryFee,
+    free_entry_info: formatted.freeEntryInfo ?? formatted.free_entry_info ?? null,
+    parking_info: formatted.parkingInfo ?? formatted.parking_info ?? null,
+    average_visit_duration: formatted.averageVisitDuration ?? formatted.average_visit_duration ?? null,
     price_range: formatted.priceRange,
     price: formatted.price,
     website: formatted.website,
     phone: formatted.phone,
     instagram: formatted.instagram,
     accessibility_info: formatted.accessibilityInfo,
+    visitor_recommendations: formatted.visitorRecommendations ?? formatted.visitor_recommendations ?? null,
+    important_notes: formatted.importantNotes ?? formatted.important_notes ?? null,
     visitation_status: formatted.visitationStatus,
     info_source: formatted.infoSource,
     last_verified_at: formatted.lastVerifiedAt,
@@ -3780,7 +3911,60 @@ async function startServer() {
     }
   });
 
-  // Serve durable Firestore/disk-backed media assets
+  // Helper to download and cache a verified Wikimedia Commons photo on demand
+  const inFlightMediaFetches = new Map<string, Promise<Buffer | null>>();
+
+  const fetchAndCacheCommonsMedia = async (rawId: string, mediaDir: string): Promise<Buffer | null> => {
+    const meta = CAMPOS_36_MEDIA_INDEX[rawId];
+    if (!meta) return null;
+
+    const existingPromise = inFlightMediaFetches.get(rawId);
+    if (existingPromise) return existingPromise;
+
+    const p = (async (): Promise<Buffer | null> => {
+      try {
+        fs.mkdirSync(mediaDir, { recursive: true });
+        const destPath = path.join(mediaDir, `${rawId}.jpg`);
+        if (fs.existsSync(destPath)) {
+          const stat = fs.statSync(destPath);
+          if (stat.size >= 5000) {
+            return fs.readFileSync(destPath);
+          }
+        }
+
+        const urlsToTry = Array.from(new Set([meta.thumbUrl, meta.originalUrl].filter(Boolean)));
+        for (const url of urlsToTry) {
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+              const resp = await fetch(url, {
+                headers: {
+                  'User-Agent': 'MonvianCamposGuide/1.0 (https://monvian.app; contact@monvian.app) Node.js/22',
+                  Accept: 'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
+                },
+              });
+              if (!resp.ok) continue;
+              const arr = await resp.arrayBuffer();
+              const buf = Buffer.from(arr);
+              if (buf.length >= 5000) {
+                try {
+                  fs.writeFileSync(destPath, buf);
+                } catch {}
+                return buf;
+              }
+            } catch {}
+          }
+        }
+        return null;
+      } finally {
+        inFlightMediaFetches.delete(rawId);
+      }
+    })();
+
+    inFlightMediaFetches.set(rawId, p);
+    return p;
+  };
+
+  // Serve durable disk-backed / Wikimedia-verified / Firestore media assets
   app.get('/api/media/:id', async (req: Request, res: Response) => {
     try {
       const rawId = String(req.params.id || '').trim().replace(/\.[a-zA-Z0-9]+$/, '');
@@ -3793,15 +3977,29 @@ async function startServer() {
       for (const ext of ['webp', 'jpg', 'jpeg', 'png', 'gif', 'avif']) {
         const candidate = path.join(mediaDir, `${rawId}.${ext}`);
         if (fs.existsSync(candidate)) {
-          const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
-          res.setHeader('Content-Type', mime);
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          return res.sendFile(candidate);
+          const stat = fs.statSync(candidate);
+          if (stat.size >= 1000) {
+            const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+            res.setHeader('Content-Type', mime);
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            return res.sendFile(candidate);
+          }
         }
       }
 
-      // 2. Fallback to Cloud Firestore media_assets collection
+      // 2. If this is one of the 105 verified Campos do Jordão attraction photos, fetch & cache on disk
+      if (CAMPOS_36_MEDIA_INDEX[rawId]) {
+        const cachedBuf = await fetchAndCacheCommonsMedia(rawId, mediaDir);
+        if (cachedBuf) {
+          res.setHeader('Content-Type', CAMPOS_36_MEDIA_INDEX[rawId].mime || 'image/jpeg');
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          return res.status(200).send(cachedBuf);
+        }
+      }
+
+      // 3. Fallback to Cloud Firestore media_assets collection
       const snap = await getDoc(doc(firestore, 'media_assets', rawId));
       if (!snap.exists()) {
         return res.status(404).json({ success: false, error: 'Imagem não encontrada.' });
